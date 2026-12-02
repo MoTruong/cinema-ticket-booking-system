@@ -41,18 +41,8 @@ export async function up(knex) {
   `);
 
   await knex.schema.createTable('movie_genres', (table) => {
-    table
-      .uuid('movie_id')
-      .notNullable()
-      .references('id')
-      .inTable('movies')
-      .onDelete('CASCADE');
-    table
-      .uuid('genre_id')
-      .notNullable()
-      .references('id')
-      .inTable('genres')
-      .onDelete('CASCADE');
+    table.uuid('movie_id').notNullable().references('id').inTable('movies').onDelete('CASCADE');
+    table.uuid('genre_id').notNullable().references('id').inTable('genres').onDelete('CASCADE');
 
     table.primary(['movie_id', 'genre_id']);
     table.index(['genre_id'], 'idx_movie_genres_genre_id');

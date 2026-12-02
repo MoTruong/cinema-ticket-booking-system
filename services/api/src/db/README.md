@@ -1,9 +1,11 @@
 # `services/api` — Database Module (`cinema_api`)
 
 ## Chức năng
+
 Quản lý kết nối Knex 3, migration khởi tạo 19 bảng lõi trên PostgreSQL 17 và bộ dữ liệu mẫu (seed) idempotent cho dịch vụ lõi (`services/api`).
 
 ## Bảng dữ liệu sở hữu (19 bảng)
+
 - **Rạp & Ghế**: `cinemas`, `screens`, `seats`
 - **Người dùng & Bảo mật**: `users`, `refresh_tokens`, `email_verification_tokens`, `password_reset_tokens`
 - **Phim**: `genres`, `movies`, `movie_genres`
@@ -12,12 +14,14 @@ Quản lý kết nối Knex 3, migration khởi tạo 19 bảng lõi trên Postg
 - **Đặt chỗ, Vé & Webhook**: `bookings`, `booking_seats`, `booking_concessions`, `processed_webhook_events`
 
 ## Biến môi trường bắt buộc
+
 - `API_DATABASE_URL` (hoặc `API_TEST_DATABASE_URL` khi chạy `NODE_ENV=test`)
 - `DB_POOL_MIN` (mặc định `2`), `DB_POOL_MAX` (mặc định `10`)
 - `DB_STATEMENT_TIMEOUT_MS` (mặc định `5000`)
 - `SEED_DEMO_PASSWORD` (mật khẩu tài khoản demo khi seed)
 
 ## Cách chạy Migration, Seed & Kiểm thử
+
 ```bash
 # Từ thư mục services/api
 npx knex --knexfile ./knexfile.js migrate:latest

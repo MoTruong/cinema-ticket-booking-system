@@ -5,34 +5,14 @@
 export async function up(knex) {
   await knex.schema.createTable('showtimes', (table) => {
     table.uuid('id').primary().defaultTo(knex.raw('gen_random_uuid()'));
-    table
-      .uuid('movie_id')
-      .notNullable()
-      .references('id')
-      .inTable('movies')
-      .onDelete('RESTRICT');
-    table
-      .uuid('cinema_id')
-      .notNullable()
-      .references('id')
-      .inTable('cinemas')
-      .onDelete('RESTRICT');
-    table
-      .uuid('screen_id')
-      .notNullable()
-      .references('id')
-      .inTable('screens')
-      .onDelete('RESTRICT');
+    table.uuid('movie_id').notNullable().references('id').inTable('movies').onDelete('RESTRICT');
+    table.uuid('cinema_id').notNullable().references('id').inTable('cinemas').onDelete('RESTRICT');
+    table.uuid('screen_id').notNullable().references('id').inTable('screens').onDelete('RESTRICT');
     table.string('format', 10).notNullable();
     table.timestamp('starts_at', { useTz: true }).notNullable();
     table.timestamp('ends_at', { useTz: true }).notNullable();
     table.string('status', 20).notNullable().defaultTo('draft');
-    table
-      .uuid('created_by')
-      .nullable()
-      .references('id')
-      .inTable('users')
-      .onDelete('SET NULL');
+    table.uuid('created_by').nullable().references('id').inTable('users').onDelete('SET NULL');
     table.timestamp('created_at', { useTz: true }).notNullable().defaultTo(knex.fn.now());
     table.timestamp('updated_at', { useTz: true }).notNullable().defaultTo(knex.fn.now());
 
@@ -60,19 +40,9 @@ export async function up(knex) {
       .references('id')
       .inTable('showtimes')
       .onDelete('CASCADE');
-    table
-      .uuid('seat_id')
-      .notNullable()
-      .references('id')
-      .inTable('seats')
-      .onDelete('CASCADE');
+    table.uuid('seat_id').notNullable().references('id').inTable('seats').onDelete('CASCADE');
     table.uuid('hold_token').notNullable();
-    table
-      .uuid('user_id')
-      .nullable()
-      .references('id')
-      .inTable('users')
-      .onDelete('SET NULL');
+    table.uuid('user_id').nullable().references('id').inTable('users').onDelete('SET NULL');
     table.specificType('ip_address', 'INET').nullable();
     table.timestamp('expires_at', { useTz: true }).notNullable();
     table.timestamp('created_at', { useTz: true }).notNullable().defaultTo(knex.fn.now());

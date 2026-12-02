@@ -43,10 +43,7 @@ function buildBaselinePricingRules() {
  * @param {import('knex').Knex} knex
  */
 export async function seed(knex) {
-  await knex('pricing_rules')
-    .insert(buildBaselinePricingRules())
-    .onConflict('id')
-    .ignore();
+  await knex('pricing_rules').insert(buildBaselinePricingRules()).onConflict('id').ignore();
 
   await knex('holidays')
     .insert([

@@ -19,23 +19,51 @@ const repoRoot = path.resolve(__dirname, '..', '..', '..');
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 test('requireEnv throws fail-fast error when variable is missing or blank', () => {
-  assert.throws(() => requireEnv({}, 'API_DATABASE_URL'), /Missing required environment variable: API_DATABASE_URL/);
-  assert.throws(() => requireEnv({ API_DATABASE_URL: '   ' }, 'API_DATABASE_URL'), /Missing required environment variable/);
-  assert.equal(requireEnv({ API_DATABASE_URL: ' postgres://u:p@h/d ' }, 'API_DATABASE_URL'), 'postgres://u:p@h/d');
+  assert.throws(
+    () => requireEnv({}, 'API_DATABASE_URL'),
+    /Missing required environment variable: API_DATABASE_URL/,
+  );
+  assert.throws(
+    () => requireEnv({ API_DATABASE_URL: '   ' }, 'API_DATABASE_URL'),
+    /Missing required environment variable/,
+  );
+  assert.equal(
+    requireEnv({ API_DATABASE_URL: ' postgres://u:p@h/d ' }, 'API_DATABASE_URL'),
+    'postgres://u:p@h/d',
+  );
 });
 
 test('parsePositiveInt validates positive integers and rejects invalid values', () => {
   assert.equal(parsePositiveInt(undefined, 5000, 'DB_STATEMENT_TIMEOUT_MS'), 5000);
   assert.equal(parsePositiveInt('3000', 5000, 'DB_STATEMENT_TIMEOUT_MS'), 3000);
-  assert.throws(() => parsePositiveInt('0', 5000, 'DB_STATEMENT_TIMEOUT_MS'), /Invalid environment variable/);
-  assert.throws(() => parsePositiveInt('-10', 5000, 'DB_STATEMENT_TIMEOUT_MS'), /Invalid environment variable/);
-  assert.throws(() => parsePositiveInt('abc', 5000, 'DB_STATEMENT_TIMEOUT_MS'), /Invalid environment variable/);
+  assert.throws(
+    () => parsePositiveInt('0', 5000, 'DB_STATEMENT_TIMEOUT_MS'),
+    /Invalid environment variable/,
+  );
+  assert.throws(
+    () => parsePositiveInt('-10', 5000, 'DB_STATEMENT_TIMEOUT_MS'),
+    /Invalid environment variable/,
+  );
+  assert.throws(
+    () => parsePositiveInt('abc', 5000, 'DB_STATEMENT_TIMEOUT_MS'),
+    /Invalid environment variable/,
+  );
 });
 
 test('all 3 services knexfile fail fast when DATABASE_URL is missing and configure statement_timeout', () => {
   const cases = [
-    { name: 'api', build: buildApiKnexConfig, envKey: 'API_DATABASE_URL', testKey: 'API_TEST_DATABASE_URL' },
-    { name: 'payment', build: buildPaymentKnexConfig, envKey: 'PAYMENT_DATABASE_URL', testKey: 'PAYMENT_TEST_DATABASE_URL' },
+    {
+      name: 'api',
+      build: buildApiKnexConfig,
+      envKey: 'API_DATABASE_URL',
+      testKey: 'API_TEST_DATABASE_URL',
+    },
+    {
+      name: 'payment',
+      build: buildPaymentKnexConfig,
+      envKey: 'PAYMENT_DATABASE_URL',
+      testKey: 'PAYMENT_TEST_DATABASE_URL',
+    },
     {
       name: 'notification',
       build: buildNotificationKnexConfig,
@@ -49,7 +77,9 @@ test('all 3 services knexfile fail fast when DATABASE_URL is missing and configu
     assert.throws(() => devCfg.connection(), new RegExp(envKey));
 
     const testCfg = build('test', { [testKey]: 'postgres://u:p@localhost:5432/test_db' });
-    assert.deepEqual(testCfg.connection(), { connectionString: 'postgres://u:p@localhost:5432/test_db' });
+    assert.deepEqual(testCfg.connection(), {
+      connectionString: 'postgres://u:p@localhost:5432/test_db',
+    });
 
     const prodCfg = build('production', { [envKey]: 'postgres://u:p@db.internal:5432/prod_db' });
     assert.deepEqual(prodCfg.connection(), {
@@ -163,6 +193,9 @@ test('init-databases.sql enforces 3 isolated databases and revokes PUBLIC access
 
   for (const db of ['cinema_api', 'cinema_payment', 'cinema_notification']) {
     assert.ok(initSql.includes(`CREATE DATABASE ${db}`), `Missing database ${db}`);
-    assert.ok(initSql.includes(`REVOKE ALL ON DATABASE ${db} FROM PUBLIC`), `Missing PUBLIC revoke on ${db}`);
+    assert.ok(
+      initSql.includes(`REVOKE ALL ON DATABASE ${db} FROM PUBLIC`),
+      `Missing PUBLIC revoke on ${db}`,
+    );
   }
 });
