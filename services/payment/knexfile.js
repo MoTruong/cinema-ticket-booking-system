@@ -15,7 +15,9 @@ export function parsePositiveInt(raw, fallback, name) {
   }
   const value = Number(raw);
   if (!Number.isInteger(value) || value <= 0) {
-    throw new Error(`Invalid environment variable ${name}: expected positive integer, got "${raw}"`);
+    throw new Error(
+      `Invalid environment variable ${name}: expected positive integer, got "${raw}"`,
+    );
   }
   return value;
 }

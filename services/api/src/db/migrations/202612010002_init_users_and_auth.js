@@ -10,12 +10,7 @@ export async function up(knex) {
     table.string('full_name', 150).notNullable();
     table.string('phone', 20).nullable();
     table.string('role', 20).notNullable();
-    table
-      .uuid('cinema_id')
-      .nullable()
-      .references('id')
-      .inTable('cinemas')
-      .onDelete('RESTRICT');
+    table.uuid('cinema_id').nullable().references('id').inTable('cinemas').onDelete('RESTRICT');
     table.boolean('is_email_verified').notNullable().defaultTo(false);
     table.boolean('is_active').notNullable().defaultTo(true);
     table.timestamp('locked_at', { useTz: true }).nullable();
@@ -37,12 +32,7 @@ export async function up(knex) {
 
   await knex.schema.createTable('refresh_tokens', (table) => {
     table.uuid('id').primary().defaultTo(knex.raw('gen_random_uuid()'));
-    table
-      .uuid('user_id')
-      .notNullable()
-      .references('id')
-      .inTable('users')
-      .onDelete('CASCADE');
+    table.uuid('user_id').notNullable().references('id').inTable('users').onDelete('CASCADE');
     table.uuid('family_id').notNullable();
     table.string('token_hash', 64).notNullable().unique();
     table
@@ -74,12 +64,7 @@ export async function up(knex) {
 
   await knex.schema.createTable('email_verification_tokens', (table) => {
     table.uuid('id').primary().defaultTo(knex.raw('gen_random_uuid()'));
-    table
-      .uuid('user_id')
-      .notNullable()
-      .references('id')
-      .inTable('users')
-      .onDelete('CASCADE');
+    table.uuid('user_id').notNullable().references('id').inTable('users').onDelete('CASCADE');
     table.string('token_hash', 64).notNullable().unique();
     table.timestamp('expires_at', { useTz: true }).notNullable();
     table.timestamp('used_at', { useTz: true }).nullable();
@@ -90,12 +75,7 @@ export async function up(knex) {
 
   await knex.schema.createTable('password_reset_tokens', (table) => {
     table.uuid('id').primary().defaultTo(knex.raw('gen_random_uuid()'));
-    table
-      .uuid('user_id')
-      .notNullable()
-      .references('id')
-      .inTable('users')
-      .onDelete('CASCADE');
+    table.uuid('user_id').notNullable().references('id').inTable('users').onDelete('CASCADE');
     table.string('token_hash', 64).notNullable().unique();
     table.timestamp('expires_at', { useTz: true }).notNullable();
     table.timestamp('used_at', { useTz: true }).nullable();

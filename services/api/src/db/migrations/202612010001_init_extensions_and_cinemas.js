@@ -22,14 +22,12 @@ export async function up(knex) {
 
   await knex.schema.createTable('screens', (table) => {
     table.uuid('id').primary().defaultTo(knex.raw('gen_random_uuid()'));
-    table
-      .uuid('cinema_id')
-      .notNullable()
-      .references('id')
-      .inTable('cinemas')
-      .onDelete('CASCADE');
+    table.uuid('cinema_id').notNullable().references('id').inTable('cinemas').onDelete('CASCADE');
     table.string('name', 100).notNullable();
-    table.specificType('supported_formats', 'TEXT[]').notNullable().defaultTo(knex.raw("ARRAY['2D']::TEXT[]"));
+    table
+      .specificType('supported_formats', 'TEXT[]')
+      .notNullable()
+      .defaultTo(knex.raw("ARRAY['2D']::TEXT[]"));
     table.smallint('row_count').notNullable();
     table.smallint('col_count').notNullable();
     table.boolean('is_active').notNullable().defaultTo(true);
@@ -52,12 +50,7 @@ export async function up(knex) {
 
   await knex.schema.createTable('seats', (table) => {
     table.uuid('id').primary().defaultTo(knex.raw('gen_random_uuid()'));
-    table
-      .uuid('screen_id')
-      .notNullable()
-      .references('id')
-      .inTable('screens')
-      .onDelete('CASCADE');
+    table.uuid('screen_id').notNullable().references('id').inTable('screens').onDelete('CASCADE');
     table.string('row_label', 4).notNullable();
     table.smallint('seat_number').notNullable();
     table.string('seat_code', 10).notNullable();

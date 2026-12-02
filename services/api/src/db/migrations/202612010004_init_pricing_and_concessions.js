@@ -6,12 +6,7 @@ export async function up(knex) {
   await knex.schema.createTable('pricing_rules', (table) => {
     table.uuid('id').primary().defaultTo(knex.raw('gen_random_uuid()'));
     table.string('name', 150).notNullable();
-    table
-      .uuid('cinema_id')
-      .nullable()
-      .references('id')
-      .inTable('cinemas')
-      .onDelete('CASCADE');
+    table.uuid('cinema_id').nullable().references('id').inTable('cinemas').onDelete('CASCADE');
     table.string('format', 10).notNullable();
     table.string('seat_type', 20).notNullable();
     table.string('day_type', 20).notNullable();
@@ -47,12 +42,7 @@ export async function up(knex) {
 
   await knex.schema.createTable('concession_items', (table) => {
     table.uuid('id').primary().defaultTo(knex.raw('gen_random_uuid()'));
-    table
-      .uuid('cinema_id')
-      .nullable()
-      .references('id')
-      .inTable('cinemas')
-      .onDelete('CASCADE');
+    table.uuid('cinema_id').nullable().references('id').inTable('cinemas').onDelete('CASCADE');
     table.string('name', 150).notNullable();
     table.text('description').nullable();
     table.string('image_url', 500).nullable();

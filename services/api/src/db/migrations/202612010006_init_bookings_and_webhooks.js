@@ -12,18 +12,8 @@ export async function up(knex) {
       .references('id')
       .inTable('showtimes')
       .onDelete('RESTRICT');
-    table
-      .uuid('cinema_id')
-      .notNullable()
-      .references('id')
-      .inTable('cinemas')
-      .onDelete('RESTRICT');
-    table
-      .uuid('user_id')
-      .nullable()
-      .references('id')
-      .inTable('users')
-      .onDelete('SET NULL');
+    table.uuid('cinema_id').notNullable().references('id').inTable('cinemas').onDelete('RESTRICT');
+    table.uuid('user_id').nullable().references('id').inTable('users').onDelete('SET NULL');
     table.string('customer_name', 150).notNullable();
     table.string('customer_email', 255).notNullable();
     table.string('customer_phone', 20).notNullable();
@@ -59,36 +49,21 @@ export async function up(knex) {
 
   await knex.schema.createTable('booking_seats', (table) => {
     table.uuid('id').primary().defaultTo(knex.raw('gen_random_uuid()'));
-    table
-      .uuid('booking_id')
-      .notNullable()
-      .references('id')
-      .inTable('bookings')
-      .onDelete('CASCADE');
+    table.uuid('booking_id').notNullable().references('id').inTable('bookings').onDelete('CASCADE');
     table
       .uuid('showtime_id')
       .notNullable()
       .references('id')
       .inTable('showtimes')
       .onDelete('RESTRICT');
-    table
-      .uuid('seat_id')
-      .notNullable()
-      .references('id')
-      .inTable('seats')
-      .onDelete('RESTRICT');
+    table.uuid('seat_id').notNullable().references('id').inTable('seats').onDelete('RESTRICT');
     table.string('seat_code_snapshot', 10).notNullable();
     table.string('seat_type_snapshot', 20).notNullable();
     table.integer('unit_price_vnd').notNullable();
     table.string('status', 20).notNullable().defaultTo('pending_payment');
     table.string('ticket_qr_code', 64).nullable().unique();
     table.timestamp('checked_in_at', { useTz: true }).nullable();
-    table
-      .uuid('checked_in_by')
-      .nullable()
-      .references('id')
-      .inTable('users')
-      .onDelete('SET NULL');
+    table.uuid('checked_in_by').nullable().references('id').inTable('users').onDelete('SET NULL');
     table.timestamp('created_at', { useTz: true }).notNullable().defaultTo(knex.fn.now());
 
     table.index(['booking_id'], 'idx_booking_seats_booking_id');
@@ -107,12 +82,7 @@ export async function up(knex) {
 
   await knex.schema.createTable('booking_concessions', (table) => {
     table.uuid('id').primary().defaultTo(knex.raw('gen_random_uuid()'));
-    table
-      .uuid('booking_id')
-      .notNullable()
-      .references('id')
-      .inTable('bookings')
-      .onDelete('CASCADE');
+    table.uuid('booking_id').notNullable().references('id').inTable('bookings').onDelete('CASCADE');
     table
       .uuid('concession_item_id')
       .notNullable()
@@ -138,12 +108,7 @@ export async function up(knex) {
     table.uuid('event_id').primary();
     table.string('source_service', 50).notNullable();
     table.string('event_type', 80).notNullable();
-    table
-      .uuid('booking_id')
-      .nullable()
-      .references('id')
-      .inTable('bookings')
-      .onDelete('SET NULL');
+    table.uuid('booking_id').nullable().references('id').inTable('bookings').onDelete('SET NULL');
     table.timestamp('processed_at', { useTz: true }).notNullable().defaultTo(knex.fn.now());
   });
 }
