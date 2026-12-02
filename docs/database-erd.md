@@ -1,4 +1,4 @@
-1 # Thiết kế Cơ sở Dữ liệu & ERD — Cinema Ticket Booking System (PostgreSQL 17)
+# Thiết kế Cơ sở Dữ liệu & ERD — Cinema Ticket Booking System (PostgreSQL 17)
 
 > **Nhánh**: `docs/erd-database-design`  
 > **Hệ quản trị CSDL**: PostgreSQL 17 + Knex 3 (migration & seed)  
@@ -224,6 +224,7 @@ erDiagram
         varchar customer_name
         varchar customer_email
         varchar customer_phone
+        varchar guest_manage_token_hash
         varchar status
         integer seats_total_vnd
         integer concessions_total_vnd
@@ -365,6 +366,7 @@ erDiagram
 
 - **Constraints**:
   - `UNIQUE (cinema_id, name)`
+  - `UNIQUE (id, cinema_id)` *(hỗ trợ Composite FK từ `showtimes`)*
   - `CHECK (supported_formats <@ ARRAY['2D', '3D', 'IMAX']::TEXT[] AND cardinality(supported_formats) >= 1)`
 - **Indexes**: `idx_screens_cinema_id (cinema_id)`
 
@@ -507,7 +509,7 @@ Cả hai bảng dùng chung cấu trúc bảo mật token băm 1 lần:
 | `format` | `VARCHAR(10)` | `NOT NULL CHECK (format IN ('2D', '3D', 'IMAX'))` | Định dạng chiếu |
 | `seat_type` | `VARCHAR(20)` | `NOT NULL CHECK (seat_type IN ('standard', 'vip', 'couple'))` | Loại ghế |
 | `day_type` | `VARCHAR(20)` | `NOT NULL CHECK (day_type IN ('weekday', 'weekend', 'holiday'))` | Loại ngày |
-| `time_slot` | `VARCHAR(20)` | `NOT NULL CHECK (time_slot IN ('morning', 'afternoon', 'evening', 'late_night', 'all_day'))` | Khung giờ chiếu (theo `Asia/Ho_Chi_Minh`) |
+| `time_slot` | `VARCHAR(20)` | `NOT NULL CHECK (time_slot IN ('morning', 'afternoon', 'evening', 'late_night', 'all_day'))` | Khung giờ chiếu theo `Asia/Ho_Chi_Minh`: `morning` (06:00–11:59), `afternoon` (12:00–16:59), `evening` (17:00–21:59), `late_night` (22:00–05:59), `all_day` (cả ngày) |
 | `price_vnd` | `INTEGER` | `NOT NULL CHECK (price_vnd >= 0)` | Giá vé (VND) |
 | `effective_from` | `DATE` | `NOT NULL DEFAULT CURRENT_DATE` | Ngày bắt đầu hiệu lực |
 | `effective_to` | `DATE` | `NULL` | Ngày hết hiệu lực |
@@ -561,6 +563,8 @@ Cả hai bảng dùng chung cấu trúc bảo mật token băm 1 lần:
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT NOW()` | Thời điểm cập nhật |
 
 - **Constraints**:
+  - `UNIQUE (id, cinema_id)` *(hỗ trợ Composite FK từ `bookings`)*
+  - `FOREIGN KEY (screen_id, cinema_id) REFERENCES screens (id, cinema_id) ON DELETE RESTRICT` *(chặn lệch `cinema_id` giữa phòng chiếu và suất chiếu ở mức CSDL)*
   - `CHECK (ends_at > starts_at)`
   - **Chống trùng lịch phòng chiếu**:
     ```sql
@@ -570,8 +574,9 @@ Cả hai bảng dùng chung cấu trúc bảo mật token băm 1 lần:
     ) WHERE (status <> 'cancelled')
     ```
 - **Indexes**:
-  - `idx_showtimes_search (status, starts_at, cinema_id, movie_id, format)` (tối ưu tìm kiếm & lọc lịch chiếu `< 200 ms`)
-  - `idx_showtimes_cinema_starts (cinema_id, starts_at DESC)` (cho `manager`/`staff` & báo cáo)
+  - `idx_showtimes_cinema_search (status, cinema_id, format, starts_at)` *(cột so sánh bằng trước cột khoảng thời gian, tối ưu lọc theo rạp `< 200 ms`)*
+  - `idx_showtimes_movie_search (status, movie_id, format, starts_at)` *(tối ưu lọc lịch chiếu theo phim `< 200 ms`)*
+  - `idx_showtimes_cinema_starts (cinema_id, starts_at DESC)` *(cho `manager`/`staff` & báo cáo)*
   - `idx_showtimes_movie_starts (movie_id, starts_at)`
 
 ##### 15. `seat_holds`
@@ -589,9 +594,11 @@ Cả hai bảng dùng chung cấu trúc bảo mật token băm 1 lần:
 - **Constraints**:
   - `UNIQUE (showtime_id, seat_id)` — khóa atomic bằng `INSERT ... ON CONFLICT (showtime_id, seat_id) DO UPDATE ... WHERE seat_holds.expires_at <= NOW()`.
 - **Indexes**:
-  - `idx_seat_holds_showtime_expires (showtime_id, expires_at)` (cho `GET /showtimes/:id/seats` `< 100 ms`)
+  - `idx_seat_holds_showtime_expires (showtime_id, expires_at)` *(cho `GET /showtimes/:id/seats` `< 100 ms`)*
   - `idx_seat_holds_hold_token (hold_token)`
-  - `idx_seat_holds_expires_at (expires_at)` (cho job dọn dẹp định kỳ)
+  - `idx_seat_holds_expires_at (expires_at)` *(cho job dọn dẹp định kỳ)*
+  - `idx_seat_holds_user_expires (user_id, expires_at) WHERE user_id IS NOT NULL` *(giới hạn số ghế giữ đồng thời theo tài khoản)*
+  - `idx_seat_holds_ip_expires (ip_address, expires_at) WHERE ip_address IS NOT NULL` *(giới hạn chống giữ ghế ảo theo IP)*
 
 ---
 
@@ -608,6 +615,7 @@ Cả hai bảng dùng chung cấu trúc bảo mật token băm 1 lần:
 | `customer_name` | `VARCHAR(150)` | `NOT NULL` | Tên người nhận vé (mask khi tra cứu công khai) |
 | `customer_email` | `VARCHAR(255)` | `NOT NULL` | Email nhận vé điện tử (mask khi tra cứu công khai) |
 | `customer_phone` | `VARCHAR(20)` | `NOT NULL` | Số điện thoại (mask khi tra cứu công khai) |
+| `guest_manage_token_hash` | `VARCHAR(64)` | `NULL` | SHA-256 hex token quản lý đơn cho `guest` (gửi qua email vé, bắt buộc kèm `booking_code` khi hủy vé chống IDOR) |
 | `status` | `VARCHAR(20)` | `NOT NULL DEFAULT 'pending_payment' CHECK (status IN ('pending_payment', 'confirmed', 'cancelled', 'expired', 'refunded'))` | Trạng thái đơn đặt |
 | `seats_total_vnd` | `INTEGER` | `NOT NULL CHECK (seats_total_vnd >= 0)` | Tổng tiền vé |
 | `concessions_total_vnd` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (concessions_total_vnd >= 0)` | Tổng tiền bắp nước |
@@ -620,6 +628,9 @@ Cả hai bảng dùng chung cấu trúc bảo mật token băm 1 lần:
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT NOW()` | Thời điểm tạo |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT NOW()` | Thời điểm cập nhật |
 
+- **Constraints**:
+  - `UNIQUE (id, showtime_id)` *(hỗ trợ Composite FK từ `booking_seats`)*
+  - `FOREIGN KEY (showtime_id, cinema_id) REFERENCES showtimes (id, cinema_id) ON DELETE RESTRICT` *(chặn lệch `cinema_id` giữa suất chiếu và đơn đặt chỗ ở mức CSDL)*
 - **Indexes**:
   - `idx_bookings_user_created (user_id, created_at DESC) WHERE user_id IS NOT NULL` (lịch sử đặt vé của `customer`)
   - `idx_bookings_cinema_status_confirmed (cinema_id, status, confirmed_at)` (báo cáo doanh thu theo rạp & thời gian)
@@ -636,13 +647,14 @@ Cả hai bảng dùng chung cấu trúc bảo mật token băm 1 lần:
 | `seat_code_snapshot` | `VARCHAR(10)` | `NOT NULL` | Chụp mã ghế tại thời điểm mua |
 | `seat_type_snapshot` | `VARCHAR(20)` | `NOT NULL CHECK (seat_type_snapshot IN ('standard', 'vip', 'couple'))` | Chụp loại ghế tại thời điểm mua |
 | `unit_price_vnd` | `INTEGER` | `NOT NULL CHECK (unit_price_vnd >= 0)` | Chụp giá vé tại thời điểm mua |
-| `status` | `VARCHAR(20)` | `NOT NULL DEFAULT 'pending_payment' CHECK (status IN ('pending_payment', 'confirmed', 'cancelled', 'expired'))` | Trạng thái ghế trong đơn |
+| `status` | `VARCHAR(20)` | `NOT NULL DEFAULT 'pending_payment' CHECK (status IN ('pending_payment', 'confirmed', 'cancelled', 'expired', 'refunded'))` | Trạng thái ghế trong đơn (khi hoàn tiền chuyển sang `refunded` để tự động nhả khóa ghế) |
 | `ticket_qr_code` | `VARCHAR(64)` | `NULL UNIQUE` | Mã QR duy nhất sinh khi `confirmed` để `staff` soát vé |
 | `checked_in_at` | `TIMESTAMPTZ` | `NULL` | Thời điểm soát vé |
 | `checked_in_by` | `UUID` | `NULL REFERENCES users(id) ON DELETE SET NULL` | Nhân viên thực hiện soát vé |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT NOW()` | Thời điểm tạo |
 
 - **Constraints & Indexes**:
+  - `FOREIGN KEY (booking_id, showtime_id) REFERENCES bookings (id, showtime_id) ON DELETE CASCADE` *(chặn lệch `showtime_id` giữa đơn đặt chỗ và vé ghế ở mức CSDL)*
   - **Partial Unique Index chống đặt trùng ghế tuyệt đối**:
     ```sql
     CREATE UNIQUE INDEX uq_booking_seats_active
@@ -687,7 +699,7 @@ Cả hai bảng dùng chung cấu trúc bảo mật token băm 1 lần:
 | `idempotency_key` | `VARCHAR(128)` | `NOT NULL UNIQUE` | Chống tạo giao dịch trùng khi retry |
 | `amount_vnd` | `INTEGER` | `NOT NULL CHECK (amount_vnd > 0)` | Số tiền thanh toán (VND) |
 | `currency` | `VARCHAR(3)` | `NOT NULL DEFAULT 'VND' CHECK (currency = 'VND')` | Đơn vị tiền tệ |
-| `provider` | `VARCHAR(30)` | `NOT NULL DEFAULT 'mock_gateway'` | Phương thức giả lập (`mock_vnpay`, `mock_momo`, `mock_card`) |
+| `provider` | `VARCHAR(30)` | `NOT NULL DEFAULT 'mock_gateway' CHECK (provider IN ('mock_gateway', 'mock_vnpay', 'mock_momo', 'mock_card'))` | Phương thức giả lập |
 | `status` | `VARCHAR(20)` | `NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'succeeded', 'failed', 'expired', 'refunded'))` | Trạng thái giao dịch |
 | `failure_reason` | `VARCHAR(255)` | `NULL` | Lý do thất bại |
 | `return_url` | `VARCHAR(500)` | `NULL` | URL chuyển hướng về SPA |
@@ -697,7 +709,13 @@ Cả hai bảng dùng chung cấu trúc bảo mật token băm 1 lần:
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT NOW()` | Thời điểm tạo |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT NOW()` | Thời điểm cập nhật |
 
-- **Indexes**:
+- **Constraints & Indexes**:
+  - **Partial Unique Index chống thanh toán trùng 1 đơn**:
+    ```sql
+    CREATE UNIQUE INDEX uq_payment_transactions_booking_succeeded
+      ON payment_transactions (booking_id)
+      WHERE status = 'succeeded';
+    ```
   - `idx_payment_transactions_booking_id (booking_id)`
   - `idx_payment_transactions_status_expires (status, expires_at)`
 
@@ -707,11 +725,11 @@ Cả hai bảng dùng chung cấu trúc bảo mật token băm 1 lần:
 | `id` | `UUID` | `PRIMARY KEY DEFAULT gen_random_uuid()` | Khóa chính |
 | `event_id` | `UUID` | `NOT NULL UNIQUE DEFAULT gen_random_uuid()` | Mã sự kiện duy nhất đưa vào chữ ký HMAC |
 | `transaction_id` | `UUID` | `NOT NULL REFERENCES payment_transactions(id) ON DELETE CASCADE` | Giao dịch phát sinh sự kiện |
-| `event_type` | `VARCHAR(80)` | `NOT NULL` | `payment.succeeded`, `payment.failed`, `payment.refunded` |
+| `event_type` | `VARCHAR(80)` | `NOT NULL CHECK (event_type IN ('payment.succeeded', 'payment.failed', 'payment.refunded'))` | Loại sự kiện webhook |
 | `target_url` | `VARCHAR(500)` | `NOT NULL` | Endpoint webhook của `services/api` |
 | `payload` | `JSONB` | `NOT NULL` | Nội dung JSON gửi đi |
 | `status` | `VARCHAR(20)` | `NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'delivered', 'failed'))` | Trạng thái gửi |
-| `attempt_count` | `SMALLINT` | `NOT NULL DEFAULT 0` | Số lần thử gửi |
+| `attempt_count` | `SMALLINT` | `NOT NULL DEFAULT 0 CHECK (attempt_count >= 0)` | Số lần thử gửi |
 | `last_http_status` | `SMALLINT` | `NULL` | Mã HTTP phản hồi gần nhất |
 | `last_error` | `TEXT` | `NULL` | Lỗi gần nhất |
 | `next_retry_at` | `TIMESTAMPTZ` | `NULL` | Thời điểm retry tiếp theo |
@@ -737,7 +755,7 @@ Cả hai bảng dùng chung cấu trúc bảo mật token băm 1 lần:
 | `subject` | `VARCHAR(255)` | `NOT NULL` | Tiêu đề email |
 | `reference_id` | `UUID` | `NULL` | ID logic (`booking_id` hoặc `user_id`) |
 | `status` | `VARCHAR(20)` | `NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sent', 'failed'))` | Trạng thái gửi |
-| `attempt_count` | `SMALLINT` | `NOT NULL DEFAULT 0` | Số lần thử gửi |
+| `attempt_count` | `SMALLINT` | `NOT NULL DEFAULT 0 CHECK (attempt_count >= 0)` | Số lần thử gửi |
 | `provider_message_id` | `VARCHAR(255)` | `NULL` | Message-ID trả về từ SMTP / Mailpit |
 | `error_message` | `TEXT` | `NULL` | Thông báo lỗi nếu gửi thất bại |
 | `sent_at` | `TIMESTAMPTZ` | `NULL` | Thời điểm gửi thành công |
@@ -753,8 +771,8 @@ Cả hai bảng dùng chung cấu trúc bảo mật token băm 1 lần:
 ## 4. Lưu ý Triển khai & Kiểm chứng
 
 1. **Khởi tạo 3 CSDL trong Docker Compose**: Sử dụng script SQL gắn vào `/docker-entrypoint-initdb.d/` của container PostgreSQL 17 để tạo 3 database (`cinema_api`, `cinema_payment`, `cinema_notification`), 3 user riêng với quyền tối thiểu và bật extension `btree_gist`, `pg_trgm` trên `cinema_api`.
-2. **Bảo đảm tính nhất quán `cinema_id` của `showtimes` & `bookings`**:
-   - Tầng service kiểm tra `screen.cinema_id === showtime.cinema_id` khi tạo suất chiếu, và tự động suy ra `bookings.cinema_id = showtime.cinema_id` khi tạo đơn đặt chỗ.
+2. **Bảo đảm toàn vẹn chéo các cột phi chuẩn hóa (`cinema_id`, `showtime_id`)**:
+   - Dùng Composite FK trực tiếp ở mức PostgreSQL: `showtimes(screen_id, cinema_id) -> screens(id, cinema_id)`, `bookings(showtime_id, cinema_id) -> showtimes(id, cinema_id)` và `booking_seats(booking_id, showtime_id) -> bookings(id, showtime_id)` để DB chặn tuyệt đối dữ liệu lệch rạp hoặc lệch suất chiếu.
 3. **Chống giữ ghế ảo (Anti-Ghost Holding)**:
    - Kết hợp `express-rate-limit` theo IP/user, giới hạn tối đa số ghế được giữ đồng thời trên mỗi `hold_token` / `user_id` / `ip_address`, và TTL ngắn (10 phút).
 4. **Hiệu năng truy vấn sơ đồ ghế (`< 100 ms`)**:
