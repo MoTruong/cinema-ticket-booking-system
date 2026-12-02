@@ -4,7 +4,6 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 /**
- * Parse and validate a positive integer from environment variables.
  * @param {string | undefined} raw
  * @param {number} fallback
  * @param {string} name
@@ -24,7 +23,26 @@ export function parsePositiveInt(raw, fallback, name) {
 }
 
 /**
- * Require a non-empty environment variable (fail-fast).
+ * @param {string | undefined} raw
+ * @param {boolean} fallback
+ * @param {string} name
+ * @returns {boolean}
+ */
+export function parseBooleanEnv(raw, fallback, name) {
+  if (raw === undefined || raw.trim() === '') {
+    return fallback;
+  }
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === 'true' || normalized === '1') {
+    return true;
+  }
+  if (normalized === 'false' || normalized === '0') {
+    return false;
+  }
+  throw new Error(`Invalid environment variable ${name}: expected boolean, got "${raw}"`);
+}
+
+/**
  * @param {NodeJS.ProcessEnv} env
  * @param {string} name
  * @returns {string}
@@ -38,7 +56,7 @@ export function requireEnv(env, name) {
 }
 
 /**
- * Build a Knex 3 configuration object for services/api.
+ * Build a Knex 3 CLI configuration object for services/api.
  * @param {'development' | 'test' | 'production'} targetEnv
  * @param {NodeJS.ProcessEnv} [env=process.env]
  */
@@ -46,17 +64,24 @@ export function buildKnexConfig(targetEnv = 'development', env = process.env) {
   const urlEnvName = targetEnv === 'test' ? 'API_TEST_DATABASE_URL' : 'API_DATABASE_URL';
   const poolMin = parsePositiveInt(env.DB_POOL_MIN, targetEnv === 'test' ? 1 : 2, 'DB_POOL_MIN');
   const poolMax = parsePositiveInt(env.DB_POOL_MAX, targetEnv === 'test' ? 5 : 10, 'DB_POOL_MAX');
+  if (poolMin > poolMax) {
+    throw new Error(
+      `Invalid pool configuration: DB_POOL_MIN (${poolMin}) cannot exceed DB_POOL_MAX (${poolMax})`,
+    );
+  }
+
   const statementTimeoutMs = parsePositiveInt(
     env.DB_STATEMENT_TIMEOUT_MS,
     5000,
     'DB_STATEMENT_TIMEOUT_MS',
   );
+  const useSsl = parseBooleanEnv(env.DB_SSL, false, 'DB_SSL');
 
   return {
     client: 'pg',
     connection: () => {
       const connectionString = requireEnv(env, urlEnvName);
-      return targetEnv === 'production'
+      return useSsl
         ? { connectionString, ssl: { rejectUnauthorized: true } }
         : { connectionString };
     },

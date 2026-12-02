@@ -1,0 +1,224 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import {
+  buildKnexConfig,
+  parseBooleanEnv,
+  parsePositiveInt,
+  requireEnv,
+} from '../src/db/config.js';
+import { SEED_IDS } from '../src/db/seed-ids.js';
+import {
+  AISLE_COL,
+  buildSeatGrid,
+  SEAT_GRID_COLS,
+} from '../src/db/seeds/01_cinemas_screens_seats.js';
+import { vnDateTime } from '../src/db/seeds/05_showtimes.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const serviceRoot = path.resolve(__dirname, '..');
+const repoRoot = path.resolve(serviceRoot, '..', '..');
+
+const UUID_V4_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+describe('@ctbs/api database config, migrations & seeds', () => {
+  it('requireEnv throws fail-fast error when variable is missing or blank', () => {
+    expect(() => requireEnv({}, 'API_DATABASE_URL')).toThrow(
+      /Missing required environment variable: API_DATABASE_URL/,
+    );
+    expect(() => requireEnv({ API_DATABASE_URL: '   ' }, 'API_DATABASE_URL')).toThrow(
+      /Missing required environment variable/,
+    );
+    expect(requireEnv({ API_DATABASE_URL: ' postgres://u:p@h/d ' }, 'API_DATABASE_URL')).toBe(
+      'postgres://u:p@h/d',
+    );
+  });
+
+  it('parsePositiveInt validates positive integers and rejects invalid values', () => {
+    expect(parsePositiveInt(undefined, 5000, 'DB_STATEMENT_TIMEOUT_MS')).toBe(5000);
+    expect(parsePositiveInt('3000', 5000, 'DB_STATEMENT_TIMEOUT_MS')).toBe(3000);
+    expect(() => parsePositiveInt('0', 5000, 'DB_STATEMENT_TIMEOUT_MS')).toThrow(
+      /Invalid environment variable/,
+    );
+    expect(() => parsePositiveInt('-10', 5000, 'DB_STATEMENT_TIMEOUT_MS')).toThrow(
+      /Invalid environment variable/,
+    );
+    expect(() => parsePositiveInt('abc', 5000, 'DB_STATEMENT_TIMEOUT_MS')).toThrow(
+      /Invalid environment variable/,
+    );
+  });
+
+  it('parseBooleanEnv parses true/false/1/0 and rejects invalid booleans', () => {
+    expect(parseBooleanEnv(undefined, false, 'DB_SSL')).toBe(false);
+    expect(parseBooleanEnv('true', false, 'DB_SSL')).toBe(true);
+    expect(parseBooleanEnv('1', false, 'DB_SSL')).toBe(true);
+    expect(parseBooleanEnv('false', true, 'DB_SSL')).toBe(false);
+    expect(parseBooleanEnv('0', true, 'DB_SSL')).toBe(false);
+    expect(() => parseBooleanEnv('yes', false, 'DB_SSL')).toThrow(/Invalid environment variable/);
+  });
+
+  it('rejects invalid pool configuration when DB_POOL_MIN > DB_POOL_MAX', () => {
+    expect(() =>
+      buildKnexConfig('test', {
+        API_TEST_DATABASE_URL: 'postgres://u:p@localhost:5432/cinema_api_test',
+        DB_POOL_MIN: '8',
+      }),
+    ).toThrow(/DB_POOL_MIN \(8\) cannot exceed DB_POOL_MAX \(5\)/);
+  });
+
+  it('controls TLS via DB_SSL instead of hardcoding NODE_ENV=production', () => {
+    const dockerProdCfg = buildKnexConfig('production', {
+      API_DATABASE_URL: 'postgres://u:p@postgres:5432/cinema_api',
+      DB_SSL: 'false',
+    });
+    const dockerConn =
+      typeof dockerProdCfg.connection === 'function' ? dockerProdCfg.connection() : null;
+    expect(dockerConn).toEqual({ connectionString: 'postgres://u:p@postgres:5432/cinema_api' });
+
+    const cloudProdCfg = buildKnexConfig('production', {
+      API_DATABASE_URL: 'postgres://u:p@cloud.db:5432/cinema_api',
+      DB_SSL: 'true',
+    });
+    const cloudConn =
+      typeof cloudProdCfg.connection === 'function' ? cloudProdCfg.connection() : null;
+    expect(cloudConn).toEqual({
+      connectionString: 'postgres://u:p@cloud.db:5432/cinema_api',
+      ssl: { rejectUnauthorized: true },
+    });
+  });
+
+  it('sets PostgreSQL statement_timeout and UTC timezone in pool.afterCreate', () => {
+    const cfg = buildKnexConfig('development', {
+      API_DATABASE_URL: 'postgres://u:p@localhost:5432/cinema_api',
+      DB_STATEMENT_TIMEOUT_MS: '4500',
+    });
+    const queries: string[] = [];
+    const fakeConn = {
+      query(sql: string, cb: (err?: Error | null) => void) {
+        queries.push(sql);
+        cb(null);
+      },
+    };
+    let doneCalled = false;
+    cfg.pool?.afterCreate?.(fakeConn, (err: Error | null | undefined, conn: unknown) => {
+      expect(err).toBeNull();
+      expect(conn).toBe(fakeConn);
+      doneCalled = true;
+    });
+    expect(doneCalled).toBe(true);
+    expect(queries[0]).toBe("SET statement_timeout = 4500; SET TIME ZONE 'UTC';");
+  });
+
+  it('buildSeatGrid generates 12 seats/row with even halves so couple pairs never span the aisle', () => {
+    const seats = buildSeatGrid(SEED_IDS.screens.hcmRoom1);
+    expect(seats).toHaveLength(8 * (SEAT_GRID_COLS - 1));
+    expect(seats.some((s) => s.grid_col === AISLE_COL)).toBe(false);
+
+    const coupleGroups = new Map<string, typeof seats>();
+    for (const seat of seats.filter((s) => s.seat_type === 'couple')) {
+      expect(seat.pair_group_code).toBeTruthy();
+      const key = seat.pair_group_code as string;
+      const list = coupleGroups.get(key) ?? [];
+      list.push(seat);
+      coupleGroups.set(key, list);
+    }
+
+    expect(coupleGroups.size).toBe(6);
+    for (const pair of coupleGroups.values()) {
+      expect(pair).toHaveLength(2);
+      const [left, right] = pair.sort((a, b) => a.grid_col - b.grid_col);
+      expect(left).toBeDefined();
+      expect(right).toBeDefined();
+      // Must be strictly adjacent (difference of 1 column) and on the same side of the aisle
+      expect(right!.grid_col - left!.grid_col).toBe(1);
+      expect(left!.grid_col < AISLE_COL).toBe(right!.grid_col < AISLE_COL);
+    }
+  });
+
+  it('vnDateTime computes Vietnam calendar date accurately between 00:00 and 06:59 UTC+7', () => {
+    // 2026-12-02 01:30:00+07:00 is 2026-12-01 18:30:00Z (previous UTC day!)
+    const earlyMorningVn = new Date('2026-12-01T18:30:00.000Z');
+    // +1 day at 14:00 VN must be 2026-12-03 14:00+07:00 = 2026-12-03 07:00:00Z
+    const result = vnDateTime(1, 14, 0, earlyMorningVn);
+    expect(result.toISOString()).toBe('2026-12-03T07:00:00.000Z');
+  });
+
+  it('SEED_IDS contains unique valid RFC-4122 v4 UUIDs including both HCM and HN staff/managers', () => {
+    const allIds = Object.values(SEED_IDS).flatMap((group) => Object.values(group));
+    expect(allIds.length).toBeGreaterThanOrEqual(22);
+    expect(new Set(allIds).size).toBe(allIds.length);
+    for (const id of allIds) {
+      expect(id).toMatch(UUID_V4_REGEX);
+    }
+    expect(SEED_IDS.users.managerHn).toBeDefined();
+    expect(SEED_IDS.users.staffHn).toBeDefined();
+  });
+
+  it('all 6 API migrations export up and down functions', async () => {
+    const dir = path.join(serviceRoot, 'src/db/migrations');
+    const files = (await fs.readdir(dir)).filter((f) => f.endsWith('.js')).sort();
+    expect(files).toHaveLength(6);
+
+    for (const file of files) {
+      const mod = await import(pathToFileURL(path.join(dir, file)).href);
+      expect(typeof mod.up).toBe('function');
+      expect(typeof mod.down).toBe('function');
+    }
+  });
+
+  it('all critical cinema_api ERD constraints and indexes are present in migrations', async () => {
+    const dir = path.join(serviceRoot, 'src/db/migrations');
+    const files = (await fs.readdir(dir)).filter((f) => f.endsWith('.js')).sort();
+    const combinedSql = (
+      await Promise.all(files.map((f) => fs.readFile(path.join(dir, f), 'utf8')))
+    ).join('\n');
+
+    const markers = [
+      'CREATE EXTENSION IF NOT EXISTS btree_gist',
+      'CREATE EXTENSION IF NOT EXISTS pg_trgm',
+      'uq_screens_id_cinema',
+      'chk_users_role_cinema_scope',
+      'uq_users_email_lower',
+      'idx_movies_title_trgm',
+      'uq_showtimes_id_cinema',
+      'fk_showtimes_screen_cinema',
+      'idx_showtimes_cinema_search',
+      'idx_showtimes_movie_search',
+      'excl_showtimes_screen_overlap',
+      'uq_seat_holds_showtime_seat',
+      'idx_seat_holds_user_expires',
+      'idx_seat_holds_ip_expires',
+      'guest_manage_token_hash',
+      'uq_bookings_id_showtime',
+      'fk_bookings_showtime_cinema',
+      'fk_booking_seats_booking_showtime',
+      "('pending_payment', 'confirmed', 'cancelled', 'expired', 'refunded')",
+      'uq_booking_seats_active',
+    ];
+
+    for (const marker of markers) {
+      expect(combinedSql).toContain(marker);
+    }
+  });
+
+  it('all 5 API seed files export seed(knex) and init-databases.sql isolates 3 DBs', async () => {
+    const seedsDir = path.join(serviceRoot, 'src/db/seeds');
+    const files = (await fs.readdir(seedsDir)).filter((f) => f.endsWith('.js')).sort();
+    expect(files).toHaveLength(5);
+
+    for (const file of files) {
+      const mod = await import(pathToFileURL(path.join(seedsDir, file)).href);
+      expect(typeof mod.seed).toBe('function');
+    }
+
+    const initSql = await fs.readFile(
+      path.join(repoRoot, 'infra/postgres/init-databases.sql'),
+      'utf8',
+    );
+    for (const db of ['cinema_api', 'cinema_payment', 'cinema_notification']) {
+      expect(initSql).toContain(`CREATE DATABASE ${db}`);
+      expect(initSql).toContain(`REVOKE ALL ON DATABASE ${db} FROM PUBLIC`);
+    }
+  });
+});
