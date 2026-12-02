@@ -137,23 +137,51 @@ test('SEED_IDS contains only unique valid RFC-4122 v4 UUIDs', () => {
 });
 
 test('all critical ERD constraints and indexes are defined in migrations', async () => {
-  const apiMigrationsDir = path.join(repoRoot, 'services/api/src/db/migrations');
-  const files = (await fs.readdir(apiMigrationsDir)).filter((f) => f.endsWith('.js')).sort();
+  const migrationDirs = [
+    path.join(repoRoot, 'services/api/src/db/migrations'),
+    path.join(repoRoot, 'services/payment/src/db/migrations'),
+    path.join(repoRoot, 'services/notification/src/db/migrations'),
+  ];
+  const allMigrationFiles = (
+    await Promise.all(
+      migrationDirs.map(async (dir) => {
+        const files = (await fs.readdir(dir)).filter((f) => f.endsWith('.js')).sort();
+        return files.map((f) => path.join(dir, f));
+      }),
+    )
+  ).flat();
   const combinedSql = (
-    await Promise.all(files.map((f) => fs.readFile(path.join(apiMigrationsDir, f), 'utf8')))
+    await Promise.all(allMigrationFiles.map((filePath) => fs.readFile(filePath, 'utf8')))
   ).join('\n');
 
   const requiredMarkers = [
     'CREATE EXTENSION IF NOT EXISTS btree_gist',
     'CREATE EXTENSION IF NOT EXISTS pg_trgm',
+    'uq_screens_id_cinema',
     'chk_users_role_cinema_scope',
     'uq_users_email_lower',
     'idx_movies_title_trgm',
+    'uq_showtimes_id_cinema',
+    'fk_showtimes_screen_cinema',
+    'idx_showtimes_cinema_search',
+    'idx_showtimes_movie_search',
     'excl_showtimes_screen_overlap',
     'uq_seat_holds_showtime_seat',
+    'idx_seat_holds_user_expires',
+    'idx_seat_holds_ip_expires',
+    'guest_manage_token_hash',
+    'uq_bookings_id_showtime',
+    'fk_bookings_showtime_cinema',
+    'fk_booking_seats_booking_showtime',
+    "('pending_payment', 'confirmed', 'cancelled', 'expired', 'refunded')",
     'uq_booking_seats_active',
     "WHERE status IN ('pending_payment', 'confirmed')",
     "WHERE (status <> 'cancelled')",
+    'chk_payment_transactions_provider',
+    'uq_payment_transactions_booking_succeeded',
+    'chk_webhook_deliveries_event_type',
+    'chk_webhook_deliveries_attempt_count',
+    'chk_notification_logs_attempt_count',
   ];
 
   for (const marker of requiredMarkers) {
