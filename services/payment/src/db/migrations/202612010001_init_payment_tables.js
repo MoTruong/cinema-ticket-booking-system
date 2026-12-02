@@ -29,7 +29,11 @@ export async function up(knex) {
     ALTER TABLE payment_transactions
       ADD CONSTRAINT chk_payment_transactions_amount CHECK (amount_vnd > 0),
       ADD CONSTRAINT chk_payment_transactions_currency CHECK (currency = 'VND'),
+      ADD CONSTRAINT chk_payment_transactions_provider CHECK (provider IN ('mock_gateway', 'mock_vnpay', 'mock_momo', 'mock_card')),
       ADD CONSTRAINT chk_payment_transactions_status CHECK (status IN ('pending', 'succeeded', 'failed', 'expired', 'refunded'));
+    CREATE UNIQUE INDEX uq_payment_transactions_booking_succeeded
+      ON payment_transactions (booking_id)
+      WHERE status = 'succeeded';
   `);
 
   await knex.schema.createTable('webhook_deliveries', (table) => {
@@ -57,7 +61,9 @@ export async function up(knex) {
 
   await knex.raw(`
     ALTER TABLE webhook_deliveries
-      ADD CONSTRAINT chk_webhook_deliveries_status CHECK (status IN ('pending', 'delivered', 'failed'));
+      ADD CONSTRAINT chk_webhook_deliveries_event_type CHECK (event_type IN ('payment.succeeded', 'payment.failed', 'payment.refunded')),
+      ADD CONSTRAINT chk_webhook_deliveries_status CHECK (status IN ('pending', 'delivered', 'failed')),
+      ADD CONSTRAINT chk_webhook_deliveries_attempt_count CHECK (attempt_count >= 0);
     CREATE INDEX idx_webhook_deliveries_retry
       ON webhook_deliveries (status, next_retry_at)
       WHERE status IN ('pending', 'failed');

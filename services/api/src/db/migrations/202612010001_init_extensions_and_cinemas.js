@@ -35,6 +35,7 @@ export async function up(knex) {
     table.timestamp('updated_at', { useTz: true }).notNullable().defaultTo(knex.fn.now());
 
     table.unique(['cinema_id', 'name'], { indexName: 'uq_screens_cinema_name' });
+    table.unique(['id', 'cinema_id'], { indexName: 'uq_screens_id_cinema' });
     table.index(['cinema_id'], 'idx_screens_cinema_id');
   });
 

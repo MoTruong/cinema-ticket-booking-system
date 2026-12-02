@@ -17,6 +17,7 @@ export async function up(knex) {
     table.string('customer_name', 150).notNullable();
     table.string('customer_email', 255).notNullable();
     table.string('customer_phone', 20).notNullable();
+    table.string('guest_manage_token_hash', 64).nullable();
     table.string('status', 20).notNullable().defaultTo('pending_payment');
     table.integer('seats_total_vnd').notNullable();
     table.integer('concessions_total_vnd').notNullable().defaultTo(0);
@@ -29,12 +30,15 @@ export async function up(knex) {
     table.timestamp('created_at', { useTz: true }).notNullable().defaultTo(knex.fn.now());
     table.timestamp('updated_at', { useTz: true }).notNullable().defaultTo(knex.fn.now());
 
+    table.unique(['id', 'showtime_id'], { indexName: 'uq_bookings_id_showtime' });
     table.index(['cinema_id', 'status', 'confirmed_at'], 'idx_bookings_cinema_status_confirmed');
     table.index(['showtime_id', 'status'], 'idx_bookings_showtime_status');
   });
 
   await knex.raw(`
     ALTER TABLE bookings
+      ADD CONSTRAINT fk_bookings_showtime_cinema FOREIGN KEY (showtime_id, cinema_id)
+        REFERENCES showtimes (id, cinema_id) ON DELETE RESTRICT,
       ADD CONSTRAINT chk_bookings_status CHECK (status IN ('pending_payment', 'confirmed', 'cancelled', 'expired', 'refunded')),
       ADD CONSTRAINT chk_bookings_seats_total CHECK (seats_total_vnd >= 0),
       ADD CONSTRAINT chk_bookings_concessions_total CHECK (concessions_total_vnd >= 0),
@@ -72,9 +76,11 @@ export async function up(knex) {
 
   await knex.raw(`
     ALTER TABLE booking_seats
+      ADD CONSTRAINT fk_booking_seats_booking_showtime FOREIGN KEY (booking_id, showtime_id)
+        REFERENCES bookings (id, showtime_id) ON DELETE CASCADE,
       ADD CONSTRAINT chk_booking_seats_seat_type CHECK (seat_type_snapshot IN ('standard', 'vip', 'couple')),
       ADD CONSTRAINT chk_booking_seats_unit_price CHECK (unit_price_vnd >= 0),
-      ADD CONSTRAINT chk_booking_seats_status CHECK (status IN ('pending_payment', 'confirmed', 'cancelled', 'expired'));
+      ADD CONSTRAINT chk_booking_seats_status CHECK (status IN ('pending_payment', 'confirmed', 'cancelled', 'expired', 'refunded'));
     CREATE UNIQUE INDEX uq_booking_seats_active
       ON booking_seats (showtime_id, seat_id)
       WHERE status IN ('pending_payment', 'confirmed');
