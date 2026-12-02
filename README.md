@@ -73,3 +73,88 @@ Hệ thống hỗ trợ 5 vai trò bắt buộc (`guest`, `customer`, `staff`, `
 ## Quy trình Git & Pull Request
 
 Xem chi tiết tại [CONTRIBUTING.md](./CONTRIBUTING.md) và các ràng buộc kỹ thuật bắt buộc tại [AGENT.md](./AGENT.md).
+
+## Chạy môi trường phát triển bằng Docker Compose
+
+### Yêu cầu
+
+- Docker Engine hoặc Docker Desktop có hỗ trợ Docker Compose.
+- Các cổng `3000`, `3001`, `3002`, `5432` và `8025` chưa được tiến trình khác sử dụng.
+
+### Cấu hình
+
+Tạo tệp `.env` từ tệp mẫu:
+
+```powershell
+# Windows PowerShell
+Copy-Item .env.example .env
+```
+
+```bash
+# Linux/macOS
+cp .env.example .env
+```
+
+Thay toàn bộ giá trị `replace-with-...` trong `.env` bằng giá trị chỉ dùng cho máy
+phát triển. Các mật khẩu trong `*_DATABASE_URL` phải khớp với biến
+`*_DB_PASSWORD` tương ứng. Không commit `.env` hoặc dùng secret thật trong
+`.env.example`; biến `VITE_*` không được chứa bí mật.
+
+### Khởi động và kiểm tra
+
+```bash
+docker compose config --quiet
+docker compose up --build -d
+docker compose ps
+```
+
+| Service       | Địa chỉ trên máy host          | Phụ thuộc                          |
+| ------------- | ------------------------------ | ---------------------------------- |
+| PostgreSQL 17 | `localhost:5432`               | volume `postgres_data`             |
+| Mailpit       | `http://localhost:8025`        | SMTP nội bộ `mailpit:1025`         |
+| Core API      | `http://localhost:3000/health` | database `ctbs_api`                |
+| Payment       | `http://localhost:3001/health` | database `ctbs_payment`            |
+| Notification  | `http://localhost:3002/health` | database `ctbs_notification`, SMTP |
+
+Kiểm tra health endpoint bằng PowerShell:
+
+```powershell
+Invoke-RestMethod http://localhost:3000/health
+Invoke-RestMethod http://localhost:3001/health
+Invoke-RestMethod http://localhost:3002/health
+```
+
+Hoặc bằng Linux/macOS:
+
+```bash
+curl --fail http://localhost:3000/health
+curl --fail http://localhost:3001/health
+curl --fail http://localhost:3002/health
+```
+
+Xem log và dừng hệ thống:
+
+```bash
+docker compose logs -f api
+docker compose logs -f payment
+docker compose logs -f notification
+docker compose stop
+```
+
+`docker compose stop` giữ nguyên volume PostgreSQL. Chỉ dùng `docker compose down`
+khi muốn xóa container và network; không thêm `-v` nếu cần giữ dữ liệu.
+
+### Giao tiếp nội bộ và xử lý lỗi
+
+Các container giao tiếp trên network `cinema-network` bằng tên service, không dùng
+`localhost`: `postgres:5432`, `mailpit:1025`, `api:3000`, `payment:3001` và
+`notification:3002`. Ba tài khoản database riêng được tạo khi volume PostgreSQL
+được khởi tạo lần đầu, giúp mỗi service chỉ sở hữu database của mình.
+
+- Nếu Compose báo thiếu biến, kiểm tra `.env` đã được tạo và không còn giá trị rỗng.
+- Nếu database từ chối đăng nhập sau khi đổi mật khẩu, volume có thể đã được khởi
+  tạo bằng cấu hình cũ. Không xóa volume khi chưa sao lưu hoặc xác nhận dữ liệu có
+  thể bỏ.
+- Nếu cổng bị chiếm, đổi cổng host tương ứng trong `.env` rồi chạy lại Compose.
+- Nếu service không healthy, dùng `docker compose ps` và
+  `docker compose logs <service>` để xem lỗi cấu hình hoặc kết nối.

@@ -11,11 +11,16 @@ Core back-end service for Cinema Ticket Booking System (Node.js 22, Express 5, P
 
 ## Endpoints & Tables
 
-> Status: Workspace initialized. Endpoints, database tables, and tests will be added in Sprint 1 (`feat/api-service-skeleton`, `feat/db-knex-migrations-seed`).
+| Method | Endpoint  | Purpose                               |
+| ------ | --------- | ------------------------------------- |
+| GET    | `/health` | Check process and API database access |
+
+Business endpoints, tables, migrations, and tests will be added in their dedicated tasks.
 
 ## Scripts
 
 ```bash
 npm run typecheck -w @ctbs/api
 npm run build -w @ctbs/api
+npm run start -w @ctbs/api
 ```
