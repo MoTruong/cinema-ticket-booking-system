@@ -1,0 +1,9 @@
+extends:
+  - recommended
+apis:
+  core-api@v1:
+    root: services/api/openapi.yaml
+  payment@v1:
+    root: services/payment/openapi.yaml
+  notification@v1:
+    root: services/notification/openapi.yaml
