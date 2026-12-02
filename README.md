@@ -35,7 +35,7 @@ Repository sử dụng **npm workspaces** với các thành phần sau:
 
 ```bash
 # Cài đặt toàn bộ dependencies cho monorepo
-npm install
+npm ci
 
 # Kiểm tra format (Prettier), lint (ESLint) và kiểu dữ liệu (TypeScript)
 npm run check
@@ -51,6 +51,41 @@ npm run typecheck
 npm run build
 npm test
 ```
+
+## Kiểm tra Pull Request bằng GitHub Actions
+
+Workflow **Pull Request CI** chạy khi mở, mở lại hoặc cập nhật commit trên PR
+vào `main`. Năm job chạy song song trên Ubuntu với Node.js 22 từ `.nvmrc`
+và cài dependencies theo lockfile ở thư mục gốc.
+
+Chạy các lệnh sau ở thư mục gốc trước khi mở PR:
+
+```bash
+npm ci
+npm run typecheck
+npm run lint
+npm test
+npm run lint:openapi
+npm audit --audit-level=high --include=dev
+```
+
+- **Typecheck** và **ESLint** kiểm tra web, shared và ba service.
+- **Vitest** chạy một lần, tự tìm test trong monorepo và yêu cầu tối thiểu
+  60% line coverage trong `services/api/src`. Báo cáo HTML nằm trong
+  `coverage/` và được lưu dưới dạng artifact `api-coverage`. Smoke test hiện tại
+  kiểm tra entry point của các workspace, chưa cần PostgreSQL hay Mailpit.
+- **OpenAPI lint** kiểm tra các đặc tả được khai báo trong `redocly.yaml`.
+  Khi thiếu tệp, job sẽ thất bại và báo đường dẫn cần bổ sung. Khi có bộ sinh
+  OpenAPI, bổ sung lệnh sinh đặc tả trước bước lint và cập nhật đường dẫn tương ứng.
+- **Security audit** kiểm tra dependencies của cả monorepo, bao gồm dev
+  dependencies. Job thất bại khi có lỗ hổng high/critical hoặc khi npm không thể
+  hoàn tất audit. Xem log để phân biệt cảnh báo bảo mật với lỗi registry.
+
+Mở tab **Checks** của PR hoặc chọn **Pull Request CI** trong tab **Actions**
+để xem log của từng job. Khi có lỗi, chạy lại lệnh tương ứng ở local và push
+commit sửa lỗi vào cùng nhánh PR. Nếu nhóm cần bắt buộc CI trước khi merge,
+quản trị viên có thể thêm năm job trên làm required status checks của `main`
+trong branch protection hoặc ruleset sau khi GitHub ghi nhận lần chạy đầu tiên.
 
 ## Biến môi trường
 
