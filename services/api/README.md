@@ -11,11 +11,16 @@ Core back-end service for Cinema Ticket Booking System (Node.js 22, Express 5, P
 
 ## Endpoints & Tables
 
-> Status: Workspace initialized. Endpoints, database tables, and tests will be added in Sprint 1 (`feat/api-service-skeleton`, `feat/db-knex-migrations-seed`).
+- **Database (`cinema_api` — 19 tables)**: `cinemas`, `screens`, `seats`, `users`, `refresh_tokens`, `email_verification_tokens`, `password_reset_tokens`, `genres`, `movies`, `movie_genres`, `pricing_rules`, `holidays`, `concession_items`, `showtimes`, `seat_holds`, `bookings`, `booking_seats`, `booking_concessions`, `processed_webhook_events` (xem chi tiết tại [`src/db/README.md`](./src/db/README.md)).
+- **REST Endpoints**: Sẽ được bổ sung cùng Express 5 skeleton và đặc tả OpenAPI 3.1.
 
 ## Scripts
 
 ```bash
 npm run typecheck -w @ctbs/api
 npm run build -w @ctbs/api
+npm test -w @ctbs/api
+npm run db:migrate -w @ctbs/api
+npm run db:seed -w @ctbs/api
+npm run db:rollback -w @ctbs/api
 ```

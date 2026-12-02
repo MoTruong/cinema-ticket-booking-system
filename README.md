@@ -56,19 +56,19 @@ npm test
 
 - Tuyệt đối **không** commit tệp `.env` hoặc bất kỳ chuỗi bí mật nào (mật khẩu CSDL, JWT secret, API key, SMTP...).
 - Không đặt bí mật trong biến `VITE_*` vì sẽ bị đóng gói vào bundle phía client.
-- Danh sách đầy đủ biến môi trường mẫu sẽ được cung cấp tại `.env.example` (thiết lập cùng Docker Compose ở task tiếp theo).
+- Danh sách đầy đủ biến môi trường mẫu được cung cấp tại [`.env.example`](./.env.example).
 
 ## Tài khoản demo theo vai trò
 
-Hệ thống hỗ trợ 5 vai trò bắt buộc (`guest`, `customer`, `staff`, `manager`, `admin`). Thông tin đăng nhập demo sẽ được cập nhật đồng bộ cùng script seed Knex 3:
+Hệ thống hỗ trợ 5 vai trò bắt buộc (`guest`, `customer`, `staff`, `manager`, `admin`). Các tài khoản demo dưới đây được nạp tự động qua `npm run db:seed -w @ctbs/api` (mật khẩu đọc từ biến `SEED_DEMO_PASSWORD` trong `.env`, mẫu dev: `DemoCinema@2026!`):
 
-| Vai trò    | Mô tả                                                                | Tài khoản demo               |
-| ---------- | -------------------------------------------------------------------- | ---------------------------- |
-| `guest`    | Khách vãng lai (đặt vé không cần tài khoản, tra cứu theo mã đặt chỗ) | Không cần đăng nhập          |
-| `customer` | Khách hàng đã đăng ký & xác thực email                               | _Sẽ cập nhật cùng Knex seed_ |
-| `staff`    | Nhân viên rạp (soát vé thuộc cụm rạp được gán)                       | _Sẽ cập nhật cùng Knex seed_ |
-| `manager`  | Quản lý cụm rạp (vận hành suất chiếu & báo cáo cụm rạp)              | _Sẽ cập nhật cùng Knex seed_ |
-| `admin`    | Quản trị viên toàn hệ thống                                          | _Sẽ cập nhật cùng Knex seed_ |
+| Vai trò    | Mô tả                                                                | Tài khoản demo                                                   |
+| ---------- | -------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `guest`    | Khách vãng lai (đặt vé không cần tài khoản, tra cứu theo mã đặt chỗ) | Không cần đăng nhập                                              |
+| `customer` | Khách hàng đã đăng ký & xác thực email                               | `customer@cinema.local`                                          |
+| `staff`    | Nhân viên rạp (soát vé thuộc cụm rạp được gán)                       | `staff.hcm@cinema.local` (HCM), `staff.hn@cinema.local` (HN)     |
+| `manager`  | Quản lý cụm rạp (vận hành suất chiếu & báo cáo cụm rạp)              | `manager.hcm@cinema.local` (HCM), `manager.hn@cinema.local` (HN) |
+| `admin`    | Quản trị viên toàn hệ thống                                          | `admin@cinema.local`                                             |
 
 ## Quy trình Git & Pull Request
 
