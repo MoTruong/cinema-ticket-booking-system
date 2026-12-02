@@ -1,0 +1,51 @@
+name: Pull Request CI
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: ${{ matrix.check }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - check: Typecheck
+            command: npm run typecheck
+          - check: ESLint
+            command: npm run lint
+          - check: Vitest
+            command: npm test
+          - check: OpenAPI lint
+            command: npm run lint:openapi
+          - check: Security audit
+            command: npm audit --audit-level=high --include=dev
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install locked dependencies
+        run: npm ci --no-audit
+      - name: Run ${{ matrix.check }}
+        run: ${{ matrix.command }}
+      - name: Upload API coverage
+        if: ${{ !cancelled() && matrix.check == 'Vitest' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: api-coverage
+          path: coverage/
