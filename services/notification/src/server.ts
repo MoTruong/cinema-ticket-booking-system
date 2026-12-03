@@ -35,9 +35,7 @@ export async function start(): Promise<Server> {
   const smtpHost = requiredEnv('SMTP_HOST');
   const smtpPort = integerEnv('SMTP_PORT', 1, 65_535);
   void requiredEnv('SMTP_FROM');
-  const database = createDbClient(
-    process.env.NODE_ENV === 'production' ? 'production' : 'development',
-  );
+  const database = createDbClient();
   const smtpHealthCheck = (): Promise<void> => checkSmtp(smtpHost, smtpPort);
 
   try {

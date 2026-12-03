@@ -18,9 +18,7 @@ function integerEnv(name: string, minimum: number, maximum: number): number {
 
 export async function start(): Promise<Server> {
   const port = integerEnv('API_PORT', 1, 65_535);
-  const database = createDbClient(
-    process.env.NODE_ENV === 'production' ? 'production' : 'development',
-  );
+  const database = createDbClient();
 
   try {
     await database.raw('select 1');
