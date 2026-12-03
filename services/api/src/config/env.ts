@@ -196,7 +196,7 @@ const apiEnvSchema = z.object({
     (val) => (typeof val === 'string' ? emptyToUndefined(val) : val),
     z.enum(LOG_LEVEL_VALUES).default('info'),
   ),
-  CORS_ORIGIN: z.unknown().transform(parseCorsOrigins),
+  CORS_ORIGIN: z.unknown().optional().transform(parseCorsOrigins),
   JSON_BODY_LIMIT: z.preprocess(
     (val) => (typeof val === 'string' ? emptyToUndefined(val) : val),
     z
@@ -206,7 +206,7 @@ const apiEnvSchema = z.object({
   ),
   RATE_LIMIT_WINDOW_MS: parseStrictPositiveInt(undefined, 900_000),
   RATE_LIMIT_MAX: parseStrictPositiveInt(undefined, 300),
-  TRUST_PROXY: z.unknown().transform(parseTrustProxy),
+  TRUST_PROXY: z.unknown().optional().transform(parseTrustProxy),
   OPENAPI_SPEC_PATH: z.preprocess(
     (val) => (typeof val === 'string' ? emptyToUndefined(val) : val),
     z.string().min(1).optional(),

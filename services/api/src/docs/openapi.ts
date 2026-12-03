@@ -224,3 +224,4 @@ export function createDocsRouter(spec: OpenApiDocument): Router {
 
   return router;
 }
+
