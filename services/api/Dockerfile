@@ -8,13 +8,14 @@ COPY packages/shared/package.json packages/shared/package.json
 COPY services/api/package.json services/api/package.json
 COPY services/payment/package.json services/payment/package.json
 COPY services/notification/package.json services/notification/package.json
-RUN npm ci --workspace @ctbs/api --include-workspace-root=true
+RUN npm ci --workspace @ctbs/api --include-workspace-root=true --no-audit
 
 COPY tsconfig.base.json ./
 COPY services/api/tsconfig.json services/api/tsconfig.json
+COPY services/api/knexfile.js services/api/knexfile.js
 COPY services/api/src services/api/src
 RUN npm run build --workspace @ctbs/api && chown -R node:node /app
 
 USER node
 EXPOSE 3000
-CMD ["npm", "run", "start", "--workspace", "@ctbs/api"]
+CMD ["node", "services/api/dist/server.js"]
