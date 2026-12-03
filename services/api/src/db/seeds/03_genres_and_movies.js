@@ -2,6 +2,7 @@ import { SEED_IDS } from '../seed-ids.js';
 
 /**
  * Seed genres, sample movies, and movie_genres mappings (idempotent).
+ * Uses relative poster paths to remain compatible with strict Helmet CSP (img-src 'self').
  * @param {import('knex').Knex} knex
  */
 export async function seed(knex) {
@@ -32,8 +33,8 @@ export async function seed(knex) {
         subtitle: 'Phụ đề Tiếng Việt',
         director: 'Denis Villeneuve',
         cast_members: 'Timothée Chalamet, Zendaya',
-        poster_url: 'https://placehold.co/400x600?text=Hanh+Trinh+Ngan+Ha',
-        trailer_url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        poster_url: '/images/posters/hanh-trinh-ngan-ha.webp',
+        trailer_url: 'https://www.youtube.com/watch?v=galaxy-odyssey-demo',
         status: 'now_showing',
       },
       {
@@ -50,8 +51,8 @@ export async function seed(knex) {
         subtitle: 'Phụ đề Tiếng Anh',
         director: 'Trấn Thành',
         cast_members: 'Phương Anh Đào, Tuấn Trần',
-        poster_url: 'https://placehold.co/400x600?text=Mua+Dong+O+Sai+Gon',
-        trailer_url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        poster_url: '/images/posters/mua-dong-o-sai-gon.webp',
+        trailer_url: 'https://www.youtube.com/watch?v=mua-dong-sai-gon-demo',
         status: 'now_showing',
       },
       {
@@ -68,8 +69,8 @@ export async function seed(knex) {
         subtitle: 'Phụ đề Tiếng Anh',
         director: 'Victor Vũ',
         cast_members: 'Quốc Huy, Đinh Ngọc Diệp',
-        poster_url: 'https://placehold.co/400x600?text=Bi+An+Chuyen+Tau+Dem',
-        trailer_url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        poster_url: '/images/posters/bi-an-chuyen-tau-dem.webp',
+        trailer_url: 'https://www.youtube.com/watch?v=bi-an-chuyen-tau-dem-demo',
         status: 'coming_soon',
       },
     ])

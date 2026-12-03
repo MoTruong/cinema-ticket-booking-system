@@ -67,13 +67,13 @@ trong [`.env.example`](./.env.example).
 
 Seed Knex tạo các tài khoản demo dưới đây. Mật khẩu ban đầu là giá trị `SEED_DEMO_PASSWORD` trong `.env`.
 
-| Vai trò    | Mô tả                                                                | Tài khoản demo             |
-| ---------- | -------------------------------------------------------------------- | -------------------------- |
-| `guest`    | Khách vãng lai (đặt vé không cần tài khoản, tra cứu theo mã đặt chỗ) | Không cần đăng nhập        |
-| `customer` | Khách hàng đã đăng ký & xác thực email                               | `customer@cinema.local`    |
-| `staff`    | Nhân viên rạp (soát vé thuộc cụm rạp được gán)                       | `staff.hcm@cinema.local`   |
-| `manager`  | Quản lý cụm rạp (vận hành suất chiếu & báo cáo cụm rạp)              | `manager.hcm@cinema.local` |
-| `admin`    | Quản trị viên toàn hệ thống                                          | `admin@cinema.local`       |
+| Vai trò    | Mô tả                                                                | Tài khoản demo                                        |
+| ---------- | -------------------------------------------------------------------- | ----------------------------------------------------- |
+| `guest`    | Khách vãng lai (đặt vé không cần tài khoản, tra cứu theo mã đặt chỗ) | Không cần đăng nhập                                   |
+| `customer` | Khách hàng đã đăng ký & xác thực email                               | `customer@cinema.local`                               |
+| `staff`    | Nhân viên rạp (soát vé thuộc cụm rạp được gán)                       | `staff.hcm@cinema.local`, `staff.hn@cinema.local`     |
+| `manager`  | Quản lý cụm rạp (vận hành suất chiếu & báo cáo cụm rạp)              | `manager.hcm@cinema.local`, `manager.hn@cinema.local` |
+| `admin`    | Quản trị viên toàn hệ thống                                          | `admin@cinema.local`                                  |
 
 ## Quy trình Git & Pull Request
 

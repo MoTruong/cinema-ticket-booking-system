@@ -28,7 +28,8 @@ export async function up(knex) {
       ),
       ADD CONSTRAINT chk_notification_logs_status CHECK (
         status IN ('pending', 'sent', 'failed')
-      );
+      ),
+      ADD CONSTRAINT chk_notification_logs_attempt_count CHECK (attempt_count >= 0);
     CREATE INDEX idx_notification_logs_reference ON notification_logs (reference_id, created_at DESC);
     CREATE INDEX idx_notification_logs_status_created ON notification_logs (status, created_at DESC);
   `);

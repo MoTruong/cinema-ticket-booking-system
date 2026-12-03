@@ -15,7 +15,8 @@ Core back-end service for Cinema Ticket Booking System (Node.js 22, Express 5, P
 | ------ | --------- | ------------------------------------- |
 | GET    | `/health` | Check process and API database access |
 
-Business endpoints, tables, migrations, and tests will be added in their dedicated tasks.
+The Core API owns `cinema_api`. See the [database module](./src/db/README.md)
+for tables, migrations, and seed data.
 
 ## Scripts
 
@@ -23,4 +24,8 @@ Business endpoints, tables, migrations, and tests will be added in their dedicat
 npm run typecheck -w @ctbs/api
 npm run build -w @ctbs/api
 npm run start -w @ctbs/api
+npm test -w @ctbs/api
+npm run db:migrate -w @ctbs/api
+npm run db:seed -w @ctbs/api
+npm run db:rollback -w @ctbs/api
 ```
