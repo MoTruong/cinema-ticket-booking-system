@@ -1,5 +1,5 @@
 import type { Server } from 'node:http';
-import knex, { type Knex } from 'knex';
+import { createDbClient } from './db/client.js';
 import { PAYMENT_SERVICE_NAME, createApp } from './index.js';
 
 function requiredEnv(name: string): string {
@@ -16,33 +16,11 @@ function integerEnv(name: string, minimum: number, maximum: number): number {
   return value;
 }
 
-function booleanEnv(name: string): boolean {
-  const value = requiredEnv(name).toLowerCase();
-  if (value === 'true') return true;
-  if (value === 'false') return false;
-  throw new Error(`${name} must be either true or false`);
-}
-
-function createDatabase(): Knex {
-  const poolMin = integerEnv('DB_POOL_MIN', 0, 100);
-  const poolMax = integerEnv('DB_POOL_MAX', 1, 100);
-  if (poolMin > poolMax) throw new Error('DB_POOL_MIN must be less than or equal to DB_POOL_MAX');
-
-  return knex({
-    client: 'pg',
-    connection: {
-      connectionString: requiredEnv('PAYMENT_DATABASE_URL'),
-      ssl: booleanEnv('DB_SSL'),
-      statement_timeout: integerEnv('DB_STATEMENT_TIMEOUT_MS', 1, 3_600_000),
-    },
-    pool: { min: poolMin, max: poolMax },
-    acquireConnectionTimeout: 5_000,
-  });
-}
-
 export async function start(): Promise<Server> {
   const port = integerEnv('PAYMENT_PORT', 1, 65_535);
-  const database = createDatabase();
+  const database = createDbClient(
+    process.env.NODE_ENV === 'production' ? 'production' : 'development',
+  );
 
   try {
     await database.raw('select 1');

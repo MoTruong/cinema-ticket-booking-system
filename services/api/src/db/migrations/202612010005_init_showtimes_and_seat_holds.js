@@ -16,12 +16,16 @@ export async function up(knex) {
     table.timestamp('created_at', { useTz: true }).notNullable().defaultTo(knex.fn.now());
     table.timestamp('updated_at', { useTz: true }).notNullable().defaultTo(knex.fn.now());
 
-    table.index(['status', 'starts_at', 'cinema_id', 'movie_id', 'format'], 'idx_showtimes_search');
+    table.unique(['id', 'cinema_id'], { indexName: 'uq_showtimes_id_cinema' });
+    table.index(['status', 'cinema_id', 'format', 'starts_at'], 'idx_showtimes_cinema_search');
+    table.index(['status', 'movie_id', 'format', 'starts_at'], 'idx_showtimes_movie_search');
     table.index(['movie_id', 'starts_at'], 'idx_showtimes_movie_starts');
   });
 
   await knex.raw(`
     ALTER TABLE showtimes
+      ADD CONSTRAINT fk_showtimes_screen_cinema FOREIGN KEY (screen_id, cinema_id)
+        REFERENCES screens (id, cinema_id) ON DELETE RESTRICT,
       ADD CONSTRAINT chk_showtimes_format CHECK (format IN ('2D', '3D', 'IMAX')),
       ADD CONSTRAINT chk_showtimes_status CHECK (status IN ('draft', 'on_sale', 'started', 'completed', 'cancelled')),
       ADD CONSTRAINT chk_showtimes_time_range CHECK (ends_at > starts_at),
@@ -52,6 +56,15 @@ export async function up(knex) {
     table.index(['hold_token'], 'idx_seat_holds_hold_token');
     table.index(['expires_at'], 'idx_seat_holds_expires_at');
   });
+
+  await knex.raw(`
+    CREATE INDEX idx_seat_holds_user_expires
+      ON seat_holds (user_id, expires_at)
+      WHERE user_id IS NOT NULL;
+    CREATE INDEX idx_seat_holds_ip_expires
+      ON seat_holds (ip_address, expires_at)
+      WHERE ip_address IS NOT NULL;
+  `);
 }
 
 /**
