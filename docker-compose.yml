@@ -71,6 +71,7 @@ services:
       NODE_ENV: ${NODE_ENV:-development}
       SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
       API_DATABASE_URL: ${API_DATABASE_URL:?Set API_DATABASE_URL in .env}
+      API_TEST_DATABASE_URL: ${API_TEST_DATABASE_URL:-}
       SEED_DEMO_PASSWORD: ${SEED_DEMO_PASSWORD:-}
     command:
       - sh
@@ -81,7 +82,7 @@ services:
           npm run db:migrate --workspace @ctbs/api -- --env development
           npm run db:seed --workspace @ctbs/api -- --env development
         else
-          npm run db:migrate --workspace @ctbs/api -- --env development
+          npm run db:migrate --workspace @ctbs/api -- --env "$${NODE_ENV:-development}"
         fi
 
   payment-db-init:
@@ -94,6 +95,7 @@ services:
       NODE_ENV: ${NODE_ENV:-development}
       SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
       PAYMENT_DATABASE_URL: ${PAYMENT_DATABASE_URL:?Set PAYMENT_DATABASE_URL in .env}
+      PAYMENT_TEST_DATABASE_URL: ${PAYMENT_TEST_DATABASE_URL:-}
     command:
       - sh
       - -ec
@@ -102,7 +104,7 @@ services:
           npm run db:migrate --workspace @ctbs/payment -- --env development
           npm run db:seed --workspace @ctbs/payment -- --env development
         else
-          npm run db:migrate --workspace @ctbs/payment -- --env development
+          npm run db:migrate --workspace @ctbs/payment -- --env "$${NODE_ENV:-development}"
         fi
 
   notification-db-init:
@@ -115,6 +117,7 @@ services:
       NODE_ENV: ${NODE_ENV:-development}
       SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
       NOTIFICATION_DATABASE_URL: ${NOTIFICATION_DATABASE_URL:?Set NOTIFICATION_DATABASE_URL in .env}
+      NOTIFICATION_TEST_DATABASE_URL: ${NOTIFICATION_TEST_DATABASE_URL:-}
     command:
       - sh
       - -ec
@@ -123,7 +126,7 @@ services:
           npm run db:migrate --workspace @ctbs/notification -- --env development
           npm run db:seed --workspace @ctbs/notification -- --env development
         else
-          npm run db:migrate --workspace @ctbs/notification -- --env development
+          npm run db:migrate --workspace @ctbs/notification -- --env "$${NODE_ENV:-development}"
         fi
 
   api:
@@ -135,6 +138,7 @@ services:
       TZ: ${TZ:-Asia/Ho_Chi_Minh}
       API_PORT: ${API_PORT:-3000}
       API_DATABASE_URL: ${API_DATABASE_URL:?Set API_DATABASE_URL in .env}
+      API_TEST_DATABASE_URL: ${API_TEST_DATABASE_URL:-}
       <<: *db-client
       CORS_ORIGIN: ${CORS_ORIGIN:?Set CORS_ORIGIN in .env}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
@@ -143,6 +147,7 @@ services:
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:?Set INTERNAL_API_KEY in .env}
       SERVICE_TOKEN_PRIVATE_KEY: ${SERVICE_TOKEN_PRIVATE_KEY:?Set SERVICE_TOKEN_PRIVATE_KEY in .env}
       PAYMENT_SERVICE_URL: ${PAYMENT_SERVICE_URL:-http://payment:3001}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:?Set PAYMENT_WEBHOOK_SECRET in .env}
       NOTIFICATION_SERVICE_URL: ${NOTIFICATION_SERVICE_URL:-http://notification:3002}
     ports:
       - '127.0.0.1:${API_PORT:-3000}:${API_PORT:-3000}'
@@ -173,6 +178,7 @@ services:
       TZ: ${TZ:-Asia/Ho_Chi_Minh}
       PAYMENT_PORT: ${PAYMENT_PORT:-3001}
       PAYMENT_DATABASE_URL: ${PAYMENT_DATABASE_URL:?Set PAYMENT_DATABASE_URL in .env}
+      PAYMENT_TEST_DATABASE_URL: ${PAYMENT_TEST_DATABASE_URL:-}
       <<: *db-client
       API_SERVICE_URL: ${API_SERVICE_URL:-http://api:3000}
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:?Set INTERNAL_API_KEY in .env}
@@ -206,6 +212,7 @@ services:
       TZ: ${TZ:-Asia/Ho_Chi_Minh}
       NOTIFICATION_PORT: ${NOTIFICATION_PORT:-3002}
       NOTIFICATION_DATABASE_URL: ${NOTIFICATION_DATABASE_URL:?Set NOTIFICATION_DATABASE_URL in .env}
+      NOTIFICATION_TEST_DATABASE_URL: ${NOTIFICATION_TEST_DATABASE_URL:-}
       <<: *db-client
       API_SERVICE_URL: ${API_SERVICE_URL:-http://api:3000}
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:?Set INTERNAL_API_KEY in .env}

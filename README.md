@@ -119,6 +119,8 @@ Sau khi PostgreSQL sẵn sàng, ba job `api-db-init`, `payment-db-init` và
 khởi động khi job tương ứng thoát với mã 0. Các job seed nếu
 `NODE_ENV=development` và `SEED_DEMO_DATA=true`. Đặt `SEED_DEMO_PASSWORD` trong
 `.env` khi bật seed demo, hoặc dùng `SEED_DEMO_DATA=false` để chỉ chạy migration.
+Khi đặt `NODE_ENV=test`, job migration và backend dùng URL `*_TEST_DATABASE_URL`
+của từng service.
 Nếu một job thất bại, xem log bằng `docker compose logs api-db-init payment-db-init notification-db-init`.
 
 | Service       | Địa chỉ trên máy host          | Phụ thuộc                            |
@@ -165,6 +167,10 @@ Các container giao tiếp trên network `cinema-network` bằng tên service, k
 được khởi tạo lần đầu. Quyền `PUBLIC` bị thu hồi trên cả database runtime và database
 test, sau đó quyền kết nối chỉ được cấp cho role sở hữu của từng service. Hai extension
 `btree_gist` và `pg_trgm` được bật trên `cinema_api` và `cinema_api_test`.
+
+Compose chỉ mount `docker/postgres/init-databases.sh` để bootstrap. Repo cũng
+có `infra/postgres/init-databases.sql` từ PR #6, cần thống nhất hai file trong
+một thay đổi riêng trước khi chuyển sang dùng chung.
 
 Kiểm tra kết nối chéo và extension sau khi PostgreSQL đã healthy:
 
