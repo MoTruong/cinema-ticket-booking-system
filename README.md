@@ -56,19 +56,24 @@ npm test
 
 - Tuyệt đối **không** commit tệp `.env` hoặc bất kỳ chuỗi bí mật nào (mật khẩu CSDL, JWT secret, API key, SMTP...).
 - Không đặt bí mật trong biến `VITE_*` vì sẽ bị đóng gói vào bundle phía client.
-- Danh sách đầy đủ biến môi trường mẫu sẽ được cung cấp tại `.env.example` (thiết lập cùng Docker Compose ở task tiếp theo).
+- Danh sách đầy đủ biến môi trường mẫu được cung cấp tại `.env.example`.
+
+Các thiết lập kết nối PostgreSQL dùng chung gồm `DB_SSL`, `DB_POOL_MIN`, `DB_POOL_MAX`
+và `DB_STATEMENT_TIMEOUT_MS`. Mỗi service có URL riêng cho database runtime và database
+test; `SEED_DEMO_PASSWORD` chỉ dùng cho dữ liệu mẫu cục bộ. Xem giá trị và mô tả đầy đủ
+trong [`.env.example`](./.env.example).
 
 ## Tài khoản demo theo vai trò
 
-Hệ thống hỗ trợ 5 vai trò bắt buộc (`guest`, `customer`, `staff`, `manager`, `admin`). Thông tin đăng nhập demo sẽ được cập nhật đồng bộ cùng script seed Knex 3:
+Seed Knex tạo các tài khoản demo dưới đây. Mật khẩu ban đầu là giá trị `SEED_DEMO_PASSWORD` trong `.env`.
 
-| Vai trò    | Mô tả                                                                | Tài khoản demo               |
-| ---------- | -------------------------------------------------------------------- | ---------------------------- |
-| `guest`    | Khách vãng lai (đặt vé không cần tài khoản, tra cứu theo mã đặt chỗ) | Không cần đăng nhập          |
-| `customer` | Khách hàng đã đăng ký & xác thực email                               | _Sẽ cập nhật cùng Knex seed_ |
-| `staff`    | Nhân viên rạp (soát vé thuộc cụm rạp được gán)                       | _Sẽ cập nhật cùng Knex seed_ |
-| `manager`  | Quản lý cụm rạp (vận hành suất chiếu & báo cáo cụm rạp)              | _Sẽ cập nhật cùng Knex seed_ |
-| `admin`    | Quản trị viên toàn hệ thống                                          | _Sẽ cập nhật cùng Knex seed_ |
+| Vai trò    | Mô tả                                                                | Tài khoản demo             |
+| ---------- | -------------------------------------------------------------------- | -------------------------- |
+| `guest`    | Khách vãng lai (đặt vé không cần tài khoản, tra cứu theo mã đặt chỗ) | Không cần đăng nhập        |
+| `customer` | Khách hàng đã đăng ký & xác thực email                               | `customer@cinema.local`    |
+| `staff`    | Nhân viên rạp (soát vé thuộc cụm rạp được gán)                       | `staff.hcm@cinema.local`   |
+| `manager`  | Quản lý cụm rạp (vận hành suất chiếu & báo cáo cụm rạp)              | `manager.hcm@cinema.local` |
+| `admin`    | Quản trị viên toàn hệ thống                                          | `admin@cinema.local`       |
 
 ## Quy trình Git & Pull Request
 
@@ -95,6 +100,7 @@ Copy-Item .env.example .env
 cp .env.example .env
 ```
 
+Nếu đã có `.env`, hãy cập nhật các biến mới theo `.env.example` và giữ lại các bí mật cục bộ.
 Thay toàn bộ giá trị `replace-with-...` trong `.env` bằng giá trị chỉ dùng cho máy
 phát triển. Các mật khẩu trong `*_DATABASE_URL` phải khớp với biến
 `*_DB_PASSWORD` tương ứng. Không commit `.env` hoặc dùng secret thật trong
@@ -104,17 +110,24 @@ phát triển. Các mật khẩu trong `*_DATABASE_URL` phải khớp với bi�
 
 ```bash
 docker compose config --quiet
-docker compose up --build -d
+docker compose up --build -d --wait
 docker compose ps
 ```
 
-| Service       | Địa chỉ trên máy host          | Phụ thuộc                          |
-| ------------- | ------------------------------ | ---------------------------------- |
-| PostgreSQL 17 | `localhost:5432`               | volume `postgres_data`             |
-| Mailpit       | `http://localhost:8025`        | SMTP nội bộ `mailpit:1025`         |
-| Core API      | `http://localhost:3000/health` | database `ctbs_api`                |
-| Payment       | `http://localhost:3001/health` | database `ctbs_payment`            |
-| Notification  | `http://localhost:3002/health` | database `ctbs_notification`, SMTP |
+Sau khi PostgreSQL sẵn sàng, ba job `api-db-init`, `payment-db-init` và
+`notification-db-init` chạy migration cho database của từng service. Backend chỉ
+khởi động khi job tương ứng thoát với mã 0. Các job seed nếu
+`NODE_ENV=development` và `SEED_DEMO_DATA=true`. Đặt `SEED_DEMO_PASSWORD` trong
+`.env` khi bật seed demo, hoặc dùng `SEED_DEMO_DATA=false` để chỉ chạy migration.
+Nếu một job thất bại, xem log bằng `docker compose logs api-db-init payment-db-init notification-db-init`.
+
+| Service       | Địa chỉ trên máy host          | Phụ thuộc                            |
+| ------------- | ------------------------------ | ------------------------------------ |
+| PostgreSQL 17 | `localhost:5432`               | volume `postgres_data`               |
+| Mailpit       | `http://localhost:8025`        | SMTP nội bộ `mailpit:1025`           |
+| Core API      | `http://localhost:3000/health` | database `cinema_api`                |
+| Payment       | `http://localhost:3001/health` | database `cinema_payment`            |
+| Notification  | `http://localhost:3002/health` | database `cinema_notification`, SMTP |
 
 Kiểm tra health endpoint bằng PowerShell:
 
@@ -149,7 +162,16 @@ khi muốn xóa container và network; không thêm `-v` nếu cần giữ dữ 
 Các container giao tiếp trên network `cinema-network` bằng tên service, không dùng
 `localhost`: `postgres:5432`, `mailpit:1025`, `api:3000`, `payment:3001` và
 `notification:3002`. Ba tài khoản database riêng được tạo khi volume PostgreSQL
-được khởi tạo lần đầu, giúp mỗi service chỉ sở hữu database của mình.
+được khởi tạo lần đầu. Quyền `PUBLIC` bị thu hồi trên cả database runtime và database
+test, sau đó quyền kết nối chỉ được cấp cho role sở hữu của từng service. Hai extension
+`btree_gist` và `pg_trgm` được bật trên `cinema_api` và `cinema_api_test`.
+
+Kiểm tra kết nối chéo và extension sau khi PostgreSQL đã healthy:
+
+```bash
+docker compose cp docker/postgres/verify-bootstrap.sh postgres:/tmp/ctbs-verify-bootstrap.sh
+docker compose exec -T postgres sh /tmp/ctbs-verify-bootstrap.sh
+```
 
 - Nếu Compose báo thiếu biến, kiểm tra `.env` đã được tạo và không còn giá trị rỗng.
 - Nếu database từ chối đăng nhập sau khi đổi mật khẩu, volume có thể đã được khởi
