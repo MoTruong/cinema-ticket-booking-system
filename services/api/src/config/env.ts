@@ -1,0 +1,245 @@
+import { z } from 'zod';
+
+export const NODE_ENV_VALUES = ['development', 'test', 'production'] as const;
+export type NodeEnv = (typeof NODE_ENV_VALUES)[number];
+
+export const LOG_LEVEL_VALUES = [
+  'fatal',
+  'error',
+  'warn',
+  'info',
+  'debug',
+  'trace',
+  'silent',
+] as const;
+export type LogLevel = (typeof LOG_LEVEL_VALUES)[number];
+
+export type TrustProxySetting = boolean | number;
+
+export interface ApiEnv {
+  nodeEnv: NodeEnv;
+  port: number;
+  logLevel: LogLevel;
+  corsOrigins: string[];
+  jsonBodyLimit: string;
+  rateLimitWindowMs: number;
+  rateLimitMax: number;
+  trustProxy: TrustProxySetting;
+  openApiSpecPath?: string;
+}
+
+function emptyToUndefined(value: string | undefined): string | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  return trimmed.length === 0 ? undefined : trimmed;
+}
+
+function parseStrictPositiveInt(
+  raw: string | undefined,
+  defaultValue: number,
+  maxValue?: number,
+): z.ZodType<number> {
+  return z.preprocess(
+    (val) => (typeof val === 'string' ? emptyToUndefined(val) : val),
+    z
+      .string()
+      .optional()
+      .transform((val, ctx): number => {
+        if (val === undefined) {
+          return defaultValue;
+        }
+        if (!/^\d+$/.test(val)) {
+          ctx.addIssue({
+            code: 'custom',
+            message: 'must be a positive integer',
+          });
+          return z.NEVER;
+        }
+        const parsed = Number(val);
+        if (!Number.isSafeInteger(parsed) || parsed < 1) {
+          ctx.addIssue({
+            code: 'custom',
+            message: 'must be a positive integer',
+          });
+          return z.NEVER;
+        }
+        if (maxValue !== undefined && parsed > maxValue) {
+          ctx.addIssue({
+            code: 'custom',
+            message: `must be between 1 and ${maxValue}`,
+          });
+          return z.NEVER;
+        }
+        return parsed;
+      }),
+  );
+}
+
+function parseCorsOrigins(raw: unknown, ctx: z.RefinementCtx): string[] {
+  if (typeof raw !== 'string' || raw.trim().length === 0) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'is required and must contain at least one allowed origin',
+    });
+    return z.NEVER;
+  }
+
+  const parts = raw
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+
+  if (parts.length === 0) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'must contain at least one valid origin',
+    });
+    return z.NEVER;
+  }
+
+  const normalizedOrigins: string[] = [];
+  const seen = new Set<string>();
+
+  for (const entry of parts) {
+    if (entry.includes('*')) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'wildcard "*" is forbidden when credentials are enabled',
+      });
+      return z.NEVER;
+    }
+
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(entry);
+    } catch {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'contains an invalid origin URL',
+      });
+      return z.NEVER;
+    }
+
+    if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'must use http: or https: protocol',
+      });
+      return z.NEVER;
+    }
+
+    if (
+      parsedUrl.username !== '' ||
+      parsedUrl.password !== '' ||
+      parsedUrl.pathname !== '/' ||
+      parsedUrl.search !== '' ||
+      parsedUrl.hash !== ''
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'origins must not include credentials, paths, queries, or hashes',
+      });
+      return z.NEVER;
+    }
+
+    if (!seen.has(parsedUrl.origin)) {
+      seen.add(parsedUrl.origin);
+      normalizedOrigins.push(parsedUrl.origin);
+    }
+  }
+
+  return normalizedOrigins;
+}
+
+function parseTrustProxy(raw: unknown, ctx: z.RefinementCtx): TrustProxySetting {
+  if (raw === undefined || (typeof raw === 'string' && raw.trim().length === 0)) {
+    return false;
+  }
+  if (typeof raw !== 'string') {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'must be "true", "false", or a non-negative integer',
+    });
+    return z.NEVER;
+  }
+
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === 'false' || normalized === '0') {
+    return false;
+  }
+  if (normalized === 'true') {
+    return true;
+  }
+  if (/^\d+$/.test(normalized)) {
+    const hops = Number(normalized);
+    if (Number.isSafeInteger(hops) && hops > 0) {
+      return hops;
+    }
+  }
+
+  ctx.addIssue({
+    code: 'custom',
+    message: 'must be "true", "false", or a non-negative integer',
+  });
+  return z.NEVER;
+}
+
+const apiEnvSchema = z.object({
+  NODE_ENV: z.preprocess(
+    (val) => (typeof val === 'string' ? emptyToUndefined(val) : val),
+    z.enum(NODE_ENV_VALUES).default('development'),
+  ),
+  API_PORT: parseStrictPositiveInt(undefined, 3000, 65_535),
+  LOG_LEVEL: z.preprocess(
+    (val) => (typeof val === 'string' ? emptyToUndefined(val) : val),
+    z.enum(LOG_LEVEL_VALUES).default('info'),
+  ),
+  CORS_ORIGIN: z.unknown().transform(parseCorsOrigins),
+  JSON_BODY_LIMIT: z.preprocess(
+    (val) => (typeof val === 'string' ? emptyToUndefined(val) : val),
+    z
+      .string()
+      .regex(/^\d+(b|kb|mb)$/i, 'must match size format such as 100kb or 1mb')
+      .default('100kb'),
+  ),
+  RATE_LIMIT_WINDOW_MS: parseStrictPositiveInt(undefined, 900_000),
+  RATE_LIMIT_MAX: parseStrictPositiveInt(undefined, 300),
+  TRUST_PROXY: z.unknown().transform(parseTrustProxy),
+  OPENAPI_SPEC_PATH: z.preprocess(
+    (val) => (typeof val === 'string' ? emptyToUndefined(val) : val),
+    z.string().min(1).optional(),
+  ),
+});
+
+/**
+ * Parse and validate API HTTP server environment variables fail-fast.
+ */
+export function parseApiEnv(env: Record<string, string | undefined> = process.env): ApiEnv {
+  const result = apiEnvSchema.safeParse(env);
+  if (!result.success) {
+    const details = result.error.issues
+      .map((issue) => {
+        const field = issue.path.length > 0 ? issue.path.join('.') : 'env';
+        return `${field}: ${issue.message}`;
+      })
+      .join('; ');
+    throw new Error(`Invalid API environment configuration: ${details}`);
+  }
+
+  const parsed = result.data;
+  return {
+    nodeEnv: parsed.NODE_ENV,
+    port: parsed.API_PORT,
+    logLevel: parsed.LOG_LEVEL,
+    corsOrigins: parsed.CORS_ORIGIN,
+    jsonBodyLimit: parsed.JSON_BODY_LIMIT,
+    rateLimitWindowMs: parsed.RATE_LIMIT_WINDOW_MS,
+    rateLimitMax: parsed.RATE_LIMIT_MAX,
+    trustProxy: parsed.TRUST_PROXY,
+    ...(parsed.OPENAPI_SPEC_PATH !== undefined
+      ? { openApiSpecPath: parsed.OPENAPI_SPEC_PATH }
+      : {}),
+  };
+}
