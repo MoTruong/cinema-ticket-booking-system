@@ -1,0 +1,70 @@
+import compression from 'compression';
+import cookieParser from 'cookie-parser';
+import express, { type Express } from 'express';
+import type { Logger } from 'pino';
+import type { ApiEnv } from './config/env.js';
+import { createDocsRouter, loadOpenApiDocument, type OpenApiDocument } from './docs/openapi.js';
+import { createCorsMiddleware } from './lib/cors.js';
+import { createErrorHandler, notFoundHandler } from './lib/errors.js';
+import { API_SERVICE_NAME, createHttpLoggerMiddleware, createLogger } from './lib/logger.js';
+import { createGlobalRateLimiter, createSecurityHeadersMiddleware } from './lib/security.js';
+import { createHealthRouter, type HealthDatabase } from './routes/health.js';
+
+export const API_SERVICE_VERSION = '0.1.0';
+
+export interface CreateAppOptions {
+  env: ApiEnv;
+  logger?: Logger;
+  database?: HealthDatabase;
+  openApiDocument?: OpenApiDocument;
+  registerRoutes?: (app: Express) => void;
+}
+
+/**
+ * Create and configure the Express 5 API application with security, logging,
+ * OpenAPI Swagger UI (/docs), /health, and global error handling.
+ */
+export function createApp(options: CreateAppOptions): Express {
+  const { env } = options;
+  const logger = options.logger ?? createLogger({ level: env.logLevel });
+  const spec = options.openApiDocument ?? loadOpenApiDocument(env.openApiSpecPath);
+
+  const app = express();
+
+  app.disable('x-powered-by');
+  if (env.trustProxy !== false) {
+    app.set('trust proxy', env.trustProxy);
+  }
+
+  app.use(createHttpLoggerMiddleware(logger));
+  app.use(createSecurityHeadersMiddleware());
+  app.use(compression());
+  app.use(createCorsMiddleware(env.corsOrigins));
+  app.use(cookieParser());
+  app.use(express.json({ limit: env.jsonBodyLimit }));
+  app.use(express.urlencoded({ extended: false, limit: env.jsonBodyLimit }));
+  app.use(
+    createGlobalRateLimiter({
+      windowMs: env.rateLimitWindowMs,
+      max: env.rateLimitMax,
+    }),
+  );
+
+  app.use(
+    '/health',
+    createHealthRouter({
+      ...(options.database !== undefined ? { database: options.database } : {}),
+      serviceName: API_SERVICE_NAME,
+      version: API_SERVICE_VERSION,
+    }),
+  );
+
+  app.use('/docs', createDocsRouter(spec));
+
+  options.registerRoutes?.(app);
+
+  app.use(notFoundHandler);
+  app.use(createErrorHandler(logger));
+
+  return app;
+}
