@@ -4,7 +4,13 @@ on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened]
+  push:
+    branches: [main]
   workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -18,10 +24,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - check: Format check
+            command: npm run format:check
           - check: Typecheck
             command: npm run typecheck
           - check: ESLint
             command: npm run lint
+          - check: Build
+            command: npm run build
           - check: Vitest
             command: npm test
           - check: OpenAPI lint
@@ -49,3 +59,4 @@ jobs:
         with:
           name: api-coverage
           path: coverage/
+          if-no-files-found: ignore
