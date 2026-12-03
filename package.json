@@ -27,6 +27,7 @@
   "devDependencies": {
     "@eslint/js": "^9.22.0",
     "@redocly/cli": "^2.87.0",
+    "@types/node": "^22.13.10",
     "@vitest/coverage-v8": "^4.1.12",
     "eslint": "^9.22.0",
     "eslint-config-prettier": "^10.1.1",
