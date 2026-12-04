@@ -19,6 +19,11 @@ export function createVerifyCookieOriginMiddleware(
       throw new Error('verifyCookieOrigin middleware forbids wildcard "*" origin');
     }
     const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new Error(
+        `verifyCookieOrigin middleware requires http or https origins, got "${trimmed}"`,
+      );
+    }
     normalizedSet.add(parsed.origin);
   }
 
@@ -26,6 +31,7 @@ export function createVerifyCookieOriginMiddleware(
     const originHeader = req.headers.origin;
     if (typeof originHeader !== 'string' || !normalizedSet.has(originHeader)) {
       const err = new AuthError(403, 'AUTH_CSRF_ORIGIN_FORBIDDEN', 'Request origin is not allowed');
+      res.setHeader('Cache-Control', 'no-store');
       res.status(err.statusCode).json(err.toResponseBody());
       return;
     }

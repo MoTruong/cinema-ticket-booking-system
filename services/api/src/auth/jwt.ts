@@ -144,11 +144,19 @@ export async function verifyAccessToken(
     throw new AuthError(401, 'AUTH_INVALID_TOKEN', 'Invalid access token');
   }
 
-  if (rawCinemaId !== null && typeof rawCinemaId !== 'string') {
+  let cinemaId: string | null;
+  if (rawCinemaId === null) {
+    cinemaId = null;
+  } else if (typeof rawCinemaId === 'string') {
+    const trimmedCinemaId = rawCinemaId.trim();
+    if (trimmedCinemaId.length === 0) {
+      throw new AuthError(401, 'AUTH_INVALID_TOKEN', 'Invalid access token');
+    }
+    cinemaId = trimmedCinemaId;
+  } else {
     throw new AuthError(401, 'AUTH_INVALID_TOKEN', 'Invalid access token');
   }
 
-  const cinemaId = rawCinemaId === null ? null : rawCinemaId.trim() || null;
   if (!isValidRoleCinemaScope(role, cinemaId)) {
     throw new AuthError(401, 'AUTH_INVALID_TOKEN', 'Invalid access token');
   }

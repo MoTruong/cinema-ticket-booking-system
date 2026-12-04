@@ -339,9 +339,19 @@ describe('@ctbs/api auth & RBAC middlewares', () => {
 
       expect(nextBlocked).not.toHaveBeenCalled();
       expect(blockedMock.state.statusCode).toBe(403);
+      expect(blockedMock.state.headers['cache-control']).toBe('no-store');
       expect(blockedMock.state.body).toMatchObject({
         error: { code: 'AUTH_CSRF_ORIGIN_FORBIDDEN' },
       });
     }
+  });
+
+  it('createVerifyCookieOriginMiddleware rejects non-http/https origins during initialization', () => {
+    expect(() => createVerifyCookieOriginMiddleware(['ftp://cinema.example.com'])).toThrow(
+      /requires http or https origins/,
+    );
+    expect(() => createVerifyCookieOriginMiddleware(['javascript:alert(1)'])).toThrow(
+      /requires http or https origins/,
+    );
   });
 });
