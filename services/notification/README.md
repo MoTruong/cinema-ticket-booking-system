@@ -10,11 +10,16 @@ Email & QR e-ticket notification service for Cinema Ticket Booking System (Node.
 
 ## Endpoints & Tables
 
-> Status: Workspace initialized. Service skeleton will be added in Sprint 1 (`feat/notification-service-skeleton`).
+| Method | Endpoint  | Purpose                                               |
+| ------ | --------- | ----------------------------------------------------- |
+| GET    | `/health` | Check process, notification database, and SMTP access |
+
+Business endpoints and email delivery will be added in their dedicated tasks.
 
 ## Scripts
 
 ```bash
 npm run typecheck -w @ctbs/notification
 npm run build -w @ctbs/notification
+npm run start -w @ctbs/notification
 ```
