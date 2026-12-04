@@ -45,6 +45,9 @@ function createInMemoryRefreshStore(initialRecords: RefreshTokenRecord[] = []): 
   const revokedFamilies: Array<{ familyId: string; reason: RefreshRevokedReason }> = [];
 
   const store: RefreshTokenStore = {
+    async withTransaction(fn) {
+      return fn(store);
+    },
     async findByTokenHash(tokenHash) {
       for (const record of records.values()) {
         if (record.tokenHash === tokenHash) {
@@ -55,6 +58,10 @@ function createInMemoryRefreshStore(initialRecords: RefreshTokenRecord[] = []): 
     },
     async rotateToken(input) {
       const existing = records.get(input.previousTokenId);
+      if (!existing || existing.revokedAt !== null) {
+        return { status: 'already_revoked' };
+      }
+
       const newTokenId = randomUUID();
       records.set(newTokenId, {
         id: newTokenId,
@@ -66,12 +73,10 @@ function createInMemoryRefreshStore(initialRecords: RefreshTokenRecord[] = []): 
         revokedAt: null,
         revokedReason: null,
       });
-      if (existing) {
-        existing.revokedAt = new Date();
-        existing.revokedReason = 'rotated';
-        existing.replacedByTokenId = newTokenId;
-      }
-      return { newTokenId };
+      existing.revokedAt = new Date();
+      existing.revokedReason = 'rotated';
+      existing.replacedByTokenId = newTokenId;
+      return { status: 'rotated', newTokenId };
     },
     async revokeFamily(familyId, reason) {
       revokedFamilies.push({ familyId, reason });
@@ -333,6 +338,46 @@ describe('@ctbs/api auth config, JWT 15m verification & refresh token rotation',
     });
   });
 
+  it('rejects whitespace-only or empty string cinemaId claims instead of coercing to null', async () => {
+    const config = makeTestConfig();
+    const nowSec = Math.floor(Date.now() / 1000);
+
+    const customerWhitespaceCinema = await new SignJWT({
+      role: 'customer',
+      cinemaId: '   ',
+    })
+      .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
+      .setIssuer(config.jwtIssuer)
+      .setAudience(config.jwtAudience)
+      .setSubject(TEST_USER_ID)
+      .setJti(randomUUID())
+      .setIssuedAt(nowSec)
+      .setExpirationTime(nowSec + 900)
+      .sign(config.jwtSecret);
+
+    const adminEmptyCinema = await new SignJWT({
+      role: 'admin',
+      cinemaId: '',
+    })
+      .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
+      .setIssuer(config.jwtIssuer)
+      .setAudience(config.jwtAudience)
+      .setSubject(TEST_USER_ID)
+      .setJti(randomUUID())
+      .setIssuedAt(nowSec)
+      .setExpirationTime(nowSec + 900)
+      .sign(config.jwtSecret);
+
+    await expect(verifyAccessToken(customerWhitespaceCinema, config)).rejects.toMatchObject({
+      statusCode: 401,
+      code: 'AUTH_INVALID_TOKEN',
+    });
+    await expect(verifyAccessToken(adminEmptyCinema, config)).rejects.toMatchObject({
+      statusCode: 401,
+      code: 'AUTH_INVALID_TOKEN',
+    });
+  });
+
   it('extractBearerToken parses valid Bearer header and rejects malformed headers', () => {
     expect(extractBearerToken('Bearer abc.def.ghi')).toBe('abc.def.ghi');
     expect(extractBearerToken('  bearer   token-123  ')).toBe('token-123');
@@ -421,5 +466,57 @@ describe('@ctbs/api auth config, JWT 15m verification & refresh token rotation',
     expect(revokedFamilies).toEqual([{ familyId, reason: 'reuse_detected' }]);
     expect(records.get(rotated.tokenId)?.revokedReason).toBe('reuse_detected');
     expect(records.get(rotated.tokenId)?.revokedAt).not.toBeNull();
+  });
+
+  it('rotateRefreshToken handles concurrent TOCTOU replay by revoking the token family', async () => {
+    const familyId = randomUUID();
+    const initial = generateRefreshToken();
+    const now = new Date('2026-12-03T12:00:00.000Z');
+    const revokedFamilies: Array<{ familyId: string; reason: RefreshRevokedReason }> = [];
+    let transactionInvoked = false;
+
+    const raceStore: RefreshTokenStore = {
+      async withTransaction(fn) {
+        transactionInvoked = true;
+        return fn(raceStore);
+      },
+      async findByTokenHash(tokenHash) {
+        if (tokenHash !== initial.tokenHash) {
+          return null;
+        }
+        return {
+          id: 'token-race-1',
+          userId: TEST_USER_ID,
+          familyId,
+          tokenHash: initial.tokenHash,
+          replacedByTokenId: null,
+          expiresAt: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000),
+          revokedAt: null,
+          revokedReason: null,
+        };
+      },
+      async rotateToken() {
+        return { status: 'already_revoked' };
+      },
+      async revokeFamily(targetFamilyId, reason) {
+        revokedFamilies.push({ familyId: targetFamilyId, reason });
+      },
+      async revokeAllForUser() {},
+    };
+
+    let raceError: unknown;
+    try {
+      await rotateRefreshToken(initial.rawToken, raceStore, { ttlDays: 7, now });
+    } catch (err) {
+      raceError = err;
+    }
+
+    expect(transactionInvoked).toBe(true);
+    expect(raceError).toBeInstanceOf(AuthError);
+    expect(raceError).toMatchObject({
+      statusCode: 401,
+      code: 'AUTH_REFRESH_REUSE_DETECTED',
+    });
+    expect(revokedFamilies).toEqual([{ familyId, reason: 'reuse_detected' }]);
   });
 });

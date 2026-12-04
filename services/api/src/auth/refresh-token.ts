@@ -22,9 +22,13 @@ export interface RotateTokenInput {
   ipAddress: string | null;
 }
 
+export type RotateTokenResult =
+  { status: 'rotated'; newTokenId: string } | { status: 'already_revoked' };
+
 export interface RefreshTokenStore {
+  withTransaction?<T>(fn: (txStore: RefreshTokenStore) => Promise<T>): Promise<T>;
   findByTokenHash(tokenHash: string): Promise<RefreshTokenRecord | null>;
-  rotateToken(input: RotateTokenInput): Promise<{ newTokenId: string }>;
+  rotateToken(input: RotateTokenInput): Promise<RotateTokenResult>;
   revokeFamily(familyId: string, reason: RefreshRevokedReason): Promise<void>;
   revokeAllForUser(userId: string, reason: RefreshRevokedReason): Promise<void>;
 }
@@ -90,8 +94,8 @@ export function evaluateRefreshTokenState(
 }
 
 /**
- * Perform single-use refresh token rotation with automatic token-family revocation
- * when replay of an already-revoked token is detected.
+ * Perform single-use refresh token rotation inside a transaction (when supported by store)
+ * with atomic revocation checks and automatic token-family revocation on reuse detection.
  */
 export async function rotateRefreshToken(
   rawToken: string,
@@ -104,36 +108,46 @@ export async function rotateRefreshToken(
 
   const now = options.now ?? new Date();
   const tokenHash = hashRefreshToken(rawToken);
-  const record = await store.findByTokenHash(tokenHash);
-  const evaluation = evaluateRefreshTokenState(record, now);
 
-  if (evaluation.status === 'reuse_detected') {
-    await store.revokeFamily(evaluation.familyId, 'reuse_detected');
-    throw new AuthError(401, 'AUTH_REFRESH_REUSE_DETECTED', 'Refresh token reuse detected');
-  }
+  const executeRotation = async (txStore: RefreshTokenStore): Promise<RotatedRefreshToken> => {
+    const record = await txStore.findByTokenHash(tokenHash);
+    const evaluation = evaluateRefreshTokenState(record, now);
 
-  if (evaluation.status !== 'valid') {
-    throw new AuthError(401, 'AUTH_INVALID_TOKEN', 'Invalid or expired refresh token');
-  }
+    if (evaluation.status === 'reuse_detected') {
+      await txStore.revokeFamily(evaluation.familyId, 'reuse_detected');
+      throw new AuthError(401, 'AUTH_REFRESH_REUSE_DETECTED', 'Refresh token reuse detected');
+    }
 
-  const next = generateRefreshToken();
-  const expiresAt = new Date(now.getTime() + options.ttlDays * 24 * 60 * 60 * 1000);
-  const { newTokenId } = await store.rotateToken({
-    previousTokenId: evaluation.record.id,
-    userId: evaluation.record.userId,
-    familyId: evaluation.record.familyId,
-    newTokenHash: next.tokenHash,
-    expiresAt,
-    userAgent: options.userAgent ?? null,
-    ipAddress: options.ipAddress ?? null,
-  });
+    if (evaluation.status !== 'valid') {
+      throw new AuthError(401, 'AUTH_INVALID_TOKEN', 'Invalid or expired refresh token');
+    }
 
-  return {
-    rawToken: next.rawToken,
-    tokenHash: next.tokenHash,
-    tokenId: newTokenId,
-    familyId: evaluation.record.familyId,
-    userId: evaluation.record.userId,
-    expiresAt,
+    const next = generateRefreshToken();
+    const expiresAt = new Date(now.getTime() + options.ttlDays * 24 * 60 * 60 * 1000);
+    const result = await txStore.rotateToken({
+      previousTokenId: evaluation.record.id,
+      userId: evaluation.record.userId,
+      familyId: evaluation.record.familyId,
+      newTokenHash: next.tokenHash,
+      expiresAt,
+      userAgent: options.userAgent ?? null,
+      ipAddress: options.ipAddress ?? null,
+    });
+
+    if (result.status === 'already_revoked') {
+      await txStore.revokeFamily(evaluation.record.familyId, 'reuse_detected');
+      throw new AuthError(401, 'AUTH_REFRESH_REUSE_DETECTED', 'Refresh token reuse detected');
+    }
+
+    return {
+      rawToken: next.rawToken,
+      tokenHash: next.tokenHash,
+      tokenId: result.newTokenId,
+      familyId: evaluation.record.familyId,
+      userId: evaluation.record.userId,
+      expiresAt,
+    };
   };
+
+  return store.withTransaction ? store.withTransaction(executeRotation) : executeRotation(store);
 }

@@ -86,22 +86,32 @@ sequenceDiagram
     Client->>API: POST /api/v1/auth/refresh (Cookie + Origin header)
     API->>API: Verify Origin against CORS_ORIGIN (403 if invalid)
     API->>API: SHA-256(rawToken) -> token_hash
-    API->>DB: SELECT * FROM refresh_tokens WHERE token_hash = $1
+    API->>DB: BEGIN TRANSACTION
+    API->>DB: SELECT * FROM refresh_tokens WHERE token_hash = $1 FOR UPDATE
 
     alt Token not found or expires_at <= NOW()
+        API->>DB: ROLLBACK
         API-->>Client: 401 AUTH_INVALID_TOKEN (Clear Cookie)
     else revoked_at IS NOT NULL (REUSE DETECTED)
         API->>DB: UPDATE refresh_tokens SET revoked_at = NOW(), revoked_reason = 'reuse_detected' WHERE family_id = $1 AND revoked_at IS NULL
+        API->>DB: COMMIT
         API-->>Client: 401 AUTH_REFRESH_REUSE_DETECTED (Clear Cookie)
     else Active token (revoked_at IS NULL and expires_at > NOW())
-        API->>DB: BEGIN TRANSACTION
         API->>DB: INSERT new refresh_tokens (same family_id, new token_hash) -> new_id
-        API->>DB: UPDATE old token SET revoked_at = NOW(), revoked_reason = 'rotated', replaced_by_token_id = new_id
-        API->>DB: COMMIT
-        API->>API: Sign new 15m JWT Access Token
-        API-->>Client: 200 OK { accessToken } + Set-Cookie (new Refresh Token)
+        API->>DB: UPDATE old token SET revoked_at = NOW(), revoked_reason = 'rotated', replaced_by_token_id = new_id WHERE id = $1 AND revoked_at IS NULL
+        alt 0 rows updated (Concurrent TOCTOU replay)
+            API->>DB: UPDATE refresh_tokens SET revoked_at = NOW(), revoked_reason = 'reuse_detected' WHERE family_id = $1 AND revoked_at IS NULL
+            API->>DB: COMMIT
+            API-->>Client: 401 AUTH_REFRESH_REUSE_DETECTED (Clear Cookie)
+        else 1 row updated
+            API->>DB: COMMIT
+            API->>API: Sign new 15m JWT Access Token
+            API-->>Client: 200 OK { accessToken } + Set-Cookie (new Refresh Token)
+        end
     end
 ```
+
+- **Chống Race Condition (TOCTOU)**: Khi cài đặt `RefreshTokenStore` trên Knex (`withTransaction`), thao tác đọc (`SELECT ... FOR UPDATE`) và xoay vòng (`UPDATE ... WHERE id = $1 AND revoked_at IS NULL`) bắt buộc nằm trong cùng một transaction. Nếu câu `UPDATE` trả về `0` dòng (do hai request dùng cùng một refresh token đến đồng thời), store trả `{ status: 'already_revoked' }` để hệ thống thu hồi toàn bộ `family_id` với `revoked_reason = 'reuse_detected'`, commit việc thu hồi và trả `401`.
 
 ### 3.3. Các sự kiện thu hồi bắt buộc (`revoked_reason`)
 
