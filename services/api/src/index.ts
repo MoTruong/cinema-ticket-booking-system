@@ -1,5 +1,8 @@
 import express, { type Express } from 'express';
 
+export * from './auth/index.js';
+export * from './middlewares/index.js';
+
 export const API_SERVICE_NAME = '@ctbs/api';
 
 export interface HealthDatabase {
