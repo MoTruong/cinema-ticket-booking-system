@@ -1,0 +1,39 @@
+import { createBrowserRouter } from 'react-router';
+import { RootLayout } from '@/layouts/RootLayout';
+import { RouteErrorPage } from '@/pages/RouteErrorPage';
+
+/** Application Data Router using React Router 8 nested route objects and lazy chunks. */
+export const router = createBrowserRouter([
+  {
+    id: 'root',
+    path: '/',
+    element: <RootLayout />,
+    errorElement: <RouteErrorPage />,
+    children: [
+      {
+        index: true,
+        lazy: () => import('@/pages/HomePage'),
+      },
+      {
+        path: 'movies',
+        lazy: () => import('@/pages/MoviesPage'),
+      },
+      {
+        path: 'showtimes',
+        lazy: () => import('@/pages/ShowtimesPage'),
+      },
+      {
+        path: 'tickets/lookup',
+        lazy: () => import('@/pages/TicketLookupPage'),
+      },
+      {
+        path: 'login',
+        lazy: () => import('@/pages/LoginPage'),
+      },
+      {
+        path: '*',
+        lazy: () => import('@/pages/NotFoundPage'),
+      },
+    ],
+  },
+]);
