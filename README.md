@@ -56,20 +56,133 @@ npm test
 
 - Tuyệt đối **không** commit tệp `.env` hoặc bất kỳ chuỗi bí mật nào (mật khẩu CSDL, JWT secret, API key, SMTP...).
 - Không đặt bí mật trong biến `VITE_*` vì sẽ bị đóng gói vào bundle phía client.
-- Danh sách đầy đủ biến môi trường mẫu được cung cấp tại [`.env.example`](./.env.example).
+- Danh sách đầy đủ biến môi trường mẫu được cung cấp tại `.env.example`.
+
+Các thiết lập kết nối PostgreSQL dùng chung gồm `DB_SSL`, `DB_POOL_MIN`, `DB_POOL_MAX`
+và `DB_STATEMENT_TIMEOUT_MS`. Mỗi service có URL riêng cho database runtime và database
+test; `SEED_DEMO_PASSWORD` chỉ dùng cho dữ liệu mẫu cục bộ. Xem giá trị và mô tả đầy đủ
+trong [`.env.example`](./.env.example).
 
 ## Tài khoản demo theo vai trò
 
-Hệ thống hỗ trợ 5 vai trò bắt buộc (`guest`, `customer`, `staff`, `manager`, `admin`). Các tài khoản demo dưới đây được nạp tự động qua `npm run db:seed -w @ctbs/api` (mật khẩu đọc từ biến `SEED_DEMO_PASSWORD` trong `.env`, mẫu dev: `DemoCinema@2026!`):
+Seed Knex tạo các tài khoản demo dưới đây. Mật khẩu ban đầu là giá trị `SEED_DEMO_PASSWORD` trong `.env`.
 
-| Vai trò    | Mô tả                                                                | Tài khoản demo                                                   |
-| ---------- | -------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `guest`    | Khách vãng lai (đặt vé không cần tài khoản, tra cứu theo mã đặt chỗ) | Không cần đăng nhập                                              |
-| `customer` | Khách hàng đã đăng ký & xác thực email                               | `customer@cinema.local`                                          |
-| `staff`    | Nhân viên rạp (soát vé thuộc cụm rạp được gán)                       | `staff.hcm@cinema.local` (HCM), `staff.hn@cinema.local` (HN)     |
-| `manager`  | Quản lý cụm rạp (vận hành suất chiếu & báo cáo cụm rạp)              | `manager.hcm@cinema.local` (HCM), `manager.hn@cinema.local` (HN) |
-| `admin`    | Quản trị viên toàn hệ thống                                          | `admin@cinema.local`                                             |
+| Vai trò    | Mô tả                                                                | Tài khoản demo                                        |
+| ---------- | -------------------------------------------------------------------- | ----------------------------------------------------- |
+| `guest`    | Khách vãng lai (đặt vé không cần tài khoản, tra cứu theo mã đặt chỗ) | Không cần đăng nhập                                   |
+| `customer` | Khách hàng đã đăng ký & xác thực email                               | `customer@cinema.local`                               |
+| `staff`    | Nhân viên rạp (soát vé thuộc cụm rạp được gán)                       | `staff.hcm@cinema.local`, `staff.hn@cinema.local`     |
+| `manager`  | Quản lý cụm rạp (vận hành suất chiếu & báo cáo cụm rạp)              | `manager.hcm@cinema.local`, `manager.hn@cinema.local` |
+| `admin`    | Quản trị viên toàn hệ thống                                          | `admin@cinema.local`                                  |
 
 ## Quy trình Git & Pull Request
 
 Xem chi tiết tại [CONTRIBUTING.md](./CONTRIBUTING.md) và các ràng buộc kỹ thuật bắt buộc tại [AGENT.md](./AGENT.md).
+
+## Chạy môi trường phát triển bằng Docker Compose
+
+### Yêu cầu
+
+- Docker Engine hoặc Docker Desktop có hỗ trợ Docker Compose.
+- Các cổng `3000`, `3001`, `3002`, `5432` và `8025` chưa được tiến trình khác sử dụng.
+
+### Cấu hình
+
+Tạo tệp `.env` từ tệp mẫu:
+
+```powershell
+# Windows PowerShell
+Copy-Item .env.example .env
+```
+
+```bash
+# Linux/macOS
+cp .env.example .env
+```
+
+Nếu đã có `.env`, hãy cập nhật các biến mới theo `.env.example` và giữ lại các bí mật cục bộ.
+Thay toàn bộ giá trị `replace-with-...` trong `.env` bằng giá trị chỉ dùng cho máy
+phát triển. Các mật khẩu trong `*_DATABASE_URL` phải khớp với biến
+`*_DB_PASSWORD` tương ứng. Không commit `.env` hoặc dùng secret thật trong
+`.env.example`; biến `VITE_*` không được chứa bí mật.
+
+### Khởi động và kiểm tra
+
+```bash
+docker compose config --quiet
+docker compose up --build -d --wait
+docker compose ps
+```
+
+Sau khi PostgreSQL sẵn sàng, ba job `api-db-init`, `payment-db-init` và
+`notification-db-init` chạy migration cho database của từng service. Backend chỉ
+khởi động khi job tương ứng thoát với mã 0. Các job seed nếu
+`NODE_ENV=development` và `SEED_DEMO_DATA=true`. Đặt `SEED_DEMO_PASSWORD` trong
+`.env` khi bật seed demo, hoặc dùng `SEED_DEMO_DATA=false` để chỉ chạy migration.
+Khi đặt `NODE_ENV=test`, job migration và backend dùng URL `*_TEST_DATABASE_URL`
+của từng service.
+Nếu một job thất bại, xem log bằng `docker compose logs api-db-init payment-db-init notification-db-init`.
+
+| Service       | Địa chỉ trên máy host          | Phụ thuộc                            |
+| ------------- | ------------------------------ | ------------------------------------ |
+| PostgreSQL 17 | `localhost:5432`               | volume `postgres_data`               |
+| Mailpit       | `http://localhost:8025`        | SMTP nội bộ `mailpit:1025`           |
+| Core API      | `http://localhost:3000/health` | database `cinema_api`                |
+| Payment       | `http://localhost:3001/health` | database `cinema_payment`            |
+| Notification  | `http://localhost:3002/health` | database `cinema_notification`, SMTP |
+
+Kiểm tra health endpoint bằng PowerShell:
+
+```powershell
+Invoke-RestMethod http://localhost:3000/health
+Invoke-RestMethod http://localhost:3001/health
+Invoke-RestMethod http://localhost:3002/health
+```
+
+Hoặc bằng Linux/macOS:
+
+```bash
+curl --fail http://localhost:3000/health
+curl --fail http://localhost:3001/health
+curl --fail http://localhost:3002/health
+```
+
+Xem log và dừng hệ thống:
+
+```bash
+docker compose logs -f api
+docker compose logs -f payment
+docker compose logs -f notification
+docker compose stop
+```
+
+`docker compose stop` giữ nguyên volume PostgreSQL. Chỉ dùng `docker compose down`
+khi muốn xóa container và network; không thêm `-v` nếu cần giữ dữ liệu.
+
+### Giao tiếp nội bộ và xử lý lỗi
+
+Các container giao tiếp trên network `cinema-network` bằng tên service, không dùng
+`localhost`: `postgres:5432`, `mailpit:1025`, `api:3000`, `payment:3001` và
+`notification:3002`. Ba tài khoản database riêng được tạo khi volume PostgreSQL
+được khởi tạo lần đầu. Quyền `PUBLIC` bị thu hồi trên cả database runtime và database
+test, sau đó quyền kết nối chỉ được cấp cho role sở hữu của từng service. Hai extension
+`btree_gist` và `pg_trgm` được bật trên `cinema_api` và `cinema_api_test`.
+
+Compose chỉ mount `docker/postgres/init-databases.sh` để bootstrap. Repo cũng
+có `infra/postgres/init-databases.sql` từ PR #6, cần thống nhất hai file trong
+một thay đổi riêng trước khi chuyển sang dùng chung.
+
+Kiểm tra kết nối chéo và extension sau khi PostgreSQL đã healthy:
+
+```bash
+docker compose cp docker/postgres/verify-bootstrap.sh postgres:/tmp/ctbs-verify-bootstrap.sh
+docker compose exec -T postgres sh /tmp/ctbs-verify-bootstrap.sh
+```
+
+- Nếu Compose báo thiếu biến, kiểm tra `.env` đã được tạo và không còn giá trị rỗng.
+- Nếu database từ chối đăng nhập sau khi đổi mật khẩu, volume có thể đã được khởi
+  tạo bằng cấu hình cũ. Không xóa volume khi chưa sao lưu hoặc xác nhận dữ liệu có
+  thể bỏ.
+- Nếu cổng bị chiếm, đổi cổng host tương ứng trong `.env` rồi chạy lại Compose.
+- Nếu service không healthy, dùng `docker compose ps` và
+  `docker compose logs <service>` để xem lỗi cấu hình hoặc kết nối.

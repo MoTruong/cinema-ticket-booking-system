@@ -17,14 +17,21 @@ Core back-end service for Cinema Ticket Booking System (Node.js 22, Express 5, P
 
 ## Endpoints & Tables
 
-- **Database (`cinema_api` — 19 tables)**: `cinemas`, `screens`, `seats`, `users`, `refresh_tokens`, `email_verification_tokens`, `password_reset_tokens`, `genres`, `movies`, `movie_genres`, `pricing_rules`, `holidays`, `concession_items`, `showtimes`, `seat_holds`, `bookings`, `booking_seats`, `booking_concessions`, `processed_webhook_events` (xem chi tiết tại [`src/db/README.md`](./src/db/README.md)).
-- **REST Endpoints**: Khung Auth & RBAC middleware đã sẵn sàng; các route Express 5 chi tiết sẽ được lắp ghép cùng đặc tả OpenAPI 3.1 ở các task tiếp theo.
+| Method | Endpoint  | Purpose                               |
+| ------ | --------- | ------------------------------------- |
+| GET    | `/health` | Check process and API database access |
+
+The Core API owns `cinema_api`. See the [database module](./src/db/README.md)
+for tables, migrations, and seed data.
+
+Khung Auth & RBAC middleware đã sẵn sàng. Các route Express 5 chi tiết sẽ được lắp ghép cùng đặc tả OpenAPI 3.1 ở các task tiếp theo.
 
 ## Scripts
 
 ```bash
 npm run typecheck -w @ctbs/api
 npm run build -w @ctbs/api
+npm run start -w @ctbs/api
 npm test -w @ctbs/api
 npm run db:migrate -w @ctbs/api
 npm run db:seed -w @ctbs/api
