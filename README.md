@@ -35,7 +35,7 @@ Repository sử dụng **npm workspaces** với các thành phần sau:
 
 ```bash
 # Cài đặt toàn bộ dependencies cho monorepo
-npm install
+npm ci
 
 # Kiểm tra format (Prettier), lint (ESLint) và kiểu dữ liệu (TypeScript)
 npm run check
@@ -51,6 +51,48 @@ npm run typecheck
 npm run build
 npm test
 ```
+
+## Kiểm tra Pull Request bằng GitHub Actions
+
+Workflow **Pull Request CI** chạy khi mở, mở lại hoặc cập nhật commit trên PR
+vào `main`, khi push hoặc merge vào `main`, và khi được kích hoạt thủ công.
+Bảy job chạy song song trên Ubuntu với Node.js 22 từ `.nvmrc` và cài
+dependencies theo lockfile ở thư mục gốc. Mỗi PR hoặc ref giữ lần chạy mới nhất.
+
+Chạy các lệnh sau ở thư mục gốc trước khi mở PR:
+
+```bash
+npm ci
+npm run check
+npm run build
+npm test
+npm run lint:openapi
+npm audit --audit-level=high --include=dev
+```
+
+- **Format check**, **Typecheck** và **ESLint** chạy riêng trong CI.
+  **Build** chạy script build của các workspace có cấu hình script này.
+- **Vitest** chạy một lần, tự tìm test trong monorepo và yêu cầu tối thiểu
+  60% line coverage trong `services/api/src`. Migration, seed và tệp khai báo
+  kiểu được loại khỏi phép đo unit test. Kiểm thử tích hợp migration và seed
+  vẫn cần PostgreSQL thật. CI lưu báo cáo HTML, nếu có, thành artifact
+  `api-coverage`. Smoke test luôn import entrypoint của từng workspace.
+  Hai ca HTTP health của Core API chạy khi có factory `createApp()` từ PR #8.
+- **OpenAPI lint** kiểm tra ba đặc tả trong `redocly.yaml`. Skeleton 3.1 mô
+  tả contract `GET /health` của PR #8. Runtime của endpoint được đưa vào qua
+  PR đó. Đường dẫn đầu ra của Core API là `services/api/openapi.yaml`.
+  Khi `@ctbs/shared` có generator từ Zod schema, thêm script
+  `generate:openapi` để sinh đúng tệp này và chạy trước `npm run lint:openapi`
+  trong CI. Hiện CI lint trực tiếp ba đặc tả.
+- **Security audit** kiểm tra dependencies của cả monorepo, bao gồm dev
+  dependencies. Job thất bại khi có lỗ hổng high/critical hoặc khi npm không thể
+  hoàn tất audit. Xem log để phân biệt cảnh báo bảo mật với lỗi registry.
+
+Mở tab **Checks** của PR hoặc chọn **Pull Request CI** trong tab **Actions**
+để xem log của từng job. Khi có lỗi, chạy lại lệnh tương ứng ở local và push
+commit sửa lỗi vào cùng nhánh PR. Nếu nhóm cần bắt buộc CI trước khi merge,
+quản trị viên có thể thêm bảy job trên làm required status checks của `main`
+trong branch protection hoặc ruleset sau khi GitHub ghi nhận lần chạy đầu tiên.
 
 ## Biến môi trường
 
