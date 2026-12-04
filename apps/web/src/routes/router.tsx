@@ -1,4 +1,5 @@
 import { createBrowserRouter } from 'react-router';
+import { MainLayout } from '@/layouts/MainLayout';
 import { RootLayout } from '@/layouts/RootLayout';
 import { RouteErrorPage } from '@/pages/RouteErrorPage';
 
@@ -11,28 +12,33 @@ export const router = createBrowserRouter([
     errorElement: <RouteErrorPage />,
     children: [
       {
-        index: true,
-        lazy: () => import('@/pages/HomePage'),
-      },
-      {
-        path: 'movies',
-        lazy: () => import('@/pages/MoviesPage'),
-      },
-      {
-        path: 'showtimes',
-        lazy: () => import('@/pages/ShowtimesPage'),
-      },
-      {
-        path: 'tickets/lookup',
-        lazy: () => import('@/pages/TicketLookupPage'),
-      },
-      {
-        path: 'login',
-        lazy: () => import('@/pages/LoginPage'),
-      },
-      {
-        path: '*',
-        lazy: () => import('@/pages/NotFoundPage'),
+        element: <MainLayout />,
+        children: [
+          {
+            index: true,
+            lazy: () => import('@/pages/HomePage'),
+          },
+          {
+            path: 'movies',
+            lazy: () => import('@/pages/MoviesPage'),
+          },
+          {
+            path: 'showtimes',
+            lazy: () => import('@/pages/ShowtimesPage'),
+          },
+          {
+            path: 'tickets/lookup',
+            lazy: () => import('@/pages/TicketLookupPage'),
+          },
+          {
+            path: 'login',
+            lazy: () => import('@/pages/LoginPage'),
+          },
+          {
+            path: '*',
+            lazy: () => import('@/pages/NotFoundPage'),
+          },
+        ],
       },
     ],
   },
