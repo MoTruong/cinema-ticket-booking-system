@@ -1,6 +1,8 @@
 extends:
   - recommended
 apis:
+  shared-api@v1:
+    root: packages/shared/openapi.json
   core-api@v1:
     root: services/api/openapi.yaml
   payment@v1:
