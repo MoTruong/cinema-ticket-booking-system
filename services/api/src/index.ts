@@ -1,3 +1,6 @@
+export * from './auth/index.js';
+export * from './middlewares/index.js';
+
 export { API_SERVICE_VERSION, createApp, type CreateAppOptions } from './app.js';
 export {
   LOG_LEVEL_VALUES,

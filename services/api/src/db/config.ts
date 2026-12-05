@@ -80,6 +80,7 @@ export function buildKnexConfig(
 
   return {
     client: 'pg',
+    acquireConnectionTimeout: 5_000,
     connection: () => {
       const connectionString = requireEnv(env, urlEnvName);
       return useSsl

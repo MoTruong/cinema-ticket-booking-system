@@ -2,18 +2,31 @@
 
 Core back-end service for Cinema Ticket Booking System (Node.js 22, Express 5, PostgreSQL 17, Knex 3).
 
+## Scope
+
+- Auth & RBAC (`guest`, `customer`, `staff`, `manager`, `admin`) — see [`docs/auth-rbac-architecture.md`](../../docs/auth-rbac-architecture.md)
+- Cinemas, rooms, seats, genres, movies, pricing, combos, showtimes
+- Seat hold & booking lifecycle, ticket check-in, reports
+- Swagger UI (OpenAPI 3.1) & SSR share page
+
 ## HTTP Middleware Stack
 
 - **Env validation (fail-fast)**: `parseApiEnv` validates `API_PORT`, `LOG_LEVEL`, `CORS_ORIGIN` (disallows `*`), `JSON_BODY_LIMIT`, `RATE_LIMIT_*`, and `TRUST_PROXY` with Zod 4 on startup.
 - **Structured logging & correlation**: `pino` + `pino-http` JSON logs with `X-Request-Id` propagation and redaction for `authorization`, `cookie`, `x-api-key`, `password`, `token`, and `secret` fields.
 - **Security & DoS protection**: `helmet` (strict CSP on API routes, Swagger-compatible CSP on `/docs`), strict `cors` allowlist with `credentials: true`, `compression`, `cookie-parser`, JSON body limit (`413 PAYLOAD_TOO_LARGE`), `express-rate-limit` (`429 RATE_LIMIT_EXCEEDED`, skipping `/health`), and a global error handler (`400`/`404`/`500` without stack trace leaks).
 
+## Modules
+
+- [`src/db/README.md`](./src/db/README.md): Knex 3 configuration, migrations (19 tables in `cinema_api`), and idempotent seeds.
+- [`src/auth/README.md`](./src/auth/README.md): JWT 15m (`HS256` via `jose`), fail-fast auth configuration, refresh token rotation & reuse detection primitives.
+- [`src/middlewares/README.md`](./src/middlewares/README.md): Express 5 `authenticate`, `authorize`, `scopeToCinema`, and `verifyCookieOrigin` middlewares.
+
 ## Endpoints
 
 | Method | Path                 | Description                                                                                                   |
 | ------ | -------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `GET`  | `/health`            | Readiness probe checking process uptime and PostgreSQL `SELECT 1` (`200` / `503`, `Cache-Control: no-store`). |
-| `GET`  | `/docs`              | Swagger UI rendering the OpenAPI 3.1 specification.                                                           |
+| `GET`  | `/docs`              | Swagger UI rendering the OpenAPI 3.1 specification (auto-loaded from `@ctbs/shared/openapi.json` if present). |
 | `GET`  | `/docs/openapi.json` | Raw OpenAPI 3.1 JSON specification.                                                                           |
 
 ## Environment Variables
@@ -40,7 +53,7 @@ Core back-end service for Cinema Ticket Booking System (Node.js 22, Express 5, P
 ```bash
 npm run typecheck -w @ctbs/api
 npm run build -w @ctbs/api
-npm start -w @ctbs/api
+npm run start -w @ctbs/api
 npm test -w @ctbs/api
 npm run db:migrate -w @ctbs/api
 npm run db:seed -w @ctbs/api

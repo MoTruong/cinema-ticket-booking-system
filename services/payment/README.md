@@ -10,11 +10,16 @@ Mock payment & webhook service for Cinema Ticket Booking System (Node.js 22, Exp
 
 ## Endpoints & Tables
 
-> Status: Workspace initialized. Service skeleton and S2S specs will be added in Sprint 1 (`feat/payment-service-skeleton`).
+| Method | Endpoint  | Purpose                                   |
+| ------ | --------- | ----------------------------------------- |
+| GET    | `/health` | Check process and payment database access |
+
+Business endpoints and S2S specifications will be added in their dedicated tasks.
 
 ## Scripts
 
 ```bash
 npm run typecheck -w @ctbs/payment
 npm run build -w @ctbs/payment
+npm run start -w @ctbs/payment
 ```
