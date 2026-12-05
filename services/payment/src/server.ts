@@ -1,46 +1,66 @@
 import type { Server } from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createApp } from './app.js';
+import { parsePaymentEnv } from './config/env.js';
 import { createDbClient } from './db/client.js';
-import { PAYMENT_SERVICE_NAME, createApp } from './index.js';
+import { createLogger, PAYMENT_SERVICE_NAME } from './logger.js';
 
-function requiredEnv(name: string): string {
-  const value = process.env[name];
-  if (!value) throw new Error(`Missing required environment variable: ${name}`);
-  return value;
+export interface StartedPaymentServer {
+  server: Server;
+  close: () => Promise<void>;
 }
 
-function integerEnv(name: string, minimum: number, maximum: number): number {
-  const value = Number(requiredEnv(name));
-  if (!Number.isInteger(value) || value < minimum || value > maximum) {
-    throw new Error(`${name} must be an integer between ${minimum} and ${maximum}`);
-  }
-  return value;
-}
-
-export async function start(): Promise<Server> {
-  const port = integerEnv('PAYMENT_PORT', 1, 65_535);
-  const database = createDbClient();
+export async function startServer(
+  envMap: Record<string, string | undefined> = process.env,
+): Promise<StartedPaymentServer> {
+  const env = parsePaymentEnv(envMap);
+  const logger = createLogger({ level: env.logLevel });
+  const database = createDbClient(env.nodeEnv, envMap);
 
   try {
     await database.raw('select 1');
-    const server = createApp(database).listen(port, '0.0.0.0', () => {
-      process.stdout.write(
-        `${JSON.stringify({ level: 'info', service: PAYMENT_SERVICE_NAME, port })}\n`,
-      );
+    const app = createApp({ env, logger, database });
+    const server = await new Promise<Server>((resolve, reject) => {
+      const listening = app.listen(env.port, '0.0.0.0', () => resolve(listening));
+      listening.once('error', reject);
     });
-    const shutdown = (): void => {
-      server.close(() => void database.destroy());
+    logger.info({ port: env.port, nodeEnv: env.nodeEnv }, 'Payment server listening');
+
+    let closed = false;
+    const close = async (): Promise<void> => {
+      if (closed) return;
+      closed = true;
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+      await database.destroy();
     };
-    process.once('SIGINT', shutdown);
-    process.once('SIGTERM', shutdown);
-    return server;
+    const onSignal = (signal: NodeJS.Signals): void => {
+      logger.info({ signal }, 'Received shutdown signal');
+      void close().catch((error: unknown) => {
+        logger.error({ err: error, signal }, 'Graceful shutdown failed');
+        process.exitCode = 1;
+      });
+    };
+    process.once('SIGINT', onSignal);
+    process.once('SIGTERM', onSignal);
+    return { server, close };
   } catch (error) {
     await database.destroy();
     throw error;
   }
 }
 
-void start().catch((error: unknown) => {
-  const message = error instanceof Error ? error.message : 'Unknown startup error';
-  console.error(JSON.stringify({ level: 'error', service: PAYMENT_SERVICE_NAME, message }));
-  process.exitCode = 1;
-});
+const isDirectEntrypoint =
+  process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectEntrypoint) {
+  void startServer().catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : 'Unknown startup error';
+    process.stderr.write(
+      `${JSON.stringify({ level: 'fatal', service: PAYMENT_SERVICE_NAME, message })}\n`,
+    );
+    process.exitCode = 1;
+  });
+}
