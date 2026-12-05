@@ -75,7 +75,7 @@ const isDirectEntrypoint =
 
 if (isDirectEntrypoint) {
   void startServer().catch((err: unknown) => {
-    const message = err instanceof Error ? err.message : 'Unknown startup error';
+    const message = err instanceof Error ? (err.stack ?? err.message) : String(err);
     process.stderr.write(
       `${JSON.stringify({ level: 'fatal', service: API_SERVICE_NAME, message })}\n`,
     );
