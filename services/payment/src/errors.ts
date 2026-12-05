@@ -8,13 +8,20 @@ export const notFoundHandler: RequestHandler = (_req, res) => {
 export function createErrorHandler(logger: Logger): ErrorRequestHandler {
   return (error, req, res, next) => {
     if (res.headersSent) {
-      next(error);
+      next(new Error('Payment request failed'));
       return;
     }
-    logger.error(
-      { err: error, requestId: req.id, method: req.method, path: req.originalUrl },
-      'Unhandled server error',
-    );
+    const parserError = typeof error === 'object' && error !== null ? error.type : undefined;
+    if (parserError === 'entity.parse.failed' || parserError === 'entity.too.large') {
+      const tooLarge = parserError === 'entity.too.large';
+      res.status(tooLarge ? 413 : 400).json({
+        error: tooLarge
+          ? { code: 'PAYLOAD_TOO_LARGE', message: 'Request body exceeds maximum allowed size' }
+          : { code: 'INVALID_JSON', message: 'Malformed JSON request body' },
+      });
+      return;
+    }
+    logger.error({ requestId: req.id, method: req.method }, 'Unhandled server error');
     res.status(500).json({
       error: { code: 'INTERNAL_SERVER_ERROR', message: 'Internal server error' },
       ...(typeof req.id === 'string' ? { requestId: req.id } : {}),

@@ -16,6 +16,33 @@ function signedInput(timestamp: number, eventId = randomUUID()) {
 }
 
 describe('replay protection', () => {
+  it('claims one UUID regardless of the authenticated letter case', async () => {
+    const now = 1_800_000_000;
+    const replayStore = new InMemoryReplayStore(() => now);
+    const options = { secret, replayStore, nowSeconds: now };
+    const eventId = 'abcdef00-1234-4abc-8abc-123456789abc';
+    expect((await verifyWebhook(signedInput(now, eventId), options)).valid).toBe(true);
+    expect(await verifyWebhook(signedInput(now, eventId.toUpperCase()), options)).toEqual({
+      valid: false,
+      code: 'REPLAY_DETECTED',
+    });
+  });
+
+  it('fails closed at capacity and reuses space after expiry', async () => {
+    let clock = 1_800_000_000;
+    const replayStore = new InMemoryReplayStore(() => clock, 1);
+    const first = signedInput(clock);
+    const second = signedInput(clock + 1);
+    const verify = (input: ReturnType<typeof signedInput>) =>
+      verifyWebhook(input, { secret, replayStore, nowSeconds: clock, maxAgeSeconds: 1 });
+    expect((await verify(first)).valid).toBe(true);
+    clock += 1;
+    expect(await verify(second)).toEqual({ valid: false, code: 'REPLAY_STORE_ERROR' });
+    expect(await verify(first)).toEqual({ valid: false, code: 'REPLAY_DETECTED' });
+    clock += 1;
+    expect((await verify(second)).valid).toBe(true);
+  });
+
   it('accepts a new event and rejects a duplicate', async () => {
     const now = 1_800_000_000;
     const store = new InMemoryReplayStore(() => now);

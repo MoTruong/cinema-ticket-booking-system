@@ -65,7 +65,7 @@ fallback secrets. Examples in `.env.example` are non-sensitive placeholders only
 ### API key
 
 Future protected payment routes should mount `createApiKeyMiddleware(env.internalApiKey)`.
-The middleware reads exactly one non-empty `X-API-Key` header, hashes both supplied and expected
+The middleware reads exactly one `X-API-Key` header containing visible ASCII without commas or whitespace, hashes both supplied and expected
 values with SHA-256, then uses `crypto.timingSafeEqual` on equal-length digests. Missing, malformed,
 duplicate, short, long, or incorrect values all receive the same `401` response and are never logged.
 `/health` is intentionally outside this middleware.
@@ -87,11 +87,12 @@ the raw body before JSON parsing and must not recreate it with `JSON.stringify`,
 Unicode encoding, or property ordering changes invalidate the signature.
 
 `verifyWebhookSignature` validates timestamp, UUID, raw bytes, signature encoding, and the
-timing-safe digest. `verifyWebhook` then claims the event ID through a `ReplayStore`; invalid HMAC or
+timing-safe digest. `verifyWebhook` then claims the lowercase UUID through a `ReplayStore`; invalid HMAC or
 timestamp input is never claimed, and store failures fail closed.
 
 The supplied `InMemoryReplayStore` performs atomic claim operations inside one Node.js process and
-removes an ID only after `eventTimestamp + maxAgeSeconds`. It is suitable for deterministic tests and
+removes an ID only after `eventTimestamp + maxAgeSeconds`. It holds up to 10,000 live claims by
+default and fails closed at capacity until claims expire. It is suitable for deterministic tests and
 single-process development only. It does not survive restarts and does not coordinate replicas.
 Production webhook work needs persistent storage (for example PostgreSQL with a unique constraint
 and transaction). Replay protection is distinct from business idempotency: after a security claim,
@@ -100,9 +101,9 @@ booking updates still need their own idempotent processing/retry design.
 ## Logging
 
 Pino emits structured JSON with service name, request ID, method, path, status, and response time.
-A valid incoming `X-Request-Id` is propagated; otherwise a UUID is generated. Authorization,
-cookies, API keys, webhook signatures, passwords, JWT/token fields, HMAC secrets, and database URLs
-are redacted. Request bodies are not logged by default, and client responses never include stacks.
+A valid incoming `X-Request-Id` is propagated; otherwise a UUID is generated. HTTP logs omit
+headers, query strings and bodies. Unexpected failures use generic log messages without the raw
+exception. Pino also redacts known secret fields in explicitly logged structured data.
 
 ## Tests
 

@@ -18,9 +18,9 @@ export function createApp(options: CreateAppOptions): Express {
   const app = express();
   app.disable('x-powered-by');
   app.use(createHttpLoggerMiddleware(logger));
+  app.use('/health', createHealthRouter(options.database));
   app.use(express.json({ limit: options.env.jsonBodyLimit }));
   app.use(express.urlencoded({ extended: false, limit: options.env.jsonBodyLimit }));
-  app.use('/health', createHealthRouter(options.database));
   options.registerRoutes?.(app);
   app.use(notFoundHandler);
   app.use(createErrorHandler(logger));

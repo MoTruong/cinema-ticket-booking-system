@@ -6,15 +6,22 @@ export interface ReplayStore {
 export class InMemoryReplayStore implements ReplayStore {
   private readonly claims = new Map<string, number>();
 
-  constructor(private readonly nowSeconds: () => number = () => Math.floor(Date.now() / 1000)) {}
+  constructor(
+    private readonly nowSeconds: () => number = () => Math.floor(Date.now() / 1000),
+    private readonly maxEntries = 10_000,
+  ) {}
 
   async claim(eventId: string, expiresAt: number): Promise<boolean> {
     const now = this.nowSeconds();
+    if (!Number.isSafeInteger(expiresAt) || expiresAt < now) {
+      throw new Error('Replay claim expiry is invalid or has passed');
+    }
     this.cleanup(now);
     const currentExpiry = this.claims.get(eventId);
     if (currentExpiry !== undefined && currentExpiry >= now) {
       return false;
     }
+    if (this.claims.size >= this.maxEntries) throw new Error('Replay store capacity exceeded');
     this.claims.set(eventId, expiresAt);
     return true;
   }

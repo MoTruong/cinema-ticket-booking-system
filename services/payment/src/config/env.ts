@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { API_KEY_PATTERN } from '../middleware/api-key.js';
 
 export const LOG_LEVEL_VALUES = [
   'fatal',
@@ -45,8 +46,11 @@ const paymentEnvSchema = z.object({
       .regex(/^\d+(b|kb|mb)$/i)
       .default('100kb'),
   ),
-  INTERNAL_API_KEY: z.string().trim().min(16),
-  PAYMENT_WEBHOOK_SECRET: z.string().min(32),
+  INTERNAL_API_KEY: z.string().min(16).regex(API_KEY_PATTERN),
+  PAYMENT_WEBHOOK_SECRET: z
+    .string()
+    .min(32)
+    .refine((secret) => secret.trim().length > 0),
   PAYMENT_WEBHOOK_MAX_AGE_SECONDS: positiveInteger(300, 86_400),
 });
 

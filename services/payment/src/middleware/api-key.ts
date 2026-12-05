@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import type { Request, RequestHandler } from 'express';
 
 export const API_KEY_HEADER = 'x-api-key';
+export const API_KEY_PATTERN = /^[\x21-\x2b\x2d-\x7e]+$/;
 
 function headerOccurrences(req: Request, name: string): string[] {
   const values: string[] = [];
@@ -19,7 +20,7 @@ function digest(value: string): Buffer {
 
 /** Build reusable S2S API-key authentication using fixed-length timing-safe digests. */
 export function createApiKeyMiddleware(expectedApiKey: string): RequestHandler {
-  if (expectedApiKey.trim().length === 0) {
+  if (typeof expectedApiKey !== 'string' || !API_KEY_PATTERN.test(expectedApiKey)) {
     throw new Error('Expected API key must be configured');
   }
   const expectedDigest = digest(expectedApiKey);
@@ -28,11 +29,7 @@ export function createApiKeyMiddleware(expectedApiKey: string): RequestHandler {
     const occurrences = headerOccurrences(req, API_KEY_HEADER);
     const provided = occurrences[0];
     const validShape =
-      occurrences.length === 1 &&
-      typeof provided === 'string' &&
-      provided.length > 0 &&
-      provided.trim() === provided &&
-      !provided.includes(',');
+      occurrences.length === 1 && typeof provided === 'string' && API_KEY_PATTERN.test(provided);
     const providedDigest = digest(validShape ? provided : '');
     const matches = timingSafeEqual(providedDigest, expectedDigest);
 
