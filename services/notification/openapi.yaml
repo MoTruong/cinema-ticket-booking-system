@@ -2,7 +2,11 @@ openapi: 3.1.0
 info:
   title: Cinema Notification Service
   version: 0.1.0
-  description: Health check contract for the notification service.
+  description: |
+    Public dependency health check for Notification Service. Future protected
+    operations use a Core API bearer JWT signed with Ed25519 (`EdDSA`), with
+    the Notification audience, the operation's exact scope, and an `iat` to
+    `exp` lifetime of 1 to 60 seconds.
 servers:
   - url: /
 paths:
