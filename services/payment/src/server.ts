@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { createApp } from './app.js';
 import { parsePaymentEnv } from './config/env.js';
 import { createDbClient } from './db/client.js';
-import { createLogger, PAYMENT_SERVICE_NAME } from './logger.js';
+import { createLogger } from './logger.js';
 
 export interface StartedPaymentServer {
   server: Server;
@@ -31,15 +31,20 @@ export async function startServer(
     const close = async (): Promise<void> => {
       if (closed) return;
       closed = true;
-      await new Promise<void>((resolve, reject) =>
-        server.close((error) => (error ? reject(error) : resolve())),
-      );
-      await database.destroy();
+      process.off('SIGINT', onSignal);
+      process.off('SIGTERM', onSignal);
+      try {
+        await new Promise<void>((resolve, reject) =>
+          server.close((error) => (error ? reject(error) : resolve())),
+        );
+      } finally {
+        await database.destroy();
+      }
     };
     const onSignal = (signal: NodeJS.Signals): void => {
       logger.info({ signal }, 'Received shutdown signal');
-      void close().catch((error: unknown) => {
-        logger.error({ err: error, signal }, 'Graceful shutdown failed');
+      void close().catch(() => {
+        logger.error({ signal }, 'Graceful shutdown failed');
         process.exitCode = 1;
       });
     };
@@ -56,11 +61,8 @@ const isDirectEntrypoint =
   process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
 if (isDirectEntrypoint) {
-  void startServer().catch((error: unknown) => {
-    const message = error instanceof Error ? error.message : 'Unknown startup error';
-    process.stderr.write(
-      `${JSON.stringify({ level: 'fatal', service: PAYMENT_SERVICE_NAME, message })}\n`,
-    );
+  void startServer().catch(() => {
+    createLogger().fatal('Payment startup failed; check runtime configuration and PostgreSQL');
     process.exitCode = 1;
   });
 }

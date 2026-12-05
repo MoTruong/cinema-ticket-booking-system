@@ -1,5 +1,7 @@
 import { Writable } from 'node:stream';
+import request from 'supertest';
 import { describe, expect, it } from 'vitest';
+import { createApp } from '../src/app.js';
 import { parsePaymentEnv } from '../src/config/env.js';
 import { createLogger, resolveRequestId } from '../src/logger.js';
 
@@ -21,7 +23,9 @@ describe('payment environment configuration', () => {
 
   it.each([
     [{ ...validEnv, INTERNAL_API_KEY: '' }, 'INTERNAL_API_KEY'],
+    [{ ...validEnv, INTERNAL_API_KEY: 'not,a,valid,header,key' }, 'INTERNAL_API_KEY'],
     [{ ...validEnv, PAYMENT_WEBHOOK_SECRET: 'short' }, 'PAYMENT_WEBHOOK_SECRET'],
+    [{ ...validEnv, PAYMENT_WEBHOOK_SECRET: ' '.repeat(32) }, 'PAYMENT_WEBHOOK_SECRET'],
     [{ ...validEnv, PAYMENT_PORT: 'not-a-port' }, 'PAYMENT_PORT'],
     [{ ...validEnv, PAYMENT_WEBHOOK_MAX_AGE_SECONDS: '0' }, 'PAYMENT_WEBHOOK_MAX_AGE_SECONDS'],
   ])('fails closed for invalid configuration', (env, field) => {
@@ -30,6 +34,40 @@ describe('payment environment configuration', () => {
 });
 
 describe('structured logging', () => {
+  it('keeps request details useful without retaining headers, query, body or errors', async () => {
+    let output = '';
+    const destination = new Writable({
+      write(chunk, _encoding, callback) {
+        output += chunk.toString();
+        callback();
+      },
+    });
+    const app = createApp({
+      env: { jsonBodyLimit: '100b', logLevel: 'info' },
+      database: { raw: async () => undefined },
+      logger: createLogger({ destination }),
+      registerRoutes: (app) => {
+        app.post('/test', () => {
+          throw new Error('private-error-marker');
+        });
+      },
+    });
+    await request(app)
+      .post('/test?token=private-query-marker')
+      .set('Authorization', 'Bearer private-auth-marker')
+      .set('X-Payment-Data', 'private-header-marker')
+      .send({ reference: 'private-body-marker' })
+      .expect(500);
+    await request(app).post('/test').type('json').send('{"private-malformed-marker":').expect(400);
+    await request(app)
+      .post('/test')
+      .send({ data: 'private-large-marker'.repeat(10) })
+      .expect(413);
+    expect(output).toContain('"url":"/test"');
+    expect(output).toContain('"statusCode":500');
+    expect(output).not.toContain('private-');
+  });
+
   it('redacts S2S credentials and database URLs', () => {
     let output = '';
     const destination = new Writable({

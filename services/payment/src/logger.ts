@@ -56,6 +56,12 @@ export function createHttpLoggerMiddleware(logger: Logger): RequestHandler[] {
     requestId,
     pinoHttp({
       logger,
+      wrapSerializers: false,
+      serializers: {
+        req: (req) => ({ id: req.id, method: req.method, url: req.url?.split('?')[0] }),
+        res: (res) => ({ statusCode: res.statusCode }),
+        err: () => ({ type: 'HttpRequestError' }),
+      },
       genReqId: (req) => req.id ?? resolveRequestId(req.headers[REQUEST_ID_HEADER]),
       customAttributeKeys: { reqId: 'requestId' },
       customLogLevel: (_req, res, err) =>

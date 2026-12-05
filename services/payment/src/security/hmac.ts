@@ -110,7 +110,7 @@ export async function verifyWebhook(
   const maxAgeSeconds = options.maxAgeSeconds ?? 300;
   try {
     const claimed = await options.replayStore.claim(
-      result.eventId,
+      result.eventId.toLowerCase(),
       result.timestamp + maxAgeSeconds,
     );
     return claimed ? result : { valid: false, code: 'REPLAY_DETECTED' };
