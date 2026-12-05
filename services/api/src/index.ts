@@ -1,26 +1,49 @@
-import express, { type Express } from 'express';
-
 export * from './auth/index.js';
 export * from './middlewares/index.js';
 
-export const API_SERVICE_NAME = '@ctbs/api';
-
-export interface HealthDatabase {
-  raw(query: string): PromiseLike<unknown>;
-}
-
-export function createApp(database: HealthDatabase): Express {
-  const app = express();
-
-  app.disable('x-powered-by');
-  app.get('/health', async (_request, response) => {
-    try {
-      await database.raw('select 1');
-      response.status(200).json({ status: 'ok', service: API_SERVICE_NAME });
-    } catch {
-      response.status(503).json({ status: 'unavailable', service: API_SERVICE_NAME });
-    }
-  });
-
-  return app;
-}
+export { API_SERVICE_VERSION, createApp, type CreateAppOptions } from './app.js';
+export {
+  LOG_LEVEL_VALUES,
+  NODE_ENV_VALUES,
+  parseApiEnv,
+  type ApiEnv,
+  type LogLevel,
+  type NodeEnv,
+  type TrustProxySetting,
+} from './config/env.js';
+export {
+  buildDefaultOpenApiDocument,
+  createDocsRouter,
+  loadOpenApiDocument,
+  type BuildDefaultOpenApiOptions,
+  type OpenApiDocument,
+} from './docs/openapi.js';
+export { createCorsMiddleware } from './lib/cors.js';
+export {
+  AppError,
+  createErrorHandler,
+  getRequestId,
+  notFoundHandler,
+  type ApiErrorResponse,
+} from './lib/errors.js';
+export {
+  API_SERVICE_NAME,
+  LOG_REDACT_PATHS,
+  REQUEST_ID_HEADER,
+  createHttpLoggerMiddleware,
+  createLogger,
+  resolveRequestId,
+  type CreateLoggerOptions,
+} from './lib/logger.js';
+export {
+  createGlobalRateLimiter,
+  createSecurityHeadersMiddleware,
+  type GlobalRateLimiterOptions,
+} from './lib/security.js';
+export {
+  createHealthRouter,
+  type CreateHealthRouterOptions,
+  type HealthDatabase,
+  type HealthStatusResponse,
+} from './routes/health.js';
+export { startServer, type StartedApiServer } from './server.js';

@@ -11,6 +11,7 @@ COPY services/notification/package.json services/notification/package.json
 RUN npm ci --workspace @ctbs/api --include-workspace-root=true --no-audit
 
 COPY tsconfig.base.json ./
+COPY packages/shared/openapi.json packages/shared/openapi.json
 COPY services/api/tsconfig.json services/api/tsconfig.json
 COPY services/api/knexfile.js services/api/knexfile.js
 COPY services/api/src services/api/src
