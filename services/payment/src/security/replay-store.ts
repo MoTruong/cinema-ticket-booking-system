@@ -1,6 +1,6 @@
 export interface ReplayStore {
   /** Atomically claim an event ID until the inclusive expiry epoch second. */
-  claim(eventId: string, expiresAt: number): Promise<boolean>;
+  claim(eventId: string, expiresAt: number, nowSeconds?: number): Promise<boolean>;
 }
 
 export class InMemoryReplayStore implements ReplayStore {
@@ -11,17 +11,24 @@ export class InMemoryReplayStore implements ReplayStore {
     private readonly maxEntries = 10_000,
   ) {}
 
-  async claim(eventId: string, expiresAt: number): Promise<boolean> {
-    const now = this.nowSeconds();
-    if (!Number.isSafeInteger(expiresAt) || expiresAt < now) {
+  async claim(eventId: string, expiresAt: number, nowSeconds?: number): Promise<boolean> {
+    const now = nowSeconds ?? this.nowSeconds();
+    if (
+      !Number.isSafeInteger(now) ||
+      now < 0 ||
+      !Number.isSafeInteger(expiresAt) ||
+      expiresAt < now
+    ) {
       throw new Error('Replay claim expiry is invalid or has passed');
     }
-    this.cleanup(now);
     const currentExpiry = this.claims.get(eventId);
     if (currentExpiry !== undefined && currentExpiry >= now) {
       return false;
     }
-    if (this.claims.size >= this.maxEntries) throw new Error('Replay store capacity exceeded');
+    if (this.claims.size >= this.maxEntries) {
+      this.cleanup(now);
+      if (this.claims.size >= this.maxEntries) throw new Error('Replay store capacity exceeded');
+    }
     this.claims.set(eventId, expiresAt);
     return true;
   }

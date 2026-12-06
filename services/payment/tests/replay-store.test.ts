@@ -21,11 +21,30 @@ describe('replay protection', () => {
     const replayStore = new InMemoryReplayStore(() => now);
     const options = { secret, replayStore, nowSeconds: now };
     const eventId = 'abcdef00-1234-4abc-8abc-123456789abc';
-    expect((await verifyWebhook(signedInput(now, eventId), options)).valid).toBe(true);
     expect(await verifyWebhook(signedInput(now, eventId.toUpperCase()), options)).toEqual({
+      valid: true,
+      timestamp: now,
+      eventId,
+    });
+    expect(await verifyWebhook(signedInput(now, eventId), options)).toEqual({
       valid: false,
       code: 'REPLAY_DETECTED',
     });
+  });
+
+  it('uses the verification clock consistently at the inclusive timestamp boundary', async () => {
+    const now = 1_800_000_000;
+    const storeClockOneSecondLater = new InMemoryReplayStore(() => now + 1);
+    const input = signedInput(now - 300);
+
+    expect(
+      await verifyWebhook(input, {
+        secret,
+        replayStore: storeClockOneSecondLater,
+        nowSeconds: now,
+        maxAgeSeconds: 300,
+      }),
+    ).toEqual({ valid: true, timestamp: now - 300, eventId: input.eventId.toLowerCase() });
   });
 
   it('fails closed at capacity and reuses space after expiry', async () => {
@@ -87,9 +106,9 @@ describe('replay protection', () => {
     expect(await store.claim('boundary-event', clock + 300)).toBe(true);
   });
 
-  it('cleans expired claims and bounds memory growth', async () => {
+  it('cleans expired claims when capacity is reached', async () => {
     let clock = 100;
-    const store = new InMemoryReplayStore(() => clock);
+    const store = new InMemoryReplayStore(() => clock, 1);
     await store.claim('old', 101);
     clock = 102;
     await store.claim('new', 200);

@@ -32,27 +32,31 @@ const positiveInteger = (defaultValue: number, maximum: number) =>
     z.coerce.number().int().positive().max(maximum).default(defaultValue),
   );
 
-const paymentEnvSchema = z.object({
-  NODE_ENV: z.preprocess(
-    emptyToUndefined,
-    z.enum(['development', 'test', 'production']).default('development'),
-  ),
-  PAYMENT_PORT: positiveInteger(3001, 65_535),
-  LOG_LEVEL: z.preprocess(emptyToUndefined, z.enum(LOG_LEVEL_VALUES).default('info')),
-  JSON_BODY_LIMIT: z.preprocess(
-    emptyToUndefined,
-    z
-      .string()
-      .regex(/^\d+(b|kb|mb)$/i)
-      .default('100kb'),
-  ),
-  INTERNAL_API_KEY: z.string().min(16).regex(API_KEY_PATTERN),
-  PAYMENT_WEBHOOK_SECRET: z
-    .string()
-    .min(32)
-    .refine((secret) => secret.trim().length > 0),
-  PAYMENT_WEBHOOK_MAX_AGE_SECONDS: positiveInteger(300, 86_400),
-});
+const paymentEnvSchema = z
+  .object({
+    NODE_ENV: z.preprocess(
+      emptyToUndefined,
+      z.enum(['development', 'test', 'production']).default('development'),
+    ),
+    PAYMENT_PORT: positiveInteger(3001, 65_535),
+    LOG_LEVEL: z.preprocess(emptyToUndefined, z.enum(LOG_LEVEL_VALUES).default('info')),
+    JSON_BODY_LIMIT: z.preprocess(
+      emptyToUndefined,
+      z
+        .string()
+        .regex(/^\d+(b|kb|mb)$/i)
+        .default('100kb'),
+    ),
+    INTERNAL_API_KEY: z.string().min(16).regex(API_KEY_PATTERN),
+    PAYMENT_WEBHOOK_SECRET: z.string().refine((secret) => secret.trim().length >= 32, {
+      message: 'must contain at least 32 non-padding characters',
+    }),
+    PAYMENT_WEBHOOK_MAX_AGE_SECONDS: positiveInteger(300, 86_400),
+  })
+  .refine((env) => env.INTERNAL_API_KEY !== env.PAYMENT_WEBHOOK_SECRET, {
+    message: 'must be independent from INTERNAL_API_KEY',
+    path: ['PAYMENT_WEBHOOK_SECRET'],
+  });
 
 /** Parse security-sensitive runtime configuration and fail closed on invalid values. */
 export function parsePaymentEnv(env: Record<string, string | undefined> = process.env): PaymentEnv {

@@ -1,4 +1,5 @@
 import express, { type Express } from 'express';
+import helmet from 'helmet';
 import type { Logger } from 'pino';
 import type { PaymentEnv } from './config/env.js';
 import { createErrorHandler, notFoundHandler } from './errors.js';
@@ -17,6 +18,7 @@ export function createApp(options: CreateAppOptions): Express {
   const logger = options.logger ?? createLogger({ level: options.env.logLevel });
   const app = express();
   app.disable('x-powered-by');
+  app.use(helmet());
   app.use(createHttpLoggerMiddleware(logger));
   app.use('/health', createHealthRouter(options.database));
   app.use(express.json({ limit: options.env.jsonBodyLimit }));
