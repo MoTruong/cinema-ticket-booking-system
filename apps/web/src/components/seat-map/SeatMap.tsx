@@ -214,7 +214,7 @@ export function SeatMap({ rows, prices, selectedSeats, onToggle }: SeatMapProps)
       <div
         role="group"
         aria-label="Sơ đồ ghế, dùng phím mũi tên để di chuyển"
-        className="w-max mx-auto flex flex-col items-center gap-[6px]"
+        className="w-max mx-auto flex flex-col gap-[6px]"
         onKeyDown={handleKeyDown}
         onFocus={handleFocus}
       >
@@ -223,7 +223,8 @@ export function SeatMap({ rows, prices, selectedSeats, onToggle }: SeatMapProps)
             return (
               <div key={row.letter} data-seat-row className="flex items-center gap-1.5">
                 <RowLabel letter={row.letter} />
-                <div className="flex gap-1 lg:min-w-[616px] justify-center">
+                {/* Rows stretch to the widest row, so flex-1 keeps the H labels on the same edges at every breakpoint */}
+                <div className="flex flex-1 gap-1 justify-center">
                   {row.couples.map((c) => renderSeat(c.id, 'couple', c.status))}
                 </div>
                 <RowLabel letter={row.letter} />
