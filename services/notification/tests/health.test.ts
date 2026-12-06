@@ -4,6 +4,29 @@ import { createApp } from '../src/app.js';
 import { createLogger } from '../src/logger.js';
 
 describe('Notification health and HTTP logging', () => {
+  it('redacts credentials in structured logs while preserving safe metadata', () => {
+    const lines: string[] = [];
+    const logger = createLogger('info', { write: (line) => lines.push(line) });
+    logger.info(
+      {
+        requestId: 'redaction-test',
+        token: 'private-service-token',
+        req: { headers: { authorization: 'private-authorization' } },
+        config: { password: 'private-password', databaseUrl: 'private-database-url' },
+        smtp: { auth: { pass: 'private-smtp-password' } },
+      },
+      'Notification log test',
+    );
+    expect(lines.join('')).not.toContain('private-');
+    expect(JSON.parse(lines[0] ?? '{}')).toMatchObject({
+      requestId: 'redaction-test',
+      token: '[REDACTED]',
+      req: { headers: { authorization: '[REDACTED]' } },
+      config: { password: '[REDACTED]', databaseUrl: '[REDACTED]' },
+      smtp: { auth: { pass: '[REDACTED]' } },
+    });
+  });
+
   it('returns the public health contract and logs only request metadata', async () => {
     const lines: string[] = [];
     const logger = createLogger('info', { write: (line) => lines.push(line) });

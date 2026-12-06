@@ -5,12 +5,39 @@ import { pinoHttp } from 'pino-http';
 
 export const NOTIFICATION_SERVICE_NAME = '@ctbs/notification';
 
+const sensitiveFields = [
+  'authorization',
+  'cookie',
+  'password',
+  'password_hash',
+  'pass',
+  'token',
+  'token_hash',
+  'accessToken',
+  'refreshToken',
+  'serviceToken',
+  'apiKey',
+  'secret',
+  'databaseUrl',
+];
+
+const redactPaths = [
+  ...sensitiveFields.flatMap((field) => [field, `*.${field}`]),
+  'req.headers.authorization',
+  'req.headers.cookie',
+  'req.headers["x-api-key"]',
+  'req.headers["x-internal-api-key"]',
+  'res.headers["set-cookie"]',
+  '*.auth.pass',
+];
+
 export function createLogger(level = 'info', destination?: DestinationStream): Logger {
   return pino(
     {
       level,
       base: { service: NOTIFICATION_SERVICE_NAME },
       timestamp: stdTimeFunctions.isoTime,
+      redact: { paths: redactPaths, censor: '[REDACTED]' },
     },
     destination ?? process.stdout,
   );
