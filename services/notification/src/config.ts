@@ -1,0 +1,60 @@
+import { z } from 'zod';
+import { loadServicePublicKey } from './service-auth.js';
+
+const port = z.string().regex(/^\d+$/).transform(Number).pipe(z.int().min(1).max(65535));
+const nonEmpty = z.string().trim().min(1);
+const optionalSecret = z
+  .string()
+  .optional()
+  .transform((value) => value || undefined);
+
+const schema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    LOG_LEVEL: z
+      .enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'silent'])
+      .default('info'),
+    NOTIFICATION_PORT: port,
+    SMTP_HOST: nonEmpty,
+    SMTP_PORT: port,
+    SMTP_FROM: z.email().max(255),
+    SMTP_SECURE: z.stringbool({ truthy: ['true', '1'], falsy: ['false', '0'] }).default(false),
+    SMTP_USER: optionalSecret,
+    SMTP_PASSWORD: optionalSecret,
+    SERVICE_TOKEN_PUBLIC_KEY: nonEmpty,
+    SERVICE_TOKEN_ISSUER: nonEmpty.default('core-api'),
+    SERVICE_TOKEN_AUDIENCE: nonEmpty.default('notification'),
+  })
+  .refine((env) => Boolean(env.SMTP_USER) === Boolean(env.SMTP_PASSWORD), {
+    path: ['SMTP_USER', 'SMTP_PASSWORD'],
+  });
+
+export function parseNotificationEnv(input: NodeJS.ProcessEnv = process.env) {
+  const result = schema.safeParse(input);
+  if (!result.success) {
+    const fields = result.error.issues.map(({ path }) => path.join('/'));
+    throw new Error(`Invalid Notification environment: ${fields.join(', ')}`);
+  }
+  const env = result.data;
+  return {
+    nodeEnv: env.NODE_ENV,
+    level: env.LOG_LEVEL,
+    port: env.NOTIFICATION_PORT,
+    smtp: {
+      host: env.SMTP_HOST,
+      port: env.SMTP_PORT,
+      from: env.SMTP_FROM,
+      secure: env.SMTP_SECURE,
+      requireTLS: env.NODE_ENV === 'production' || Boolean(env.SMTP_USER),
+      auth:
+        env.SMTP_USER && env.SMTP_PASSWORD
+          ? { user: env.SMTP_USER, pass: env.SMTP_PASSWORD }
+          : undefined,
+    },
+    serviceAuth: {
+      key: loadServicePublicKey(env.SERVICE_TOKEN_PUBLIC_KEY),
+      issuer: env.SERVICE_TOKEN_ISSUER,
+      audience: env.SERVICE_TOKEN_AUDIENCE,
+    },
+  };
+}

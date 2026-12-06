@@ -1,68 +1,59 @@
 import type { Server } from 'node:http';
-import { createConnection } from 'node:net';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createApp } from './app.js';
+import { parseNotificationEnv } from './config.js';
 import { createDbClient } from './db/client.js';
-import { NOTIFICATION_SERVICE_NAME, createApp } from './index.js';
-
-function requiredEnv(name: string): string {
-  const value = process.env[name];
-  if (!value) throw new Error(`Missing required environment variable: ${name}`);
-  return value;
-}
-
-function integerEnv(name: string, minimum: number, maximum: number): number {
-  const value = Number(requiredEnv(name));
-  if (!Number.isInteger(value) || value < minimum || value > maximum) {
-    throw new Error(`${name} must be an integer between ${minimum} and ${maximum}`);
-  }
-  return value;
-}
-
-function checkSmtp(host: string, port: number): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const socket = createConnection({ host, port });
-    socket.setTimeout(3_000);
-    socket.once('connect', () => {
-      socket.end();
-      resolve();
-    });
-    socket.once('timeout', () => socket.destroy(new Error('SMTP connection timed out')));
-    socket.once('error', reject);
-  });
-}
+import { createLogger } from './logger.js';
+import { createMailer } from './mail.js';
 
 export async function start(): Promise<Server> {
-  const port = integerEnv('NOTIFICATION_PORT', 1, 65_535);
-  const smtpHost = requiredEnv('SMTP_HOST');
-  const smtpPort = integerEnv('SMTP_PORT', 1, 65_535);
-  void requiredEnv('SMTP_FROM');
-  const database = createDbClient();
-  const smtpHealthCheck = (): Promise<void> => checkSmtp(smtpHost, smtpPort);
+  const env = parseNotificationEnv();
+  const logger = createLogger(env.level);
+  const mailer = createMailer(env.smtp);
+  const database = createDbClient(env.nodeEnv);
 
   try {
-    await Promise.all([database.raw('select 1'), smtpHealthCheck()]);
-    const server = createApp({ database, checkSmtp: smtpHealthCheck }).listen(
-      port,
-      '0.0.0.0',
-      () => {
-        process.stdout.write(
-          `${JSON.stringify({ level: 'info', service: NOTIFICATION_SERVICE_NAME, port })}\n`,
-        );
-      },
-    );
+    await Promise.all([database.raw('select 1'), mailer.verify()]);
+    const app = createApp({ database, checkSmtp: mailer.verify, logger });
+    const server = await new Promise<Server>((resolve, reject) => {
+      const listener = app.listen(env.port, '0.0.0.0', () => {
+        listener.removeListener('error', reject);
+        resolve(listener);
+      });
+      listener.once('error', reject);
+    });
     const shutdown = (): void => {
-      server.close(() => void database.destroy());
+      server.close();
     };
+    server.once('close', () => {
+      process.removeListener('SIGINT', shutdown);
+      process.removeListener('SIGTERM', shutdown);
+      void database.destroy().catch(() => {
+        logger.error('Notification database shutdown failed');
+        process.exitCode = 1;
+      });
+    });
     process.once('SIGINT', shutdown);
     process.once('SIGTERM', shutdown);
+    logger.info({ port: env.port }, 'Notification service listening');
     return server;
-  } catch (error) {
+  } catch {
     await database.destroy();
-    throw error;
+    throw new Error('Notification service failed to start');
   }
 }
 
-void start().catch((error: unknown) => {
-  const message = error instanceof Error ? error.message : 'Unknown startup error';
-  console.error(JSON.stringify({ level: 'error', service: NOTIFICATION_SERVICE_NAME, message }));
-  process.exitCode = 1;
-});
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  void start().catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : '';
+    createLogger().fatal(
+      /^(Invalid Notification environment:|Invalid SERVICE_TOKEN_PUBLIC_KEY:|Missing required environment variable: NOTIFICATION_)/.test(
+        message,
+      )
+        ? message
+        : 'Notification service failed to start',
+    );
+    process.exitCode = 1;
+  });
+}
