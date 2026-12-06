@@ -1,6 +1,6 @@
 import { Link } from 'react-router';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
 export function Component() {
@@ -16,6 +16,10 @@ export function Component() {
           khoản.
         </p>
         <div className="mt-5 flex flex-wrap gap-3">
+          {/* Temporary entry to try the SeatMap until showtime selection is built */}
+          <Link to="/booking/demo/seats" className={buttonVariants()}>
+            Đặt vé
+          </Link>
           <Link to="/movies">
             <Button>Khám phá phim</Button>
           </Link>
