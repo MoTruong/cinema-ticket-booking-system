@@ -26,6 +26,8 @@ describe('payment environment configuration', () => {
     [{ ...validEnv, INTERNAL_API_KEY: 'not,a,valid,header,key' }, 'INTERNAL_API_KEY'],
     [{ ...validEnv, PAYMENT_WEBHOOK_SECRET: 'short' }, 'PAYMENT_WEBHOOK_SECRET'],
     [{ ...validEnv, PAYMENT_WEBHOOK_SECRET: ' '.repeat(32) }, 'PAYMENT_WEBHOOK_SECRET'],
+    [{ ...validEnv, PAYMENT_WEBHOOK_SECRET: `${' '.repeat(31)}a` }, 'PAYMENT_WEBHOOK_SECRET'],
+    [{ ...validEnv, PAYMENT_WEBHOOK_SECRET: validEnv.INTERNAL_API_KEY }, 'PAYMENT_WEBHOOK_SECRET'],
     [{ ...validEnv, PAYMENT_PORT: 'not-a-port' }, 'PAYMENT_PORT'],
     [{ ...validEnv, PAYMENT_WEBHOOK_MAX_AGE_SECONDS: '0' }, 'PAYMENT_WEBHOOK_MAX_AGE_SECONDS'],
   ])('fails closed for invalid configuration', (env, field) => {

@@ -105,15 +105,20 @@ export async function verifyWebhook(
     maxAgeSeconds?: number;
   },
 ): Promise<WebhookVerificationResult> {
-  const result = verifyWebhookSignature(input, options);
+  const nowSeconds = options.nowSeconds ?? Math.floor(Date.now() / 1000);
+  const result = verifyWebhookSignature(input, { ...options, nowSeconds });
   if (!result.valid) return result;
   const maxAgeSeconds = options.maxAgeSeconds ?? 300;
+  const normalizedEventId = result.eventId.toLowerCase();
   try {
     const claimed = await options.replayStore.claim(
-      result.eventId.toLowerCase(),
+      normalizedEventId,
       result.timestamp + maxAgeSeconds,
+      nowSeconds,
     );
-    return claimed ? result : { valid: false, code: 'REPLAY_DETECTED' };
+    return claimed
+      ? { valid: true, timestamp: result.timestamp, eventId: normalizedEventId }
+      : { valid: false, code: 'REPLAY_DETECTED' };
   } catch {
     return { valid: false, code: 'REPLAY_STORE_ERROR' };
   }
