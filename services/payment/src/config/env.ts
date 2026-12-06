@@ -1,0 +1,79 @@
+import { z } from 'zod';
+import { API_KEY_PATTERN } from '../middleware/api-key.js';
+
+export const LOG_LEVEL_VALUES = [
+  'fatal',
+  'error',
+  'warn',
+  'info',
+  'debug',
+  'trace',
+  'silent',
+] as const;
+export type LogLevel = (typeof LOG_LEVEL_VALUES)[number];
+
+export interface PaymentEnv {
+  nodeEnv: 'development' | 'test' | 'production';
+  port: number;
+  logLevel: LogLevel;
+  jsonBodyLimit: string;
+  internalApiKey: string;
+  webhookSecret: string;
+  webhookMaxAgeSeconds: number;
+}
+
+function emptyToUndefined(value: unknown): unknown {
+  return typeof value === 'string' && value.trim() === '' ? undefined : value;
+}
+
+const positiveInteger = (defaultValue: number, maximum: number) =>
+  z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().positive().max(maximum).default(defaultValue),
+  );
+
+const paymentEnvSchema = z
+  .object({
+    NODE_ENV: z.preprocess(
+      emptyToUndefined,
+      z.enum(['development', 'test', 'production']).default('development'),
+    ),
+    PAYMENT_PORT: positiveInteger(3001, 65_535),
+    LOG_LEVEL: z.preprocess(emptyToUndefined, z.enum(LOG_LEVEL_VALUES).default('info')),
+    JSON_BODY_LIMIT: z.preprocess(
+      emptyToUndefined,
+      z
+        .string()
+        .regex(/^\d+(b|kb|mb)$/i)
+        .default('100kb'),
+    ),
+    INTERNAL_API_KEY: z.string().min(16).regex(API_KEY_PATTERN),
+    PAYMENT_WEBHOOK_SECRET: z.string().refine((secret) => secret.trim().length >= 32, {
+      message: 'must contain at least 32 non-padding characters',
+    }),
+    PAYMENT_WEBHOOK_MAX_AGE_SECONDS: positiveInteger(300, 86_400),
+  })
+  .refine((env) => env.INTERNAL_API_KEY !== env.PAYMENT_WEBHOOK_SECRET, {
+    message: 'must be independent from INTERNAL_API_KEY',
+    path: ['PAYMENT_WEBHOOK_SECRET'],
+  });
+
+/** Parse security-sensitive runtime configuration and fail closed on invalid values. */
+export function parsePaymentEnv(env: Record<string, string | undefined> = process.env): PaymentEnv {
+  const result = paymentEnvSchema.safeParse(env);
+  if (!result.success) {
+    const details = result.error.issues
+      .map((issue) => `${issue.path.join('.') || 'env'}: ${issue.message}`)
+      .join('; ');
+    throw new Error(`Invalid payment environment configuration: ${details}`);
+  }
+  return {
+    nodeEnv: result.data.NODE_ENV,
+    port: result.data.PAYMENT_PORT,
+    logLevel: result.data.LOG_LEVEL,
+    jsonBodyLimit: result.data.JSON_BODY_LIMIT,
+    internalApiKey: result.data.INTERNAL_API_KEY,
+    webhookSecret: result.data.PAYMENT_WEBHOOK_SECRET,
+    webhookMaxAgeSeconds: result.data.PAYMENT_WEBHOOK_MAX_AGE_SECONDS,
+  };
+}
