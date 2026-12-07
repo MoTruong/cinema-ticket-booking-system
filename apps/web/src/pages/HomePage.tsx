@@ -1,6 +1,6 @@
 import { Link } from 'react-router';
 import { Badge } from '@/components/ui/badge';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
 export function Component() {
@@ -20,14 +20,14 @@ export function Component() {
           <Link to="/booking/demo/seats" className={buttonVariants()}>
             Đặt vé
           </Link>
-          <Link to="/movies">
-            <Button>Khám phá phim</Button>
+          <Link to="/movies" className={buttonVariants()}>
+            Khám phá phim
           </Link>
-          <Link to="/showtimes">
-            <Button variant="secondary">Xem lịch chiếu</Button>
+          <Link to="/showtimes" className={buttonVariants({ variant: 'secondary' })}>
+            Xem lịch chiếu
           </Link>
-          <Link to="/tickets/lookup">
-            <Button variant="outline">Tra cứu vé</Button>
+          <Link to="/tickets/lookup" className={buttonVariants({ variant: 'outline' })}>
+            Tra cứu vé
           </Link>
         </div>
       </section>

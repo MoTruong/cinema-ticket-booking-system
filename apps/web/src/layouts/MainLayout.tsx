@@ -1,7 +1,7 @@
 import { Film, Menu, Ticket } from 'lucide-react';
 import { useState } from 'react';
 import { Link, NavLink, Outlet } from 'react-router';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Sheet } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
 
@@ -53,8 +53,11 @@ export function MainLayout() {
           </div>
 
           <div className="flex items-center gap-2">
-            <Link to="/login" className="hidden md:inline-flex">
-              <Button size="sm">Đăng nhập</Button>
+            <Link
+              to="/login"
+              className={cn(buttonVariants({ size: 'sm' }), 'hidden md:inline-flex')}
+            >
+              Đăng nhập
             </Link>
 
             <Button
@@ -94,8 +97,12 @@ export function MainLayout() {
         </nav>
 
         <div className="mt-4 border-t pt-4">
-          <Link to="/login" onClick={() => setMobileNavOpen(false)}>
-            <Button className="w-full">Đăng nhập</Button>
+          <Link
+            to="/login"
+            onClick={() => setMobileNavOpen(false)}
+            className={cn(buttonVariants(), 'w-full')}
+          >
+            Đăng nhập
           </Link>
         </div>
       </Sheet>
