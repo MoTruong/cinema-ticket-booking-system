@@ -8,6 +8,10 @@ Front-end SPA for Cinema Ticket Booking System (React 19, Vite, TypeScript, Reac
 - Staff check-in interface
 - Manager & Admin operational dashboards (Recharts, `DataTable`)
 
+## Architecture & Design Docs
+
+- Route tree (React Router 8 Data Router), screen inventory (5 roles + SSR share page), and state placement: [docs/frontend-route-tree.md](../../docs/frontend-route-tree.md)
+
 ## Structure
 
 - `src/app/` — Root providers (`QueryClientProvider`, `RouterProvider`)

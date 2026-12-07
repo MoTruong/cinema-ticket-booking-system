@@ -1,0 +1,83 @@
+import type { RequestHandler } from 'express';
+import { rateLimit } from 'express-rate-limit';
+import helmet from 'helmet';
+import { getRequestId } from './errors.js';
+
+export interface GlobalRateLimiterOptions {
+  windowMs: number;
+  max: number;
+}
+
+/**
+ * Apply Helmet security headers, using a Swagger-UI-compatible CSP under /docs
+ * and strict API CSP everywhere else.
+ */
+export function createSecurityHeadersMiddleware(): RequestHandler {
+  const apiHelmet = helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        objectSrc: ["'none'"],
+        frameAncestors: ["'none'"],
+      },
+    },
+    hsts: {
+      maxAge: 31_536_000,
+      includeSubDomains: true,
+    },
+    noSniff: true,
+    frameguard: { action: 'deny' },
+    referrerPolicy: { policy: 'no-referrer' },
+  });
+
+  const docsHelmet = helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'", "'unsafe-inline'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", 'data:'],
+        objectSrc: ["'none'"],
+        frameAncestors: ["'none'"],
+      },
+    },
+    hsts: {
+      maxAge: 31_536_000,
+      includeSubDomains: true,
+    },
+    noSniff: true,
+    frameguard: { action: 'deny' },
+    referrerPolicy: { policy: 'no-referrer' },
+  });
+
+  return (req, res, next) => {
+    if (req.path === '/docs' || req.path.startsWith('/docs/')) {
+      docsHelmet(req, res, next);
+      return;
+    }
+    apiHelmet(req, res, next);
+  };
+}
+
+/**
+ * Create a global rate-limiter middleware (excluding /health probes).
+ */
+export function createGlobalRateLimiter(options: GlobalRateLimiterOptions): RequestHandler {
+  return rateLimit({
+    windowMs: options.windowMs,
+    limit: options.max,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    skip: (req) => req.path === '/health',
+    handler: (req, res) => {
+      const requestId = getRequestId(req, res);
+      res.status(429).json({
+        error: {
+          code: 'RATE_LIMIT_EXCEEDED',
+          message: 'Too many requests, please try again later',
+        },
+        ...(requestId !== undefined ? { requestId } : {}),
+      });
+    },
+  });
+}
