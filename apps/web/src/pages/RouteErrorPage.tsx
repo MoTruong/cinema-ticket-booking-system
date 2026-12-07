@@ -1,5 +1,5 @@
 import { isRouteErrorResponse, Link, useRouteError } from 'react-router';
-import { Button } from '@/components/ui/button';
+import { buttonVariants } from '@/components/ui/button';
 
 /** Global fallback ErrorBoundary for React Router 8 Data Router. */
 export function RouteErrorPage() {
@@ -13,8 +13,8 @@ export function RouteErrorPage() {
       <div className="bg-card max-w-md space-y-4 rounded-xl border p-6 text-center">
         <h1 className="text-xl font-bold">Không thể tải trang</h1>
         <p className="text-muted-foreground text-sm">{message}</p>
-        <Link to="/">
-          <Button>Quay về trang chủ</Button>
+        <Link to="/" className={buttonVariants()}>
+          Quay về trang chủ
         </Link>
       </div>
     </main>
