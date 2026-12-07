@@ -1,0 +1,59 @@
+import type { Server } from 'node:http';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createApp } from './app.js';
+import { parseNotificationEnv } from './config.js';
+import { createDbClient } from './db/client.js';
+import { createLogger } from './logger.js';
+import { createMailer } from './mail.js';
+
+export async function start(): Promise<Server> {
+  const env = parseNotificationEnv();
+  const logger = createLogger(env.level);
+  const mailer = createMailer(env.smtp);
+  const database = createDbClient(env.nodeEnv);
+
+  try {
+    await Promise.all([database.raw('select 1'), mailer.verify()]);
+    const app = createApp({ database, checkSmtp: mailer.verify, logger });
+    const server = await new Promise<Server>((resolve, reject) => {
+      const listener = app.listen(env.port, '0.0.0.0', () => {
+        listener.removeListener('error', reject);
+        resolve(listener);
+      });
+      listener.once('error', reject);
+    });
+    const shutdown = (): void => {
+      server.close();
+    };
+    server.once('close', () => {
+      process.removeListener('SIGINT', shutdown);
+      process.removeListener('SIGTERM', shutdown);
+      void database.destroy().catch(() => {
+        logger.error('Notification database shutdown failed');
+        process.exitCode = 1;
+      });
+    });
+    process.once('SIGINT', shutdown);
+    process.once('SIGTERM', shutdown);
+    logger.info({ port: env.port }, 'Notification service listening');
+    return server;
+  } catch {
+    await database.destroy();
+    throw new Error('Notification service failed to start');
+  }
+}
+
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  void start().catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : '';
+    createLogger().fatal(
+      /^(Invalid Notification environment:|Invalid SERVICE_TOKEN_PUBLIC_KEY:|Missing required environment variable: NOTIFICATION_)/.test(
+        message,
+      )
+        ? message
+        : 'Notification service failed to start',
+    );
+    process.exitCode = 1;
+  });
+}
