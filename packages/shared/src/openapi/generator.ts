@@ -41,6 +41,7 @@ export function buildOpenApiDocument(options: BuildOpenApiDocumentOptions = {}) 
       { name: 'Showtimes', description: 'Showtime schedules, seat maps, pricing, and concessions' },
       { name: 'Bookings', description: 'Seat holds, checkout, ticket lookup, and QR check-in' },
       { name: 'Reports', description: 'Revenue and seat occupancy analytics' },
+      { name: 'Webhooks', description: 'Internal server-to-server HMAC-signed webhook receivers' },
     ],
   });
 }

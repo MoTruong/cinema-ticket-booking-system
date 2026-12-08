@@ -37,6 +37,8 @@ import {
   PaginatedCinemasResponseSchema,
   PaginatedMoviesResponseSchema,
   PaginatedShowtimesResponseSchema,
+  PaymentWebhookAckResponseSchema,
+  PaymentWebhookPayloadSchema,
   PricingRuleSchema,
   PublicBookingLookupRequestSchema,
   PublicBookingLookupResponseSchema,
@@ -80,6 +82,7 @@ function errorResponse(description: string): ResponseConfig {
 const PUBLIC_SECURITY: Array<Record<string, string[]>> = [];
 const BEARER_SECURITY: Array<Record<string, string[]>> = [{ BearerAuth: [] }];
 const REFRESH_COOKIE_SECURITY: Array<Record<string, string[]>> = [{ RefreshCookieAuth: [] }];
+const WEBHOOK_HMAC_SECURITY: Array<Record<string, string[]>> = [{ WebhookHmacAuth: [] }];
 
 /**
  * Create and populate an OpenAPI 3.1 registry from shared Zod 4 schemas.
@@ -99,6 +102,14 @@ export function createOpenApiRegistry(): OpenAPIRegistry {
     in: 'cookie',
     name: 'refresh_token',
     description: 'HttpOnly, Secure, SameSite=Strict refresh token cookie',
+  });
+
+  registry.registerComponent('securitySchemes', 'WebhookHmacAuth', {
+    type: 'apiKey',
+    in: 'header',
+    name: 'X-Webhook-Signature',
+    description:
+      'HMAC-SHA256 signature of "v1.<timestamp>.<eventId>.<rawBody>" verified alongside X-Webhook-Timestamp (<= 5 min skew) and X-Webhook-Event-Id (UUID replay protection)',
   });
 
   // ---------------------------------------------------------------------------
@@ -1072,6 +1083,55 @@ export function createOpenApiRegistry(): OpenAPIRegistry {
       400: errorResponse('Invalid report date range or filter.'),
       401: errorResponse('Authentication required.'),
       403: errorResponse('Manager or Admin role within scoped cinema required.'),
+    },
+  });
+
+  // ---------------------------------------------------------------------------
+  // Internal S2S Webhooks
+  // ---------------------------------------------------------------------------
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/internal/webhooks/payment',
+    operationId: 'receivePaymentWebhook',
+    tags: ['Webhooks'],
+    summary: 'Receive signed payment webhook (Internal S2S)',
+    description:
+      'Verify HMAC-SHA256 signature, 5-minute timestamp window, and eventId idempotency before updating booking status.',
+    security: WEBHOOK_HMAC_SECURITY,
+    request: {
+      headers: z.object({
+        'X-Webhook-Timestamp': z
+          .string()
+          .trim()
+          .regex(/^\d{1,15}$/)
+          .openapi({
+            description: 'Unix epoch timestamp in seconds',
+            example: '1796900000',
+          }),
+        'X-Webhook-Event-Id': UuidSchema.openapi({
+          description: 'Unique UUID event identifier for replay protection',
+        }),
+        'X-Webhook-Signature': z
+          .string()
+          .trim()
+          .regex(/^[0-9a-f]{64}$/)
+          .openapi({
+            description: '64-character lowercase hex HMAC-SHA256 signature',
+            example: 'a3f4b1c2d3e4f5061728394a5b6c7d8e9f0a1b2c3d4e5f60718293a4b5c6d7e8',
+          }),
+      }),
+      body: { required: true, content: jsonContent(PaymentWebhookPayloadSchema) },
+    },
+    responses: {
+      200: {
+        description: 'Webhook event processed or safely deduplicated.',
+        content: jsonContent(PaymentWebhookAckResponseSchema),
+      },
+      400: errorResponse('Invalid webhook payload or missing required headers.'),
+      401: errorResponse(
+        'Invalid HMAC signature, expired timestamp (> 5 minutes), or replayed event.',
+      ),
+      404: errorResponse('Referenced booking not found.'),
     },
   });
 
