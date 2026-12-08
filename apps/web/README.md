@@ -30,5 +30,5 @@ npm run dev -w @ctbs/web
 npm run build -w @ctbs/web
 npm run preview -w @ctbs/web
 npm run typecheck -w @ctbs/web
-npx vitest run apps/web   # from repo root: reducer/formatter unit tests + SeatMap RTL tests
+npm test -w @ctbs/web      # Vitest: reducer/formatter unit tests + SeatMap RTL tests (jsdom)
 ```
