@@ -35,7 +35,7 @@ jobs:
           - check: Vitest
             command: npm test
           - check: OpenAPI lint
-            command: npm run lint:openapi
+            command: npm run generate:openapi && git diff --exit-code packages/shared/openapi.json services/api/openapi.yaml && npm run lint:openapi
           - check: Security audit
             command: npm audit --audit-level=high --include=dev
     steps:

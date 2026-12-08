@@ -19,6 +19,7 @@
     "test": "vitest run --coverage",
     "lint": "eslint .",
     "lint:openapi": "redocly lint",
+    "generate:openapi": "npm run openapi:generate --workspace @ctbs/shared && npm run generate:openapi --workspace @ctbs/api",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
