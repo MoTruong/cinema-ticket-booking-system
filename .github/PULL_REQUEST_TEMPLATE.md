@@ -1,6 +1,6 @@
 ## Liên kết Task Jira
 
-- Mã task: `CTBS-XXX`
+- Mã task: `SCRUM-XXX`
 
 ## Mô tả thay đổi
 
