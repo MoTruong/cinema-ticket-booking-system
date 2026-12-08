@@ -102,6 +102,34 @@ describe('bookingReducer', () => {
     expect(state.selectedCombos).toEqual({});
   });
 
+  it('SET_COMBO_QUANTITY floors fractional quantities', () => {
+    let state = bookingReducer(started, {
+      type: 'SET_COMBO_QUANTITY',
+      combo: { ...combo, quantity: 2.7 },
+    });
+    expect(state.selectedCombos.c1?.quantity).toBe(2);
+    state = bookingReducer(state, {
+      type: 'SET_COMBO_QUANTITY',
+      combo: { ...combo, quantity: 0.5 },
+    });
+    expect(state.selectedCombos).toEqual({});
+  });
+
+  it('SET_COMBO_QUANTITY removing one combo keeps the others', () => {
+    const popcorn = { comboId: 'c2', name: 'Bắp rang', unitPrice: 45000, quantity: 1 };
+    let state = bookingReducer(started, { type: 'SET_COMBO_QUANTITY', combo });
+    state = bookingReducer(state, { type: 'SET_COMBO_QUANTITY', combo: popcorn });
+    state = bookingReducer(state, { type: 'SET_COMBO_QUANTITY', combo: { ...combo, quantity: 0 } });
+    expect(state.selectedCombos).toEqual({ c2: popcorn });
+  });
+
+  it('TOGGLE_SEAT keeps seats in the order they were picked', () => {
+    let state = bookingReducer(started, { type: 'TOGGLE_SEAT', seat: seat(3) });
+    state = bookingReducer(state, { type: 'TOGGLE_SEAT', seat: seat(1) });
+    state = bookingReducer(state, { type: 'TOGGLE_SEAT', seat: seat(2) });
+    expect(state.selectedSeats.map((s) => s.code)).toEqual(['A3', 'A1', 'A2']);
+  });
+
   it('SET_GUEST_CONTACT stores the contact', () => {
     const contact = { fullName: 'Nguyễn Văn A', email: 'a@example.com', phone: '0901234567' };
     expect(bookingReducer(started, { type: 'SET_GUEST_CONTACT', contact }).guestContact).toEqual(
