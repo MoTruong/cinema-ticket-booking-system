@@ -15,19 +15,19 @@ Tài liệu này quy định cách làm việc chung trên repository **Cinema T
 Định dạng chuẩn:
 
 ```text
-<type>/<MÃ-JIRA>-<mo-ta-ngan-kebab-case>
+<type>/SCRUM-<số>-<mo-ta-ngan-kebab-case>
 ```
 
 Hoặc (khi chưa có mã Jira): `<type>/<mo-ta-ngan-kebab-case>`.
 
 Các tiền tố (`type`) hợp lệ:
 
-- `feature/` — tính năng mới (ví dụ: `feature/CTBS-8-shared-zod-openapi`)
-- `fix/` — sửa lỗi (ví dụ: `fix/CTBS-42-seat-hold-expiry`)
-- `chore/` — cấu hình repo, tooling, Docker (ví dụ: `chore/CTBS-2-init-monorepo-git-rules`)
-- `docs/` — tài liệu, ERD, đặc tả (ví dụ: `docs/CTBS-7-erd-database-design`)
-- `test/` — kiểm thử (ví dụ: `test/CTBS-20-web-vitest-unit-setup`)
-- `ci/` — GitHub Actions, pipeline (ví dụ: `ci/CTBS-4-github-actions-pipeline`)
+- `feature/` hoặc `feat/` — tính năng mới (ví dụ: `feat/SCRUM-38-public-catalog-showtimes`)
+- `fix/` — sửa lỗi (ví dụ: `fix/SCRUM-42-seat-hold-expiry`)
+- `chore/` — cấu hình repo, tooling, Docker (ví dụ: `chore/SCRUM-32-docker-web-ci-db`)
+- `docs/` — tài liệu, ERD, đặc tả (ví dụ: `docs/SCRUM-5-erd-database-design`)
+- `test/` — kiểm thử (ví dụ: `test/SCRUM-50-web-unit-rtl-tests`)
+- `ci/` — GitHub Actions, pipeline (ví dụ: `ci/SCRUM-9-github-actions-pipeline`)
 - `refactor/` — tái cấu trúc không đổi hành vi
 
 ## 3. Quy ước Commit (Conventional Commits)
@@ -35,19 +35,34 @@ Các tiền tố (`type`) hợp lệ:
 Định dạng bắt buộc:
 
 ```text
-<type>(<scope>): <mô tả ngắn ở dạng mệnh lệnh> [<MÃ-JIRA>]
+<type>(<scope>): <mô tả ngắn ở dạng mệnh lệnh> [SCRUM-<số>]
 ```
 
 - **Các `type` chuẩn:** `feat`, `fix`, `docs`, `chore`, `test`, `refactor`, `ci`
 - **Các `scope` gợi ý:** `repo`, `ts`, `git`, `web`, `shared`, `api`, `payment`, `notification`, `db`, `docker`, `ci`, `security`
 - **Ví dụ đạt chuẩn:**
-  - `chore(repo): init workspace structure (apps/web, packages/shared, services/*) [CTBS-2]`
-  - `chore(ts): add base tsconfig and eslint/prettier config [CTBS-2]`
-  - `docs(git): add PR template, commit convention and README.md [CTBS-2]`
-  - `feat(shared): define auth and movie zod schemas [CTBS-8]`
+  - `chore(repo): init workspace structure (apps/web, packages/shared, services/*) [SCRUM-2]`
+  - `chore(ts): add base tsconfig and eslint/prettier config [SCRUM-2]`
+  - `docs(git): add PR template, commit convention and README.md [SCRUM-2]`
+  - `feat(shared): define auth and movie zod schemas [SCRUM-16]`
 - **Tránh:** commit chung chung như `update`, `fix`, `wip`, `test123`.
 
-## 4. Quy trình mở & review Pull Request
+## 4. Quy ước đặt tên Pull Request & Quy trình review
+
+### Quy ước tiêu đề Pull Request (PR Title)
+
+Định dạng bắt buộc (để Jira tự liên kết PR với work item `SCRUM-*`):
+
+```text
+<type>(<scope>): <mô tả ngắn> [SCRUM-<số>]
+```
+
+- Ví dụ:
+  - `feat(api): implement public catalog and showtimes endpoints [SCRUM-38]`
+  - `feat(web): build AuthLayout and customer account views [SCRUM-42]`
+  - `test(web): add unit and RTL component tests [SCRUM-50]`
+
+### Quy trình mở & review Pull Request
 
 1. Cập nhật nhánh `main` mới nhất:
    ```bash
@@ -56,7 +71,7 @@ Các tiền tố (`type`) hợp lệ:
    ```
 2. Tạo nhánh mới theo đúng quy ước:
    ```bash
-   git checkout -b chore/CTBS-2-init-monorepo-git-rules
+   git checkout -b feat/SCRUM-38-public-catalog-showtimes
    ```
 3. Làm việc, chia nhỏ thành các commit rõ ràng và chạy kiểm tra trước khi push:
    ```bash
