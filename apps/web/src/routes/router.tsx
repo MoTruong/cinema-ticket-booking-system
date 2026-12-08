@@ -35,6 +35,11 @@ export const router = createBrowserRouter([
             lazy: () => import('@/pages/LoginPage'),
           },
           {
+            path: 'booking/:showtimeId',
+            lazy: () => import('@/layouts/BookingLayout'),
+            children: [{ path: 'seats', lazy: () => import('@/pages/SeatSelectionPage') }],
+          },
+          {
             path: '*',
             lazy: () => import('@/pages/NotFoundPage'),
           },

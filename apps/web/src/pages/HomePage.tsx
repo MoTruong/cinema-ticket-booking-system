@@ -16,6 +16,10 @@ export function Component() {
           khoản.
         </p>
         <div className="mt-5 flex flex-wrap gap-3">
+          {/* Temporary entry to try the SeatMap until showtime selection is built */}
+          <Link to="/booking/demo/seats" className={buttonVariants()}>
+            Đặt vé
+          </Link>
           <Link to="/movies" className={buttonVariants()}>
             Khám phá phim
           </Link>
