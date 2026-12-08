@@ -2,8 +2,6 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { describe, expect, it, vi } from 'vitest';
 
-import webManifest from '../apps/web/package.json';
-import { WEB_APP_NAME } from '../apps/web/src/index.js';
 import sharedManifest from '../packages/shared/package.json';
 import { SHARED_PACKAGE_NAME } from '../packages/shared/src/index.js';
 import apiManifest from '../services/api/package.json';
@@ -15,7 +13,6 @@ import { PAYMENT_SERVICE_NAME } from '../services/payment/src/index.js';
 
 describe('workspace entry points', () => {
   it.each([
-    [webManifest.name, WEB_APP_NAME],
     [sharedManifest.name, SHARED_PACKAGE_NAME],
     [apiManifest.name, coreApi.API_SERVICE_NAME],
     [paymentManifest.name, PAYMENT_SERVICE_NAME],

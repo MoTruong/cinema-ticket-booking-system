@@ -24,6 +24,15 @@ describe('formatVnd', () => {
   it('keeps the sign and the number together on one line', () => {
     expect(formatVnd(95000)).toContain('\u00a0');
   });
+
+  it('rounds to whole dong, since VND has no minor unit', () => {
+    expect(plain(formatVnd(95000.4))).toBe('95.000 \u20ab');
+    expect(plain(formatVnd(95000.5))).toBe('95.001 \u20ab');
+  });
+
+  it('keeps the minus sign for refunds', () => {
+    expect(plain(formatVnd(-95000))).toBe('-95.000 \u20ab');
+  });
 });
 
 describe('date/time in Asia/Ho_Chi_Minh', () => {
@@ -60,5 +69,14 @@ describe('date/time in Asia/Ho_Chi_Minh', () => {
 
   it('builds the full showtime label', () => {
     expect(formatVnShowtime(iso)).toBe('19:30 · Chủ Nhật, 20/12/2026');
+  });
+
+  it('gives the same result for an explicit +07:00 offset', () => {
+    expect(formatVnShowtime('2026-12-20T19:30:00+07:00')).toBe('19:30 · Chủ Nhật, 20/12/2026');
+  });
+
+  it('throws on an invalid date instead of printing garbage', () => {
+    expect(() => formatVnDate('')).toThrow(RangeError);
+    expect(() => formatVnTime('not-a-date')).toThrow(RangeError);
   });
 });
