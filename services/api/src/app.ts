@@ -9,6 +9,7 @@ import { createErrorHandler, notFoundHandler } from './lib/errors.js';
 import { API_SERVICE_NAME, createHttpLoggerMiddleware, createLogger } from './lib/logger.js';
 import { createGlobalRateLimiter, createSecurityHeadersMiddleware } from './lib/security.js';
 import { createHealthRouter, type HealthDatabase } from './routes/health.js';
+import { createShareRouter } from './routes/share.js';
 
 export const API_SERVICE_VERSION = '0.1.0';
 
@@ -60,6 +61,13 @@ export function createApp(options: CreateAppOptions): Express {
   );
 
   app.use('/docs', createDocsRouter(spec));
+
+  app.use(
+    '/share',
+    createShareRouter({
+      ...(env.corsOrigins[0] ? { spaBaseUrl: env.corsOrigins[0] } : {}),
+    }),
+  );
 
   options.registerRoutes?.(app);
 

@@ -1,4 +1,8 @@
+import request from 'supertest';
 import { describe, expect, it } from 'vitest';
+import { createApp } from '../src/app.js';
+import { parseApiEnv } from '../src/config/env.js';
+import { createLogger } from '../src/lib/logger.js';
 import { escapeHtml, sanitizeHttpUrl } from '../src/ssr/escape-html.js';
 import { renderShareMovieHtml, renderShareNotFoundHtml } from '../src/ssr/share-template.js';
 
@@ -49,5 +53,32 @@ describe('SSR Share Page XSS Escaping', () => {
     expect(html).toContain('<!doctype html>');
     expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
     expect(html).not.toContain('<img src=x');
+  });
+});
+
+describe('GET /share/movies/:idOrSlug integration on Express app', () => {
+  const app = createApp({
+    env: parseApiEnv({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      CORS_ORIGIN: 'http://localhost:5173',
+    }),
+    logger: createLogger({ level: 'silent' }),
+  });
+
+  it('returns 200 HTML with Open Graph tags for sample movie slug', async () => {
+    const res = await request(app).get('/share/movies/hanh-trinh-ngan-ha');
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('text/html');
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+    expect(res.text).toContain('<meta property="og:title" content="Hành Trình Ngân Hà');
+  });
+
+  it('returns 404 escaped HTML when XSS payload is passed in URL', async () => {
+    const res = await request(app).get('/share/movies/%3Cscript%3Ealert(1)%3C%2Fscript%3E');
+    expect(res.status).toBe(404);
+    expect(res.headers['content-type']).toContain('text/html');
+    expect(res.text).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(res.text).not.toContain('<script>');
   });
 });
