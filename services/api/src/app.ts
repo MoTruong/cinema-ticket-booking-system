@@ -1,6 +1,7 @@
 import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import express, { type Express } from 'express';
+import type { Knex } from 'knex';
 import type { Logger } from 'pino';
 import type { ApiEnv } from './config/env.js';
 import { createDocsRouter, loadOpenApiDocument, type OpenApiDocument } from './docs/openapi.js';
@@ -8,7 +9,12 @@ import { createCorsMiddleware } from './lib/cors.js';
 import { createErrorHandler, notFoundHandler } from './lib/errors.js';
 import { API_SERVICE_NAME, createHttpLoggerMiddleware, createLogger } from './lib/logger.js';
 import { createGlobalRateLimiter, createSecurityHeadersMiddleware } from './lib/security.js';
+import {
+  createKnexPublicCatalogRepositories,
+  type PublicCatalogRepositories,
+} from './repositories/index.js';
 import { createHealthRouter, type HealthDatabase } from './routes/health.js';
+import { createPublicCatalogRouter } from './routes/public-catalog.js';
 import { createShareRouter } from './routes/share.js';
 
 export const API_SERVICE_VERSION = '0.1.0';
@@ -16,9 +22,16 @@ export const API_SERVICE_VERSION = '0.1.0';
 export interface CreateAppOptions {
   env: ApiEnv;
   logger?: Logger;
-  database?: HealthDatabase;
+  database?: Knex | HealthDatabase;
+  catalogRepositories?: PublicCatalogRepositories;
   openApiDocument?: OpenApiDocument;
   registerRoutes?: (app: Express) => void;
+}
+
+function isKnexClient(database: Knex | HealthDatabase): database is Knex {
+  return (
+    typeof database === 'function' && 'select' in database && typeof database.select === 'function'
+  );
 }
 
 /**
@@ -68,6 +81,16 @@ export function createApp(options: CreateAppOptions): Express {
       ...(env.corsOrigins[0] ? { spaBaseUrl: env.corsOrigins[0] } : {}),
     }),
   );
+
+  const catalogRepositories =
+    options.catalogRepositories ??
+    (options.database && isKnexClient(options.database)
+      ? createKnexPublicCatalogRepositories(options.database)
+      : undefined);
+
+  if (catalogRepositories) {
+    app.use('/api/v1', createPublicCatalogRouter(catalogRepositories));
+  }
 
   options.registerRoutes?.(app);
 
