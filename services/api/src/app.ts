@@ -1,13 +1,18 @@
 import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import express, { type Express } from 'express';
+import type { Knex } from 'knex';
 import type { Logger } from 'pino';
+import type { AuthConfig } from './auth/config.js';
+import { createKnexAuthRepository, type AuthRepository } from './auth/repository.js';
 import type { ApiEnv } from './config/env.js';
 import { createDocsRouter, loadOpenApiDocument, type OpenApiDocument } from './docs/openapi.js';
 import { createCorsMiddleware } from './lib/cors.js';
 import { createErrorHandler, notFoundHandler } from './lib/errors.js';
 import { API_SERVICE_NAME, createHttpLoggerMiddleware, createLogger } from './lib/logger.js';
+import type { NotificationClient } from './lib/notification-client.js';
 import { createGlobalRateLimiter, createSecurityHeadersMiddleware } from './lib/security.js';
+import { createAuthRouter, type AuthRateLimitConfig } from './routes/auth.js';
 import { createHealthRouter, type HealthDatabase } from './routes/health.js';
 import { createShareRouter } from './routes/share.js';
 
@@ -16,9 +21,21 @@ export const API_SERVICE_VERSION = '0.1.0';
 export interface CreateAppOptions {
   env: ApiEnv;
   logger?: Logger;
-  database?: HealthDatabase;
+  database?: Knex | HealthDatabase;
+  authConfig?: AuthConfig;
+  authRepository?: AuthRepository;
+  notificationClient?: NotificationClient;
+  authRateLimits?: AuthRateLimitConfig;
+  authBcryptRounds?: number;
+  authClock?: () => Date;
   openApiDocument?: OpenApiDocument;
   registerRoutes?: (app: Express) => void;
+}
+
+function isKnexClient(database: Knex | HealthDatabase): database is Knex {
+  return (
+    typeof database === 'function' && 'select' in database && typeof database.select === 'function'
+  );
 }
 
 /**
@@ -68,6 +85,28 @@ export function createApp(options: CreateAppOptions): Express {
       ...(env.corsOrigins[0] ? { spaBaseUrl: env.corsOrigins[0] } : {}),
     }),
   );
+
+  const authRepository =
+    options.authRepository ??
+    (options.database && isKnexClient(options.database)
+      ? createKnexAuthRepository(options.database)
+      : undefined);
+
+  if (options.authConfig && authRepository) {
+    app.use(
+      '/api/v1/auth',
+      createAuthRouter({
+        authConfig: options.authConfig,
+        repository: authRepository,
+        notificationClient: options.notificationClient,
+        logger,
+        spaBaseUrl: env.corsOrigins[0] ?? 'http://localhost:5173',
+        rateLimits: options.authRateLimits,
+        bcryptRounds: options.authBcryptRounds,
+        now: options.authClock,
+      }),
+    );
+  }
 
   options.registerRoutes?.(app);
 
