@@ -99,7 +99,7 @@ export function createKnexCinemasRepository(db: Knex): CinemasRepository {
       const baseQuery = db<CinemaRow>('cinemas');
 
       if (query.city !== undefined) {
-        baseQuery.whereRaw("city ILIKE ? ESCAPE '\\\\'", [escapeLikePattern(query.city)]);
+        baseQuery.whereRaw("city ILIKE ? ESCAPE '\\'", [escapeLikePattern(query.city)]);
       }
       if (query.isActive !== undefined) {
         baseQuery.where('is_active', query.isActive);
@@ -107,9 +107,9 @@ export function createKnexCinemasRepository(db: Knex): CinemasRepository {
       if (query.q !== undefined) {
         const pattern = `%${escapeLikePattern(query.q)}%`;
         baseQuery.where((qb) => {
-          qb.whereRaw("name ILIKE ? ESCAPE '\\\\'", [pattern])
-            .orWhereRaw("address ILIKE ? ESCAPE '\\\\'", [pattern])
-            .orWhereRaw("city ILIKE ? ESCAPE '\\\\'", [pattern]);
+          qb.whereRaw("name ILIKE ? ESCAPE '\\'", [pattern])
+            .orWhereRaw("address ILIKE ? ESCAPE '\\'", [pattern])
+            .orWhereRaw("city ILIKE ? ESCAPE '\\'", [pattern]);
         });
       }
 
