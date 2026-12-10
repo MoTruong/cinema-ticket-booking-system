@@ -36,10 +36,28 @@ export {
   type CreateLoggerOptions,
 } from './lib/logger.js';
 export {
+  createHttpNotificationClient,
+  loadNotificationClientConfig,
+  loadServicePrivateKey,
+  signServiceToken,
+  type NotificationClient,
+  type NotificationClientConfig,
+  type NotificationSendOptions,
+} from './lib/notification-client.js';
+export {
   createGlobalRateLimiter,
+  createRouteRateLimiter,
   createSecurityHeadersMiddleware,
   type GlobalRateLimiterOptions,
+  type RouteRateLimiterOptions,
 } from './lib/security.js';
+export { parseWithSchema } from './lib/validation.js';
+export {
+  createAuthRouter,
+  type AuthRateLimitConfig,
+  type CreateAuthRouterOptions,
+  type RateLimitRuleConfig,
+} from './routes/auth.js';
 export {
   createHealthRouter,
   type CreateHealthRouterOptions,
