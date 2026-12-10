@@ -1,168 +1,158 @@
 # `@ctbs/payment`
 
-Express 5 service foundation for payment work in the Cinema Ticket Booking System. This task
-implements service health, structured logging, reusable S2S API-key authentication, and webhook
-HMAC/replay-security helpers. It does **not** implement payment transactions, providers, or a
-Core API webhook receiver.
+Express 5 service for the project-only simulated payment lifecycle. It persists sessions in
+`cinema_payment`, supports deterministic success/failure/cancellation, and sends an HMAC-signed
+webhook to Core API. It does not process real money or collect card data.
 
-## Current scope and layout
+## HTTP contract
 
-| Path                        | Responsibility                                                        |
-| --------------------------- | --------------------------------------------------------------------- |
-| `src/app.ts`                | Side-effect-free Express application factory                          |
-| `src/server.ts`             | Validated startup, PostgreSQL probe, HTTP listener, graceful shutdown |
-| `src/config/env.ts`         | Zod environment validation                                            |
-| `src/logger.ts`             | Pino JSON logging, request IDs, secret redaction                      |
-| `src/middleware/api-key.ts` | Timing-safe `X-API-Key` middleware                                    |
-| `src/security/`             | Timestamp, HMAC, and replay-store primitives                          |
-| `src/routes/health.ts`      | Public `GET /health` route                                            |
-| `tests/`                    | Vitest and Supertest coverage                                         |
+| Method | Endpoint                          | Authentication                 | Purpose                                      |
+| ------ | --------------------------------- | ------------------------------ | -------------------------------------------- |
+| `GET`  | `/health`                         | Public                         | PostgreSQL health probe                      |
+| `POST` | `/payments/sessions`              | `X-API-Key`, `Idempotency-Key` | Create an idempotent `PENDING` session       |
+| `GET`  | `/payments/sessions/:id`          | `X-API-Key`                    | Read a session from Core API                 |
+| `POST` | `/payments/sessions/:id/checkout` | Per-session Bearer capability  | Simulate `SUCCESS`, `FAILED`, or `CANCELLED` |
 
-`GET /health` is public because Docker Compose uses it. It returns `200` with
-`{"status":"ok","service":"@ctbs/payment"}` when PostgreSQL is reachable, otherwise `503`.
+The trusted Core API supplies the immutable booking UUID, booking code, integer VND amount, and
+currency. The browser never receives the S2S API key. Session creation returns a 256-bit checkout
+capability derived with HMAC and stores only its SHA-256 hash. Missing or incorrect capabilities
+receive the same `404` response as an unknown payment to reduce ID enumeration.
 
-## Install and run
+Creation requires an 8–128 character `Idempotency-Key`. The database unique constraint makes
+creation atomic. Repeating the same key and payload returns the original session and capability;
+reusing the key with different booking/payment data returns `409`.
 
-Node.js 22+ and npm 10+ are required. From the repository root:
+## State and persistence
 
-```bash
-npm ci
-npm run build --workspace @ctbs/payment
-npm run start --workspace @ctbs/payment
+```text
+PENDING -> SUCCESS
+PENDING -> FAILED
+PENDING -> CANCELLED
+PENDING -> EXPIRED
 ```
 
-The standalone process binds `0.0.0.0:$PAYMENT_PORT`. It validates secrets before creating the
-database client or opening the HTTP listener.
+Terminal states cannot transition to a different outcome. A repeated checkout with the same outcome
+returns the existing result without creating another event. The repository locks the payment row
+with `SELECT FOR UPDATE`, performs a conditional `status = pending` update, and creates exactly one
+`webhook_deliveries` row in the same PostgreSQL transaction. The transaction commits before HTTP
+delivery starts; a Core API outage therefore cannot roll back a completed payment.
 
-For the complete local stack, copy `.env.example` to `.env`, replace all local placeholders, then:
+The service owns only these tables in `cinema_payment`:
 
-```bash
-docker compose up --build -d --wait
-curl --fail http://localhost:3001/health
+- `payment_transactions`: booking reference, integer VND amount, state, idempotency fingerprint,
+  hashed checkout capability, correlation request ID, expiry, and completion timestamps.
+- `webhook_deliveries`: stable event UUID, immutable payload, destination, attempt count, delivery
+  status, HTTP status, and a non-sensitive failure category.
+
+There is no cross-database foreign key to Core API.
+
+## Webhook contract
+
+The fixed destination is `${API_SERVICE_URL}/api/v1/webhooks/payments`; it cannot be supplied by an
+HTTP caller. The JSON payload is built from the committed payment, serialized once, signed, and sent
+as those exact bytes:
+
+```json
+{
+  "paymentId": "uuid",
+  "bookingId": "uuid",
+  "amount": 210000,
+  "currency": "VND",
+  "status": "SUCCESS"
+}
 ```
 
-Do not run `docker compose down -v` when database volumes must be retained.
+| Header                | Value                                    |
+| --------------------- | ---------------------------------------- |
+| `Content-Type`        | `application/json`                       |
+| `X-Webhook-Timestamp` | Unix epoch seconds                       |
+| `X-Webhook-Event-Id`  | Stable logical event UUID                |
+| `X-Webhook-Signature` | Lowercase HMAC-SHA256 hexadecimal digest |
+| `X-Request-ID`        | Checkout request correlation ID          |
 
-## Environment
+Signing bytes are the UTF-8 prefix `v1.<timestamp>.<eventId>.` followed immediately by the exact raw
+body. HTTP calls use `AbortSignal.timeout` and default to 3 seconds. Success marks the outbox record
+`delivered`; timeout, network error, or non-2xx response marks it `failed`. S2-08 performs one
+attempt and does not run an automatic retry worker. Any future retry must reuse the stored event ID
+and payload rather than creating a new logical event.
 
-| Variable                          | Purpose                                                | Default               |
-| --------------------------------- | ------------------------------------------------------ | --------------------- |
-| `NODE_ENV`                        | `development`, `test`, or `production`                 | `development`         |
-| `PAYMENT_PORT`                    | HTTP port                                              | `3001`                |
-| `LOG_LEVEL`                       | Pino level                                             | `info`                |
-| `JSON_BODY_LIMIT`                 | Express body limit                                     | `100kb`               |
-| `PAYMENT_DATABASE_URL`            | Payment database URL                                   | required outside test |
-| `PAYMENT_TEST_DATABASE_URL`       | Isolated test database URL                             | required for DB tests |
-| `INTERNAL_API_KEY`                | Core API to Payment credential (minimum 16 characters) | required              |
-| `PAYMENT_WEBHOOK_SECRET`          | Independent HMAC secret (minimum 32 characters)        | required              |
-| `PAYMENT_WEBHOOK_MAX_AGE_SECONDS` | Allowed past/future clock skew                         | `300`                 |
+The Core API webhook receiver and booking update belong to Sprint task S2-04. That receiver must
+capture raw bytes, validate the ±5 minute timestamp, verify HMAC in constant time, atomically claim
+`eventId` in `processed_webhook_events`, and apply booking business idempotency. The in-memory replay
+store in this package remains suitable only for unit tests/single-process development.
 
-API key and webhook secret must be independent, environment-specific secrets. There are no
-fallback secrets. Examples in `.env.example` are non-sensitive placeholders only.
-
-## S2S security contract
-
-### API key
-
-Future protected payment routes should mount `createApiKeyMiddleware(env.internalApiKey)`.
-The middleware reads exactly one `X-API-Key` header containing visible ASCII without commas or whitespace, hashes both supplied and expected
-values with SHA-256, then uses `crypto.timingSafeEqual` on equal-length digests. Missing, malformed,
-duplicate, short, long, or incorrect values all receive the same `401` response and are never logged.
-`/health` is intentionally outside this middleware.
-
-### HMAC webhook signing
-
-| Item               | Contract                                                                 |
-| ------------------ | ------------------------------------------------------------------------ |
-| Headers            | `X-Webhook-Timestamp`, `X-Webhook-Event-Id`, `X-Webhook-Signature`       |
-| Algorithm          | HMAC-SHA256                                                              |
-| Signature encoding | 64-character hexadecimal string                                          |
-| Timestamp          | Unix epoch **seconds**                                                   |
-| Allowed window     | `abs(now - timestamp) <= maxAge`; both boundaries are inclusive          |
-| Event ID           | UUID                                                                     |
-| Signing bytes      | UTF-8 `v1.<timestamp>.<eventId>.` followed immediately by raw body bytes |
-
-Use the exact serialized bytes for both `signWebhook` and the HTTP request. A receiver must capture
-the raw body before JSON parsing and must not recreate it with `JSON.stringify`, because whitespace,
-Unicode encoding, or property ordering changes invalidate the signature.
-
-`verifyWebhookSignature` validates timestamp, UUID, raw bytes, signature encoding, and the
-timing-safe digest. `verifyWebhook` then claims the lowercase UUID through a `ReplayStore`; invalid HMAC or
-timestamp input is never claimed, and store failures fail closed.
-
-The supplied `InMemoryReplayStore` performs atomic claim operations inside one Node.js process and
-removes an ID only after `eventTimestamp + maxAgeSeconds`. It holds up to 10,000 live claims by
-default and fails closed at capacity until claims expire. It is suitable for deterministic tests and
-single-process development only. It does not survive restarts and does not coordinate replicas.
-Production webhook work needs persistent storage (for example PostgreSQL with a unique constraint
-and transaction). Replay protection is distinct from business idempotency: after a security claim,
-booking updates still need their own idempotent processing/retry design.
-
-## Logging
-
-Pino emits structured JSON with service name, request ID, method, path, status, and response time.
-A valid incoming `X-Request-Id` is propagated; otherwise a UUID is generated. HTTP logs omit
-headers, query strings and bodies. Unexpected failures use generic log messages without the raw
-exception. Pino also redacts known secret fields in explicitly logged structured data.
-
-## Tests
-
-```bash
-npm test --workspace @ctbs/payment
-npm run typecheck --workspace @ctbs/payment
-npm run build --workspace @ctbs/payment
-npm run lint:openapi
-```
-
-## S2S payment/webhook sequence
-
-Solid steps labelled `skeleton` are implemented as reusable foundations here. Payment processing,
-HTTP payment routes, Core API webhook receiving, booking updates, persistence, and retry delivery are
-future business work.
+## End-to-end sequence
 
 ```mermaid
 sequenceDiagram
   autonumber
   participant C as Core API
   participant P as Payment Service
-  participant R as Persistent Replay Store (future)
+  participant D as cinema_payment
+  participant R as Core replay store
 
-  C->>P: Payment request + X-API-Key (future route)
-  P->>P: Timing-safe API-key verification (skeleton)
-  alt Invalid API key
-    P-->>C: 401 Invalid service credentials
-  else Valid API key
-    P->>P: Process payment (future)
-    P->>P: Create Unix timestamp + UUID eventId (future caller)
-    P->>P: HMAC-SHA256 exact raw payload (skeleton helper)
-    P->>C: Webhook + timestamp/eventId/signature (future transport)
-    C->>C: Validate timestamp window (future integration; skeleton helper reusable)
-    alt Expired timestamp
-      C-->>P: 401
-    else Timestamp valid
-      C->>C: Verify raw-body HMAC (future integration; skeleton helper reusable)
-      alt Invalid HMAC
-        C-->>P: 401
-      else Valid HMAC
-        C->>R: Atomically claim eventId (persistent implementation future)
-        alt Duplicate eventId
-          R-->>C: Already claimed
-          C-->>P: Duplicate acknowledgement/rejection policy (future)
-        else New eventId
-          R-->>C: Claimed
-          C->>C: Idempotent booking update (future)
-          alt Processing succeeds
-            C-->>P: Acknowledgement
-          else Processing fails
-            C-->>P: Retryable failure
-            P->>C: Retry same signed event (future policy)
-          end
-        end
-      end
+  C->>P: POST /payments/sessions + API key + idempotency key
+  P->>P: Timing-safe API-key check and Zod validation
+  P->>D: Insert PENDING payment and capability hash
+  D-->>P: Commit
+  P-->>C: Session + checkout capability
+  C->>P: Simulated checkout + capability + X-Request-ID
+  P->>D: Lock PENDING row, set terminal state, insert event
+  D-->>P: Commit payment and outbox event
+  P->>P: Serialize once and sign timestamp + eventId + raw body
+  P->>C: HMAC webhook + X-Request-ID (bounded timeout)
+  alt Core API acknowledges
+    C->>C: Verify timestamp and raw-body HMAC
+    C->>R: Atomically claim eventId
+    alt Duplicate event
+      R-->>C: Already claimed
+      C-->>P: Idempotent acknowledgement
+    else New event
+      R-->>C: Claimed
+      C->>C: Idempotent booking update
+      C-->>P: 2xx acknowledgement
+      P->>D: Mark delivery delivered
     end
+  else Timeout, network error, or non-2xx
+    P->>D: Mark delivery failed; keep terminal payment
   end
 ```
 
-Future tasks will add simulated payment business endpoints, persistent delivery/replay semantics,
-Core API receiver integration, booking idempotency, and retry policy. This skeleton is not described
-as production-grade end-to-end webhook security until those pieces exist.
+## Configuration
+
+| Variable                          | Purpose                                                          | Default                        |
+| --------------------------------- | ---------------------------------------------------------------- | ------------------------------ |
+| `PAYMENT_DATABASE_URL`            | Runtime `cinema_payment` connection                              | Required                       |
+| `PAYMENT_TEST_DATABASE_URL`       | Isolated real PostgreSQL integration database                    | Required for integration tests |
+| `INTERNAL_API_KEY`                | Core-to-Payment credential, at least 16 visible ASCII characters | Required                       |
+| `PAYMENT_WEBHOOK_SECRET`          | Independent HMAC secret, at least 32 non-padding characters      | Required                       |
+| `API_SERVICE_URL`                 | Fixed Core API base URL                                          | `http://api:3000`              |
+| `PAYMENT_WEBHOOK_MAX_AGE_SECONDS` | Receiver timestamp window                                        | `300`                          |
+| `PAYMENT_WEBHOOK_TIMEOUT_MS`      | Outbound HTTP timeout, max 30 seconds                            | `3000`                         |
+| `PAYMENT_SESSION_TTL_SECONDS`     | Checkout capability lifetime                                     | `900`                          |
+| `PAYMENT_PORT`                    | Listener port                                                    | `3001`                         |
+| `JSON_BODY_LIMIT`                 | Express request limit                                            | `100kb`                        |
+
+Secrets have no insecure fallback and must be environment-specific. Logs redact recognized secret
+fields, omit request/response bodies and headers, and never include the full HMAC signature.
+
+## Run and test
+
+From the repository root:
+
+```bash
+npm ci
+npm run build --workspace @ctbs/payment
+npm test --workspace @ctbs/payment
+npm run test:integration --workspace @ctbs/payment
+npm run lint:openapi
+```
+
+The integration command intentionally fails unless `PAYMENT_TEST_DATABASE_URL` points to a real,
+isolated PostgreSQL database. With Docker running, `docker compose up --build -d --wait` runs
+migrations before starting the service. Never use `docker compose down -v` when volumes must be
+retained.
+
+Known limitations: no real gateway, refunds, automatic webhook retry worker, dead-letter queue, or
+implemented Core API receiver in S2-08. Persistent outbox state prevents loss of the logical event,
+but delivery is not guaranteed until a retry worker is added.

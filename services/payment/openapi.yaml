@@ -1,12 +1,17 @@
 openapi: 3.1.0
 info:
   title: Cinema Payment Service
-  version: 0.1.0
+  version: 0.2.0
   description: |
-    Payment service skeleton and its public health contract. Future S2S payment routes use
-    `X-API-Key`. Outbound webhook signatures use `X-Webhook-Timestamp` (Unix epoch seconds),
-    `X-Webhook-Event-Id` (UUID), and `X-Webhook-Signature` (64-character HMAC-SHA256 hex).
-    No payment business or webhook receiver endpoint is implemented by this skeleton.
+    Simulated payment service for the cinema project. It does not process real money.
+    Core API creates sessions with `X-API-Key` and `Idempotency-Key`. The returned checkout
+    capability authorizes only that session and is sent as a Bearer token by the simulated client.
+
+    Terminal transitions create a persistent webhook delivery record in the same database
+    transaction. Delivery uses HMAC-SHA256 over the exact bytes
+    `v1.<timestamp>.<eventId>.<rawBody>` and propagates `X-Request-ID`. A failed or timed-out
+    delivery is recorded and never rolls back the terminal payment. Automatic retries are not
+    implemented in S2-08; a later retry must reuse the stored event ID.
 servers:
   - url: /
 security:
@@ -19,37 +24,266 @@ paths:
       security: []
       responses:
         '200':
-          description: The service and its checked dependencies are available.
+          description: Service and PostgreSQL are available.
           content:
             application/json:
               schema:
-                type: object
-                required: [status, service]
-                properties:
-                  status:
-                    type: string
-                    const: ok
-                  service:
-                    type: string
-                    const: '@ctbs/payment'
+                $ref: '#/components/schemas/Health'
         '503':
-          description: The service cannot reach PostgreSQL.
+          description: PostgreSQL is unavailable.
           content:
             application/json:
               schema:
-                type: object
-                required: [status, service]
-                properties:
-                  status:
-                    type: string
-                    const: unavailable
-                  service:
-                    type: string
-                    const: '@ctbs/payment'
+                $ref: '#/components/schemas/Health'
+  /payments/sessions:
+    post:
+      operationId: createPaymentSession
+      summary: Create an idempotent simulated payment session
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePaymentRequest'
+      responses:
+        '201':
+          description: Session created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedPaymentSession'
+        '200':
+          description: Same idempotency key and payload; the original session is returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedPaymentSession'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /payments/sessions/{paymentId}:
+    get:
+      operationId: getPaymentSession
+      summary: Get a payment session from Core API
+      parameters:
+        - $ref: '#/components/parameters/PaymentId'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: Current payment state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentSession'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /payments/sessions/{paymentId}/checkout:
+    post:
+      operationId: simulatePaymentCheckout
+      summary: Complete one simulated checkout
+      description: |
+        Uses the per-session capability, not the S2S API key. Only `PENDING` can transition to
+        `SUCCESS`, `FAILED`, or `CANCELLED`. Repeating the same outcome is idempotent; requesting a
+        different terminal outcome returns 409.
+      security:
+        - checkoutCapability: []
+      parameters:
+        - $ref: '#/components/parameters/PaymentId'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [outcome]
+              properties:
+                outcome:
+                  type: string
+                  enum: [SUCCESS, FAILED, CANCELLED]
+      responses:
+        '200':
+          description: Terminal state persisted. `webhookDelivered=false` does not undo it.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PaymentSession'
+                  - type: object
+                    properties:
+                      webhookDelivered:
+                        type: boolean
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          description: Payment or valid checkout capability was not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          $ref: '#/components/responses/Conflict'
 components:
   securitySchemes:
     serviceApiKey:
       type: apiKey
       in: header
       name: X-API-Key
-      description: Internal service credential compared using timing-safe SHA-256 digests.
+      description: Internal credential compared through fixed-length timing-safe SHA-256 digests.
+    checkoutCapability:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque-256-bit-capability
+  parameters:
+    PaymentId:
+      name: paymentId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+        pattern: '^[A-Za-z0-9._:-]+$'
+    RequestId:
+      name: X-Request-ID
+      in: header
+      required: false
+      schema:
+        type: string
+        maxLength: 128
+  schemas:
+    Health:
+      type: object
+      required: [status, service]
+      properties:
+        status:
+          type: string
+          enum: [ok, unavailable]
+        service:
+          type: string
+          const: '@ctbs/payment'
+    CreatePaymentRequest:
+      type: object
+      additionalProperties: false
+      required: [bookingId, bookingCode, amount, currency]
+      properties:
+        bookingId:
+          type: string
+          format: uuid
+        bookingCode:
+          type: string
+          minLength: 6
+          maxLength: 16
+          pattern: '^[A-Z0-9]+$'
+        amount:
+          type: integer
+          minimum: 1
+          maximum: 2000000000
+        currency:
+          type: string
+          const: VND
+    PaymentSession:
+      type: object
+      required:
+        [paymentId, bookingId, bookingCode, amount, currency, status, expiresAt, completedAt]
+      properties:
+        paymentId:
+          type: string
+          format: uuid
+        bookingId:
+          type: string
+          format: uuid
+        bookingCode:
+          type: string
+        amount:
+          type: integer
+        currency:
+          type: string
+          const: VND
+        status:
+          type: string
+          enum: [PENDING, SUCCESS, FAILED, CANCELLED, EXPIRED]
+        expiresAt:
+          type: string
+          format: date-time
+        completedAt:
+          oneOf:
+            - type: string
+              format: date-time
+            - type: 'null'
+    CreatedPaymentSession:
+      allOf:
+        - $ref: '#/components/schemas/PaymentSession'
+        - type: object
+          required: [checkoutToken]
+          properties:
+            checkoutToken:
+              type: string
+              description: Returned only to the trusted session creator and never stored in plaintext.
+              minLength: 43
+              maxLength: 43
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+  responses:
+    BadRequest:
+      description: Invalid request body, path, or required header.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Missing or invalid S2S API key.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Resource not found.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: Idempotency conflict, expired session, or invalid terminal transition.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+x-outbound-webhook:
+  destination: '{API_SERVICE_URL}/api/v1/webhooks/payments'
+  timeoutMilliseconds: 3000
+  retryPolicy: none
+  headers:
+    - Content-Type
+    - X-Webhook-Timestamp
+    - X-Webhook-Event-Id
+    - X-Webhook-Signature
+    - X-Request-ID
