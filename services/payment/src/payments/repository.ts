@@ -1,0 +1,168 @@
+import { createHash, createHmac, randomUUID } from 'node:crypto';
+import type { Knex } from 'knex';
+import type { CreatePaymentInput, CheckoutOutcome } from './schemas.js';
+import type { PaymentRow, StoredPaymentStatus } from './types.js';
+
+const outcomeStatus: Record<CheckoutOutcome, StoredPaymentStatus> = {
+  SUCCESS: 'succeeded',
+  FAILED: 'failed',
+  CANCELLED: 'cancelled',
+};
+
+export const hashCheckoutToken = (token: string): string =>
+  createHash('sha256').update(token, 'utf8').digest('hex');
+
+const requestFingerprint = (input: CreatePaymentInput): string =>
+  createHash('sha256')
+    .update(`${input.bookingId}\n${input.bookingCode}\n${input.amount}\n${input.currency}`)
+    .digest('hex');
+
+export type CreatePaymentResult =
+  | { kind: 'created'; payment: PaymentRow; checkoutToken: string }
+  | { kind: 'existing'; payment: PaymentRow; checkoutToken: string }
+  | { kind: 'conflict' };
+
+export type CheckoutResult =
+  | { kind: 'updated'; payment: PaymentRow; deliveryId: string }
+  | { kind: 'existing'; payment: PaymentRow }
+  | { kind: 'conflict'; payment: PaymentRow }
+  | { kind: 'expired'; payment: PaymentRow }
+  | { kind: 'not_found' };
+
+export class PaymentRepository {
+  constructor(
+    private readonly db: Knex,
+    private readonly checkoutSecret: string,
+  ) {}
+
+  private tokenFor(paymentId: string, idempotencyKey: string): string {
+    return createHmac('sha256', this.checkoutSecret)
+      .update(`${paymentId}.${idempotencyKey}`, 'utf8')
+      .digest('base64url');
+  }
+
+  async create(
+    input: CreatePaymentInput,
+    idempotencyKey: string,
+    requestId: string,
+    ttlSeconds: number,
+  ): Promise<CreatePaymentResult> {
+    const fingerprint = requestFingerprint(input);
+    return this.db.transaction(async (trx) => {
+      const existing = await trx<PaymentRow>('payment_transactions')
+        .where({ idempotency_key: idempotencyKey })
+        .first();
+      if (existing) {
+        return existing.request_fingerprint === fingerprint
+          ? {
+              kind: 'existing',
+              payment: existing,
+              checkoutToken: this.tokenFor(existing.id, idempotencyKey),
+            }
+          : { kind: 'conflict' };
+      }
+
+      const paymentId = randomUUID();
+      const checkoutToken = this.tokenFor(paymentId, idempotencyKey);
+      const expiresAt = new Date(Date.now() + ttlSeconds * 1000);
+      const [payment] = await trx<PaymentRow>('payment_transactions')
+        .insert({
+          id: paymentId,
+          booking_id: input.bookingId,
+          booking_code: input.bookingCode,
+          idempotency_key: idempotencyKey,
+          amount_vnd: input.amount,
+          currency: input.currency,
+          status: 'pending',
+          request_fingerprint: fingerprint,
+          expires_at: expiresAt,
+          checkout_token_hash: hashCheckoutToken(checkoutToken),
+          request_id: requestId,
+        })
+        .onConflict('idempotency_key')
+        .ignore()
+        .returning('*');
+      if (payment) {
+        return { kind: 'created', payment: payment!, checkoutToken };
+      }
+      const raced = await trx<PaymentRow>('payment_transactions')
+        .where({ idempotency_key: idempotencyKey })
+        .first();
+      if (raced && raced.request_fingerprint === fingerprint) {
+        return {
+          kind: 'existing',
+          payment: raced,
+          checkoutToken: this.tokenFor(raced.id, idempotencyKey),
+        };
+      }
+      return { kind: 'conflict' };
+    });
+  }
+
+  async getById(id: string): Promise<PaymentRow | undefined> {
+    return this.db<PaymentRow>('payment_transactions').where({ id }).first();
+  }
+
+  async checkout(
+    id: string,
+    checkoutToken: string,
+    outcome: CheckoutOutcome,
+    requestId: string,
+    targetUrl: string,
+  ): Promise<CheckoutResult> {
+    return this.db.transaction(async (trx) => {
+      const payment = await trx<PaymentRow>('payment_transactions')
+        .where({ id, checkout_token_hash: hashCheckoutToken(checkoutToken) })
+        .forUpdate()
+        .first();
+      if (!payment) return { kind: 'not_found' };
+      const desired = outcomeStatus[outcome];
+      if (payment.status === 'pending' && new Date(payment.expires_at).getTime() <= Date.now()) {
+        const [expired] = await trx<PaymentRow>('payment_transactions')
+          .where({ id, status: 'pending' })
+          .update({ status: 'expired', completed_at: new Date(), updated_at: new Date() })
+          .returning('*');
+        return { kind: 'expired', payment: expired! };
+      }
+      if (payment.status !== 'pending') {
+        return payment.status === desired
+          ? { kind: 'existing', payment }
+          : { kind: 'conflict', payment };
+      }
+
+      const completedAt = new Date();
+      const [updated] = await trx<PaymentRow>('payment_transactions')
+        .where({ id, status: 'pending' })
+        .update({
+          status: desired,
+          failure_reason: desired === 'failed' ? 'simulated_failure' : null,
+          paid_at: desired === 'succeeded' ? completedAt : null,
+          completed_at: completedAt,
+          updated_at: completedAt,
+          request_id: requestId,
+        })
+        .returning('*');
+      if (!updated) throw new Error('Atomic payment transition failed');
+
+      const eventId = randomUUID();
+      const payload = {
+        paymentId: updated.id,
+        bookingId: updated.booking_id,
+        amount: updated.amount_vnd,
+        currency: updated.currency,
+        status: outcome,
+      };
+      const [delivery] = await trx('webhook_deliveries')
+        .insert({
+          event_id: eventId,
+          transaction_id: updated.id,
+          event_type: `payment.${desired}`,
+          target_url: targetUrl,
+          payload,
+          status: 'pending',
+        })
+        .returning(['id']);
+      return { kind: 'updated', payment: updated, deliveryId: delivery!.id as string };
+    });
+  }
+}
