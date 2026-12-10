@@ -180,9 +180,7 @@ export function createKnexMoviesRepository(db: Knex): MoviesRepository {
         });
       }
       if (query.q !== undefined) {
-        baseQuery.whereRaw("movies.title ILIKE ? ESCAPE '\\\\'", [
-          `%${escapeLikePattern(query.q)}%`,
-        ]);
+        baseQuery.whereRaw("movies.title ILIKE ? ESCAPE '\\'", [`%${escapeLikePattern(query.q)}%`]);
       }
 
       const countRow = await baseQuery
@@ -224,8 +222,8 @@ export function createKnexMoviesRepository(db: Knex): MoviesRepository {
           'movies.age_rating',
           'movies.status',
         )
-        .whereRaw("movies.title ILIKE ? ESCAPE '\\\\'", [`%${escaped}%`])
-        .orderByRaw("CASE WHEN movies.title ILIKE ? ESCAPE '\\\\' THEN 0 ELSE 1 END ASC", [
+        .whereRaw("movies.title ILIKE ? ESCAPE '\\'", [`%${escaped}%`])
+        .orderByRaw("CASE WHEN movies.title ILIKE ? ESCAPE '\\' THEN 0 ELSE 1 END ASC", [
           `${escaped}%`,
         ])
         .orderByRaw(
