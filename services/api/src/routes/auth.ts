@@ -1,4 +1,12 @@
-import { LoginRequestSchema, RegisterRequestSchema, VerifyEmailRequestSchema } from '@ctbs/shared';
+import {
+  ChangePasswordRequestSchema,
+  ForgotPasswordRequestSchema,
+  LoginRequestSchema,
+  RegisterRequestSchema,
+  ResetPasswordRequestSchema,
+  UpdateProfileRequestSchema,
+  VerifyEmailRequestSchema,
+} from '@ctbs/shared';
 import { Router, type Request } from 'express';
 import type { Logger } from 'pino';
 import {
@@ -8,10 +16,12 @@ import {
 } from '../auth/config.js';
 import type { AuthRepository } from '../auth/repository.js';
 import { createAuthService } from '../auth/service.js';
+import { AuthError } from '../auth/types.js';
 import { getRequestId } from '../lib/errors.js';
 import type { NotificationClient } from '../lib/notification-client.js';
 import { createRouteRateLimiter } from '../lib/security.js';
 import { parseWithSchema } from '../lib/validation.js';
+import { createAuthenticateMiddleware } from '../middlewares/authenticate.js';
 import { createVerifyCookieOriginMiddleware } from '../middlewares/verify-cookie-origin.js';
 
 export interface RateLimitRuleConfig {
@@ -79,6 +89,7 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
   });
 
   const router = Router();
+  const authenticate = createAuthenticateMiddleware(authConfig);
   const verifyCookieOrigin = createVerifyCookieOriginMiddleware(authConfig.allowedOrigins);
 
   const registerLimiter = createRouteRateLimiter(
@@ -92,6 +103,12 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
   );
   const refreshLimiter = createRouteRateLimiter(
     options.rateLimits?.refresh ?? DEFAULT_RATE_LIMITS.refresh,
+  );
+  const forgotPasswordLimiter = createRouteRateLimiter(
+    options.rateLimits?.forgotPassword ?? DEFAULT_RATE_LIMITS.forgotPassword,
+  );
+  const resetPasswordLimiter = createRouteRateLimiter(
+    options.rateLimits?.resetPassword ?? DEFAULT_RATE_LIMITS.resetPassword,
   );
 
   router.use((_req, res, next) => {
@@ -157,6 +174,69 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
     try {
       const rawRefreshToken = getRefreshCookieValue(req, authConfig.cookieName);
       const result = await authService.logout(rawRefreshToken);
+      res.clearCookie(authConfig.cookieName, buildClearRefreshCookieOptions(authConfig));
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/forgot-password', forgotPasswordLimiter, async (req, res, next) => {
+    try {
+      const payload = parseWithSchema(ForgotPasswordRequestSchema, req.body);
+      const requestId = getRequestId(req, res);
+      const result = await authService.forgotPassword(payload, {
+        ...(requestId !== undefined ? { requestId } : {}),
+      });
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/reset-password', resetPasswordLimiter, async (req, res, next) => {
+    try {
+      const payload = parseWithSchema(ResetPasswordRequestSchema, req.body);
+      const result = await authService.resetPassword(payload);
+      res.clearCookie(authConfig.cookieName, buildClearRefreshCookieOptions(authConfig));
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/me', authenticate, async (req, res, next) => {
+    try {
+      if (!req.auth) {
+        throw new AuthError(401, 'AUTH_MISSING_TOKEN', 'Authentication required');
+      }
+      const user = await authService.getProfile(req.auth.userId);
+      res.status(200).json(user);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.patch('/me', authenticate, async (req, res, next) => {
+    try {
+      if (!req.auth) {
+        throw new AuthError(401, 'AUTH_MISSING_TOKEN', 'Authentication required');
+      }
+      const payload = parseWithSchema(UpdateProfileRequestSchema, req.body);
+      const user = await authService.updateProfile(req.auth.userId, payload);
+      res.status(200).json(user);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/change-password', authenticate, async (req, res, next) => {
+    try {
+      if (!req.auth) {
+        throw new AuthError(401, 'AUTH_MISSING_TOKEN', 'Authentication required');
+      }
+      const payload = parseWithSchema(ChangePasswordRequestSchema, req.body);
+      const result = await authService.changePassword(req.auth.userId, payload);
       res.clearCookie(authConfig.cookieName, buildClearRefreshCookieOptions(authConfig));
       res.status(200).json(result);
     } catch (err) {

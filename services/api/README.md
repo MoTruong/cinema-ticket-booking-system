@@ -18,32 +18,55 @@ Core back-end service for Cinema Ticket Booking System (Node.js 22, Express 5, P
 ## Modules
 
 - [`src/db/README.md`](./src/db/README.md): Knex 3 configuration, migrations (19 tables in `cinema_api`), and idempotent seeds.
-- [`src/auth/README.md`](./src/auth/README.md): JWT 15m (`HS256` via `jose`), fail-fast auth configuration, refresh token rotation & reuse detection primitives.
+- [`src/auth/README.md`](./src/auth/README.md): JWT 15m (`HS256` via `jose`), fail-fast auth configuration, Knex auth repository, auth service, and refresh token rotation & reuse detection.
 - [`src/middlewares/README.md`](./src/middlewares/README.md): Express 5 `authenticate`, `authorize`, `scopeToCinema`, and `verifyCookieOrigin` middlewares.
+- [`src/routes/README.md`](./src/routes/README.md): Express 5 HTTP routers (`/health`, `/share`, `/api/v1/auth/*`).
 
 ## Endpoints
 
-| Method | Path                      | Description                                                                                                   |
-| ------ | ------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `GET`  | `/health`                 | Readiness probe checking process uptime and PostgreSQL `SELECT 1` (`200` / `503`, `Cache-Control: no-store`). |
-| `GET`  | `/docs`                   | Swagger UI rendering the OpenAPI 3.1 specification (auto-loaded from `@ctbs/shared/openapi.json` if present). |
-| `GET`  | `/docs/openapi.json`      | Raw OpenAPI 3.1 JSON specification.                                                                           |
-| `GET`  | `/share/movies/:idOrSlug` | SSR HTML5 share page with Open Graph tags and strict XSS escaping for link previews.                          |
+| Method  | Path                           | Description                                                                                                          |
+| ------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| `GET`   | `/health`                      | Readiness probe checking process uptime and PostgreSQL `SELECT 1` (`200` / `503`, `Cache-Control: no-store`).        |
+| `GET`   | `/docs`                        | Swagger UI rendering the OpenAPI 3.1 specification (auto-loaded from `@ctbs/shared/openapi.json` if present).        |
+| `GET`   | `/docs/openapi.json`           | Raw OpenAPI 3.1 JSON specification.                                                                                  |
+| `GET`   | `/share/movies/:idOrSlug`      | SSR HTML5 share page with Open Graph tags and strict XSS escaping for link previews.                                 |
+| `POST`  | `/api/v1/auth/register`        | Register customer account and dispatch Ed25519 email verification notification (`201`, `400`, `409`, `429`).         |
+| `POST`  | `/api/v1/auth/verify-email`    | Verify customer email with one-time token (`200`, `400`, `429`).                                                     |
+| `POST`  | `/api/v1/auth/login`           | Authenticate user, return 15m JWT, and set `HttpOnly`/`SameSite=Strict` refresh cookie (`200`, `400`, `401`, `429`). |
+| `POST`  | `/api/v1/auth/refresh`         | Verify `Origin`, rotate refresh token, and revoke family on reuse detection (`200`, `401`, `403`, `429`).            |
+| `POST`  | `/api/v1/auth/logout`          | Verify `Origin`, revoke refresh token, and clear session cookie (`200`, `403`).                                      |
+| `POST`  | `/api/v1/auth/forgot-password` | Queue Ed25519 password reset email without account enumeration (`200`, `400`, `429`).                                |
+| `POST`  | `/api/v1/auth/reset-password`  | Reset password with one-time token and revoke all active refresh tokens (`200`, `400`, `429`).                       |
+| `GET`   | `/api/v1/auth/me`              | Get authenticated user profile DTO (`200`, `401`, `Cache-Control: no-store`).                                        |
+| `PATCH` | `/api/v1/auth/me`              | Update authenticated user `fullName` / `phone` (`200`, `400`, `401`, `Cache-Control: no-store`).                     |
+| `POST`  | `/api/v1/auth/change-password` | Verify current password, update hash, and revoke all active refresh tokens (`200`, `400`, `401`).                    |
 
 ## Environment Variables
 
-| Variable               | Default                 | Description                                                                 |
-| ---------------------- | ----------------------- | --------------------------------------------------------------------------- |
-| `NODE_ENV`             | `development`           | Runtime mode (`development`, `test`, `production`).                         |
-| `API_PORT`             | `3000`                  | HTTP listen port (`1`–`65535`).                                             |
-| `LOG_LEVEL`            | `info`                  | Pino log level (`fatal`..`silent`).                                         |
-| `CORS_ORIGIN`          | _(required)_            | Comma-separated allowed origins (no `*` allowed).                           |
-| `JSON_BODY_LIMIT`      | `100kb`                 | Maximum JSON/urlencoded request body size.                                  |
-| `RATE_LIMIT_WINDOW_MS` | `900000`                | Global rate-limit window in milliseconds.                                   |
-| `RATE_LIMIT_MAX`       | `300`                   | Maximum requests per window per IP.                                         |
-| `TRUST_PROXY`          | `false`                 | Express `trust proxy` setting (`false`, `true`, or hop count).              |
-| `OPENAPI_SPEC_PATH`    | _(optional)_            | Custom path to an OpenAPI 3.1 JSON file.                                    |
-| `API_DATABASE_URL`     | _(required at runtime)_ | PostgreSQL 17 connection string (see [`.env.example`](../../.env.example)). |
+| Variable                    | Default                  | Description                                                                 |
+| --------------------------- | ------------------------ | --------------------------------------------------------------------------- |
+| `NODE_ENV`                  | `development`            | Runtime mode (`development`, `test`, `production`).                         |
+| `API_PORT`                  | `3000`                   | HTTP listen port (`1`–`65535`).                                             |
+| `LOG_LEVEL`                 | `info`                   | Pino log level (`fatal`..`silent`).                                         |
+| `CORS_ORIGIN`               | _(required)_             | Comma-separated allowed origins (no `*` allowed).                           |
+| `JSON_BODY_LIMIT`           | `100kb`                  | Maximum JSON/urlencoded request body size.                                  |
+| `RATE_LIMIT_WINDOW_MS`      | `900000`                 | Global rate-limit window in milliseconds.                                   |
+| `RATE_LIMIT_MAX`            | `300`                    | Maximum requests per window per IP.                                         |
+| `TRUST_PROXY`               | `false`                  | Express `trust proxy` setting (`false`, `true`, or hop count).              |
+| `OPENAPI_SPEC_PATH`         | _(optional)_             | Custom path to an OpenAPI 3.1 JSON file.                                    |
+| `API_DATABASE_URL`          | _(required at runtime)_  | PostgreSQL 17 connection string (see [`.env.example`](../../.env.example)). |
+| `JWT_SECRET`                | _(required at runtime)_  | HS256 signing key (at least 32 UTF-8 bytes).                                |
+| `JWT_ISSUER`                | _(required at runtime)_  | Expected JWT `iss` claim (e.g. `cinema-ticket-booking-system`).             |
+| `JWT_AUDIENCE`              | _(required at runtime)_  | Expected JWT `aud` claim (e.g. `cinema-ticket-booking-web`).                |
+| `JWT_ACCESS_TTL_SECONDS`    | `900`                    | Access token lifetime in seconds (`1`–`900`).                               |
+| `REFRESH_TOKEN_TTL_DAYS`    | `7`                      | Refresh token lifetime in days.                                             |
+| `AUTH_COOKIE_NAME`          | `ctbs_refresh_token`     | Name of the `HttpOnly` refresh token cookie.                                |
+| `AUTH_COOKIE_PATH`          | `/api/v1/auth`           | Cookie `Path` restriction.                                                  |
+| `AUTH_COOKIE_SECURE`        | `false` (`true` in prod) | Cookie `Secure` attribute (must be `true` in production).                   |
+| `NOTIFICATION_SERVICE_URL`  | _(required at runtime)_  | Base URL for `services/notification` (e.g. `http://notification:3002`).     |
+| `SERVICE_TOKEN_PRIVATE_KEY` | _(required at runtime)_  | Ed25519 PKCS8 private PEM for S2S tokens (`exp <= 60s`).                    |
+| `SERVICE_TOKEN_ISSUER`      | `core-api`               | Issuer claim for Ed25519 S2S tokens.                                        |
+| `SERVICE_TOKEN_AUDIENCE`    | `notification`           | Audience claim for Ed25519 S2S tokens.                                      |
 
 ## Database (`cinema_api` — 19 tables)
 

@@ -2,10 +2,14 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type {
   AuthTokenResponse,
   AuthUser,
+  ChangePasswordRequest,
+  ForgotPasswordRequest,
   LoginRequest,
   MessageResponse,
   RefreshTokenResponse,
   RegisterRequest,
+  ResetPasswordRequest,
+  UpdateProfileRequest,
   VerifyEmailRequest,
 } from '@ctbs/shared';
 import bcrypt from 'bcrypt';
@@ -62,6 +66,14 @@ export interface AuthService {
     meta: Pick<RequestMeta, 'userAgent' | 'ipAddress'>,
   ): Promise<RefreshSessionResult>;
   logout(rawRefreshToken: string | undefined): Promise<MessageResponse>;
+  forgotPassword(
+    input: ForgotPasswordRequest,
+    meta: { requestId?: string },
+  ): Promise<MessageResponse>;
+  resetPassword(input: ResetPasswordRequest): Promise<MessageResponse>;
+  getProfile(userId: string): Promise<AuthUser>;
+  updateProfile(userId: string, input: UpdateProfileRequest): Promise<AuthUser>;
+  changePassword(userId: string, input: ChangePasswordRequest): Promise<MessageResponse>;
   lockUserAccount(userId: string): Promise<AuthUser | null>;
 }
 
@@ -97,6 +109,8 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
   const bcryptRounds = options.bcryptRounds ?? DEFAULT_BCRYPT_ROUNDS;
   const verificationTokenTtlHours =
     options.verificationTokenTtlHours ?? DEFAULT_VERIFICATION_TOKEN_TTL_HOURS;
+  const passwordResetTokenTtlMinutes =
+    options.passwordResetTokenTtlMinutes ?? DEFAULT_PASSWORD_RESET_TOKEN_TTL_MINUTES;
   const getNow = options.now ?? (() => new Date());
 
   let dummyHashPromise: Promise<string> | null = null;
@@ -299,6 +313,151 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
       }
 
       return { message: 'Logged out successfully' };
+    },
+
+    async forgotPassword(
+      input: ForgotPasswordRequest,
+      meta: { requestId?: string },
+    ): Promise<MessageResponse> {
+      const now = getNow();
+      const user = await repository.findUserByEmail(input.email);
+
+      if (user && user.isActive && user.lockedAt === null) {
+        const resetToken = generateRefreshToken();
+        const expiresAt = new Date(now.getTime() + passwordResetTokenTtlMinutes * 60 * 1000);
+
+        await repository.createPasswordResetToken({
+          userId: user.id,
+          tokenHash: resetToken.tokenHash,
+          expiresAt,
+          now,
+        });
+
+        const resetUrl = buildSpaActionUrl(spaBaseUrl, '/reset-password', resetToken.rawToken);
+
+        if (notificationClient) {
+          try {
+            await notificationClient.sendNotification(
+              {
+                type: 'password_reset',
+                recipientEmail: user.email,
+                recipientName: user.fullName,
+                payload: {
+                  resetUrl,
+                  expiresInMinutes: passwordResetTokenTtlMinutes,
+                },
+              },
+              meta.requestId ? { requestId: meta.requestId } : undefined,
+            );
+          } catch (err) {
+            logger.error(
+              {
+                requestId: meta.requestId,
+                userId: user.id,
+                errMessage: err instanceof Error ? err.message : 'Notification dispatch failed',
+              },
+              'Failed to dispatch password reset email',
+            );
+          }
+        } else {
+          logger.warn(
+            { requestId: meta.requestId, userId: user.id },
+            'Notification client not configured; password reset email was not dispatched',
+          );
+        }
+      }
+
+      return {
+        message: 'If an account with that email exists, a password reset link has been sent',
+      };
+    },
+
+    async resetPassword(input: ResetPasswordRequest): Promise<MessageResponse> {
+      const now = getNow();
+      const tokenHash = hashRefreshToken(input.token);
+      const newPasswordHash = await bcrypt.hash(input.newPassword, bcryptRounds);
+
+      const result = await repository.consumePasswordResetTokenAndUpdatePassword({
+        tokenHash,
+        newPasswordHash,
+        now,
+      });
+
+      if (result.status === 'invalid') {
+        throw new AppError(
+          400,
+          'AUTH_INVALID_RESET_TOKEN',
+          'Invalid or expired password reset token',
+        );
+      }
+
+      return { message: 'Password reset successfully' };
+    },
+
+    async getProfile(userId: string): Promise<AuthUser> {
+      const user = await repository.findUserById(userId);
+      if (!user) {
+        throw new AppError(401, 'AUTH_INVALID_TOKEN', 'Invalid access token');
+      }
+      if (!user.isActive || user.lockedAt !== null) {
+        throw new AppError(401, 'AUTH_ACCOUNT_LOCKED', 'Account is locked or inactive');
+      }
+      return toAuthUserDto(user);
+    },
+
+    async updateProfile(userId: string, input: UpdateProfileRequest): Promise<AuthUser> {
+      const now = getNow();
+      const existing = await repository.findUserById(userId);
+      if (!existing) {
+        throw new AppError(401, 'AUTH_INVALID_TOKEN', 'Invalid access token');
+      }
+      if (!existing.isActive || existing.lockedAt !== null) {
+        throw new AppError(401, 'AUTH_ACCOUNT_LOCKED', 'Account is locked or inactive');
+      }
+
+      const patch: { fullName?: string; phone?: string | null } = {};
+      if (input.fullName !== undefined) {
+        patch.fullName = input.fullName.trim();
+      }
+      if (input.phone !== undefined) {
+        patch.phone = input.phone === null ? null : input.phone.trim();
+      }
+
+      const updated = await repository.updateUserProfile(userId, patch, now);
+      if (!updated) {
+        throw new AppError(401, 'AUTH_INVALID_TOKEN', 'Invalid access token');
+      }
+
+      return toAuthUserDto(updated);
+    },
+
+    async changePassword(userId: string, input: ChangePasswordRequest): Promise<MessageResponse> {
+      const now = getNow();
+      const user = await repository.findUserById(userId);
+      if (!user) {
+        throw new AppError(401, 'AUTH_INVALID_TOKEN', 'Invalid access token');
+      }
+      if (!user.isActive || user.lockedAt !== null) {
+        throw new AppError(401, 'AUTH_ACCOUNT_LOCKED', 'Account is locked or inactive');
+      }
+
+      const currentMatched = await bcrypt.compare(input.currentPassword, user.passwordHash);
+      if (!currentMatched) {
+        throw new AppError(401, 'AUTH_INVALID_CREDENTIALS', 'Current password is incorrect');
+      }
+
+      if (input.newPassword === input.currentPassword) {
+        throw new AppError(
+          400,
+          'AUTH_PASSWORD_UNCHANGED',
+          'New password must be different from current password',
+        );
+      }
+
+      const newPasswordHash = await bcrypt.hash(input.newPassword, bcryptRounds);
+      await repository.updatePasswordAndRevokeSessions(userId, newPasswordHash, now);
+
+      return { message: 'Password changed successfully' };
     },
 
     async lockUserAccount(userId: string): Promise<AuthUser | null> {
