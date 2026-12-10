@@ -12,6 +12,7 @@ Shared package containing **Zod 4** validation schemas, TypeScript DTO types, an
 - `src/schemas/showtimes.ts`: Showtimes, live seat map availability/pricing, pricing rules matrix, and concession combos.
 - `src/schemas/bookings.ts`: Seat holds (1–8 seats), customer & guest checkout, masked public booking lookup, cancellation, and QR ticket check-in.
 - `src/schemas/reports.ts`: Revenue aggregation and showtime occupancy analytics.
+- `src/schemas/internal.ts`: Internal S2S payment session, HMAC-signed payment webhook, and notification schemas.
 - `src/openapi/`: Pure browser-safe `createOpenApiRegistry()` & `buildOpenApiDocument()` (`OpenApiGeneratorV31`), plus Node generator CLI (`src/openapi/generate.ts`) writing `packages/shared/openapi.json`.
 
 ## Usage

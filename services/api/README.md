@@ -23,11 +23,12 @@ Core back-end service for Cinema Ticket Booking System (Node.js 22, Express 5, P
 
 ## Endpoints
 
-| Method | Path                 | Description                                                                                                   |
-| ------ | -------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `GET`  | `/health`            | Readiness probe checking process uptime and PostgreSQL `SELECT 1` (`200` / `503`, `Cache-Control: no-store`). |
-| `GET`  | `/docs`              | Swagger UI rendering the OpenAPI 3.1 specification (auto-loaded from `@ctbs/shared/openapi.json` if present). |
-| `GET`  | `/docs/openapi.json` | Raw OpenAPI 3.1 JSON specification.                                                                           |
+| Method | Path                      | Description                                                                                                   |
+| ------ | ------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `GET`  | `/health`                 | Readiness probe checking process uptime and PostgreSQL `SELECT 1` (`200` / `503`, `Cache-Control: no-store`). |
+| `GET`  | `/docs`                   | Swagger UI rendering the OpenAPI 3.1 specification (auto-loaded from `@ctbs/shared/openapi.json` if present). |
+| `GET`  | `/docs/openapi.json`      | Raw OpenAPI 3.1 JSON specification.                                                                           |
+| `GET`  | `/share/movies/:idOrSlug` | SSR HTML5 share page with Open Graph tags and strict XSS escaping for link previews.                          |
 
 ## Environment Variables
 
@@ -54,8 +55,11 @@ Core back-end service for Cinema Ticket Booking System (Node.js 22, Express 5, P
 npm run typecheck -w @ctbs/api
 npm run build -w @ctbs/api
 npm run start -w @ctbs/api
+npm run generate:openapi -w @ctbs/api
 npm test -w @ctbs/api
 npm run db:migrate -w @ctbs/api
 npm run db:seed -w @ctbs/api
 npm run db:rollback -w @ctbs/api
 ```
+
+> **OpenAPI Sync:** `services/api/openapi.yaml` is generated automatically from `packages/shared/openapi.json` via `npm run generate:openapi -w @ctbs/api` (or `npm run generate:openapi` from the repository root). Do not edit `services/api/openapi.yaml` manually.

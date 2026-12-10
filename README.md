@@ -63,6 +63,7 @@ Chạy các lệnh sau ở thư mục gốc trước khi mở PR:
 
 ```bash
 npm ci
+npm run generate:openapi
 npm run check
 npm run build
 npm test
@@ -78,12 +79,11 @@ npm audit --audit-level=high --include=dev
   vẫn cần PostgreSQL thật. CI lưu báo cáo HTML, nếu có, thành artifact
   `api-coverage`. Smoke test luôn import entrypoint của từng workspace.
   Hai ca HTTP health của Core API chạy khi có factory `createApp()` từ PR #8.
-- **OpenAPI lint** kiểm tra ba đặc tả trong `redocly.yaml`. Skeleton 3.1 mô
-  tả contract `GET /health` của PR #8. Runtime của endpoint được đưa vào qua
-  PR đó. Đường dẫn đầu ra của Core API là `services/api/openapi.yaml`.
-  Khi `@ctbs/shared` có generator từ Zod schema, thêm script
-  `generate:openapi` để sinh đúng tệp này và chạy trước `npm run lint:openapi`
-  trong CI. Hiện CI lint trực tiếp ba đặc tả.
+- **OpenAPI lint** tự động sinh lại `packages/shared/openapi.json` và
+  `services/api/openapi.yaml` từ schema Zod 4 trong `@ctbs/shared` qua lệnh
+  `npm run generate:openapi`, kiểm tra `git diff --exit-code` để đảm bảo không
+  lệch hợp đồng, sau đó chạy `npm run lint:openapi` trên cả bốn đặc tả trong
+  `redocly.yaml`.
 - **Security audit** kiểm tra dependencies của cả monorepo, bao gồm dev
   dependencies. Job thất bại khi có lỗ hổng high/critical hoặc khi npm không thể
   hoàn tất audit. Xem log để phân biệt cảnh báo bảo mật với lỗi registry.
@@ -120,6 +120,10 @@ Seed Knex tạo các tài khoản demo dưới đây. Mật khẩu ban đầu l�
 ## Quy trình Git & Pull Request
 
 Xem chi tiết tại [CONTRIBUTING.md](./CONTRIBUTING.md) và các ràng buộc kỹ thuật bắt buộc tại [AGENT.md](./AGENT.md).
+
+## Triển khai Cloud (Đã chốt)
+
+Nhóm chốt triển khai **Vercel** cho Front-end SPA (`apps/web`) và **Render** cho 3 dịch vụ Back-end (`services/api`, `services/payment`, `services/notification`) cùng **PostgreSQL 17** quản lý tập trung. Xem chi tiết quyết định kiến trúc và cấu hình Branch Protection tại [docs/deployment-cloud-architecture.md](./docs/deployment-cloud-architecture.md).
 
 ## Chạy môi trường phát triển bằng Docker Compose
 
