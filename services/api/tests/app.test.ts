@@ -96,6 +96,8 @@ describe('@ctbs/api HTTP skeleton integration', () => {
     expect(jsonRes.headers['content-type']).toContain('application/json');
     expect(jsonRes.body.openapi).toBe('3.1.0');
     expect(jsonRes.body.paths['/health']).toHaveProperty('get');
+    expect(jsonRes.body.paths['/api/v1/movies']).toHaveProperty('get');
+    expect(jsonRes.body.paths['/api/v1/internal/webhooks/payment']).toHaveProperty('post');
   });
 
   it('applies Helmet security headers and suppresses X-Powered-By on API endpoints', async () => {
