@@ -14,9 +14,9 @@
     "services/*"
   ],
   "scripts": {
-    "build": "npm run build --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "vitest run --coverage",
+    "build": "npm run build --workspace @ctbs/shared && npm run build --workspaces --if-present",
+    "typecheck": "npm run build --workspace @ctbs/shared && npm run typecheck --workspaces --if-present",
+    "test": "npm run build --workspace @ctbs/shared && vitest run --coverage",
     "lint": "eslint .",
     "lint:openapi": "redocly lint",
     "generate:openapi": "npm run openapi:generate --workspace @ctbs/shared && npm run generate:openapi --workspace @ctbs/api",
