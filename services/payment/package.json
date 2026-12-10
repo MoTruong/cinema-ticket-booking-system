@@ -10,7 +10,8 @@
     "db:migrate": "knex --knexfile ./knexfile.js migrate:latest",
     "db:rollback": "knex --knexfile ./knexfile.js migrate:rollback",
     "db:seed": "knex --knexfile ./knexfile.js seed:run",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
     "express": "^5.1.0",
