@@ -20,6 +20,9 @@ export interface PaymentEnv {
   internalApiKey: string;
   webhookSecret: string;
   webhookMaxAgeSeconds: number;
+  apiServiceUrl: string;
+  webhookTimeoutMs: number;
+  sessionTtlSeconds: number;
 }
 
 function emptyToUndefined(value: unknown): unknown {
@@ -52,6 +55,15 @@ const paymentEnvSchema = z
       message: 'must contain at least 32 non-padding characters',
     }),
     PAYMENT_WEBHOOK_MAX_AGE_SECONDS: positiveInteger(300, 86_400),
+    API_SERVICE_URL: z.preprocess(
+      emptyToUndefined,
+      z
+        .url()
+        .refine((value) => ['http:', 'https:'].includes(new URL(value).protocol))
+        .default('http://api:3000'),
+    ),
+    PAYMENT_WEBHOOK_TIMEOUT_MS: positiveInteger(3000, 30_000),
+    PAYMENT_SESSION_TTL_SECONDS: positiveInteger(900, 86_400),
   })
   .refine((env) => env.INTERNAL_API_KEY !== env.PAYMENT_WEBHOOK_SECRET, {
     message: 'must be independent from INTERNAL_API_KEY',
@@ -75,5 +87,8 @@ export function parsePaymentEnv(env: Record<string, string | undefined> = proces
     internalApiKey: result.data.INTERNAL_API_KEY,
     webhookSecret: result.data.PAYMENT_WEBHOOK_SECRET,
     webhookMaxAgeSeconds: result.data.PAYMENT_WEBHOOK_MAX_AGE_SECONDS,
+    apiServiceUrl: result.data.API_SERVICE_URL.replace(/\/$/, ''),
+    webhookTimeoutMs: result.data.PAYMENT_WEBHOOK_TIMEOUT_MS,
+    sessionTtlSeconds: result.data.PAYMENT_SESSION_TTL_SECONDS,
   };
 }

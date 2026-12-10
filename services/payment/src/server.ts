@@ -5,6 +5,8 @@ import { createApp } from './app.js';
 import { parsePaymentEnv } from './config/env.js';
 import { createDbClient } from './db/client.js';
 import { createLogger } from './logger.js';
+import { PaymentRepository } from './payments/repository.js';
+import { WebhookDispatcher } from './webhooks/dispatcher.js';
 
 export interface StartedPaymentServer {
   server: Server;
@@ -20,7 +22,25 @@ export async function startServer(
 
   try {
     await database.raw('select 1');
-    const app = createApp({ env, logger, database });
+    const repository = new PaymentRepository(database, env.internalApiKey);
+    const dispatcher = new WebhookDispatcher({
+      database,
+      logger,
+      secret: env.webhookSecret,
+      timeoutMs: env.webhookTimeoutMs,
+    });
+    const app = createApp({
+      env,
+      logger,
+      database,
+      paymentFlow: {
+        repository,
+        dispatcher,
+        internalApiKey: env.internalApiKey,
+        sessionTtlSeconds: env.sessionTtlSeconds,
+        webhookUrl: `${env.apiServiceUrl}/api/v1/webhooks/payments`,
+      },
+    });
     const server = await new Promise<Server>((resolve, reject) => {
       const listening = app.listen(env.port, '0.0.0.0', () => resolve(listening));
       listening.once('error', reject);
