@@ -1,26 +1,32 @@
 @import 'tailwindcss';
 
 :root {
-  --background: #0b0b0f;
-  --foreground: #f4f4f5;
-  --card: #131319;
-  --card-foreground: #f4f4f5;
-  --popover: #171721;
-  --popover-foreground: #f4f4f5;
-  --primary: #e11d48;
+  --background: #f8f3fd;
+  --foreground: #1f1530;
+  --card: #ffffff;
+  --card-foreground: #1f1530;
+  --popover: #ffffff;
+  --popover-foreground: #1f1530;
+  --primary: #6c3784;
   --primary-foreground: #ffffff;
-  --secondary: #23232f;
-  --secondary-foreground: #f4f4f5;
-  --muted: #1a1a23;
-  --muted-foreground: #a1a1aa;
-  --accent: #23232f;
-  --accent-foreground: #f4f4f5;
-  --destructive: #ef4444;
+  --secondary: #f1e8fa;
+  --secondary-foreground: #3b1f4a;
+  --muted: #f3edf9;
+  --muted-foreground: #6b6478;
+  --accent: #efe4f8;
+  --accent-foreground: #3b1f4a;
+  --destructive: #dc2626;
   --destructive-foreground: #ffffff;
-  --border: #282836;
-  --input: #3b3b4e;
-  --ring: #e11d48;
+  --border: #e6dcf0;
+  --input: #d8c8e8;
+  --ring: #6c3784;
   --radius: 0.625rem;
+}
+
+/* Aura Cinema brand purple, used directly by the booking screens (bg-brand, text-brand-dark) */
+@theme {
+  --color-brand: #6c3784;
+  --color-brand-dark: #552b68;
 }
 
 @theme inline {
