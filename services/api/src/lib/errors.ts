@@ -1,3 +1,4 @@
+import type { ValidationIssue } from '@ctbs/shared';
 import type { ErrorRequestHandler, Request, RequestHandler, Response } from 'express';
 import type { Logger } from 'pino';
 
@@ -5,6 +6,7 @@ export interface ApiErrorResponse {
   error: {
     code: string;
     message: string;
+    details?: ValidationIssue[];
   };
   requestId?: string;
 }
@@ -13,6 +15,7 @@ interface DuckTypedClientError {
   statusCode: number;
   code: string;
   publicMessage: string;
+  details?: ValidationIssue[];
 }
 
 interface BodyParserLikeError {
@@ -28,13 +31,22 @@ export class AppError extends Error {
   readonly statusCode: number;
   readonly code: string;
   readonly publicMessage: string;
+  readonly details?: ValidationIssue[];
 
-  constructor(statusCode: number, code: string, publicMessage: string) {
+  constructor(
+    statusCode: number,
+    code: string,
+    publicMessage: string,
+    details?: ValidationIssue[],
+  ) {
     super(publicMessage);
     this.name = 'AppError';
     this.statusCode = statusCode;
     this.code = code;
     this.publicMessage = publicMessage;
+    if (details !== undefined) {
+      this.details = details;
+    }
   }
 
   toResponseBody(requestId?: string): ApiErrorResponse {
@@ -42,6 +54,7 @@ export class AppError extends Error {
       error: {
         code: this.code,
         message: this.publicMessage,
+        ...(this.details !== undefined ? { details: this.details } : {}),
       },
       ...(requestId !== undefined ? { requestId } : {}),
     };
