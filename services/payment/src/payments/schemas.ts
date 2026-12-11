@@ -9,9 +9,9 @@ export const createPaymentSchema = z
     bookingCode: z
       .string()
       .trim()
-      .min(6)
+      .min(4)
       .max(16)
-      .regex(/^[A-Z0-9]+$/),
+      .regex(/^[A-Z0-9-]{4,16}$/),
     amount: z.number().int().positive().max(2_000_000_000),
     currency: z.literal('VND'),
   })

@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
+import { rateLimit } from 'express-rate-limit';
 import { createApiKeyMiddleware } from '../middleware/api-key.js';
 import type { WebhookDispatcher } from '../webhooks/dispatcher.js';
 import { PaymentRepository } from './repository.js';
@@ -36,11 +37,27 @@ export interface PaymentRoutesOptions {
   internalApiKey: string;
   sessionTtlSeconds: number;
   webhookUrl: string;
+  checkoutRateLimit?: number;
 }
 
 export function createPaymentRouter(options: PaymentRoutesOptions): Router {
   const router = Router();
+  router.use((_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
   const requireApiKey = createApiKeyMiddleware(options.internalApiKey);
+  const checkoutLimiter = rateLimit({
+    windowMs: 60_000,
+    limit: options.checkoutRateLimit ?? 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    handler: (_req, res) => {
+      res
+        .status(429)
+        .json({ error: { code: 'RATE_LIMITED', message: 'Too many checkout attempts' } });
+    },
+  });
 
   router.post('/sessions', requireApiKey, async (req, res, next) => {
     try {
@@ -91,7 +108,7 @@ export function createPaymentRouter(options: PaymentRoutesOptions): Router {
     }
   });
 
-  router.post('/sessions/:id/checkout', async (req, res, next) => {
+  router.post('/sessions/:id/checkout', checkoutLimiter, async (req, res, next) => {
     try {
       const id = paymentIdSchema.safeParse(req.params.id);
       const body = checkoutSchema.safeParse(req.body);
@@ -123,6 +140,13 @@ export function createPaymentRouter(options: PaymentRoutesOptions): Router {
       if (result.kind === 'conflict') {
         res.status(409).json({
           error: { code: 'INVALID_PAYMENT_STATE', message: 'Payment is already terminal' },
+          payment: toPaymentDto(result.payment),
+        });
+        return;
+      }
+      if (result.kind === 'booking_already_paid') {
+        res.status(409).json({
+          error: { code: 'BOOKING_ALREADY_PAID', message: 'Booking is already paid' },
           payment: toPaymentDto(result.payment),
         });
         return;

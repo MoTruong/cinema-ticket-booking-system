@@ -5,15 +5,18 @@ import { WebhookDispatcher } from '../src/webhooks/dispatcher.js';
 
 function fakeDatabase(delivery: Record<string, unknown>) {
   const updates: Record<string, unknown>[] = [];
-  const database = vi.fn(() => ({
-    where: vi.fn(() => ({
+  const database = vi.fn(() => {
+    const query = {
       first: vi.fn().mockResolvedValue(delivery),
       update: vi.fn((value) => {
         updates.push(value);
         return Promise.resolve(1);
       }),
-    })),
-  }));
+      whereNot: vi.fn(() => query),
+    };
+    return { where: vi.fn(() => query) };
+  });
+  Object.assign(database, { raw: vi.fn((value: string) => value) });
   return { database: database as never, updates };
 }
 
@@ -26,7 +29,7 @@ describe('WebhookDispatcher', () => {
     const { database, updates } = fakeDatabase({
       id: 'delivery-1',
       event_id: eventId,
-      target_url: 'http://api:3000/api/v1/webhooks/payments',
+      target_url: 'http://api:3000/api/v1/internal/webhooks/payment',
       payload,
       status: 'pending',
       attempt_count: 0,
@@ -51,14 +54,14 @@ describe('WebhookDispatcher', () => {
       .update(rawBody)
       .digest('hex');
     expect(init.headers['X-Webhook-Signature']).toBe(expected);
-    expect(updates[0]).toMatchObject({ status: 'delivered', attempt_count: 1 });
+    expect(updates[0]).toMatchObject({ status: 'delivered', attempt_count: 'attempt_count + 1' });
   });
 
   it('persists failure metadata without throwing or changing the payment', async () => {
     const { database, updates } = fakeDatabase({
       id: 'delivery-1',
       event_id: eventId,
-      target_url: 'http://api:3000/api/v1/webhooks/payments',
+      target_url: 'http://api:3000/api/v1/internal/webhooks/payment',
       payload,
       status: 'pending',
       attempt_count: 0,
@@ -73,7 +76,7 @@ describe('WebhookDispatcher', () => {
     await expect(dispatcher.dispatch('delivery-1', 'request-123')).resolves.toBe(false);
     expect(updates[0]).toMatchObject({
       status: 'failed',
-      attempt_count: 1,
+      attempt_count: 'attempt_count + 1',
       last_http_status: 503,
       last_error: 'non_success_response',
     });
@@ -83,7 +86,7 @@ describe('WebhookDispatcher', () => {
     const { database, updates } = fakeDatabase({
       id: 'delivery-1',
       event_id: eventId,
-      target_url: 'http://api:3000/api/v1/webhooks/payments',
+      target_url: 'http://api:3000/api/v1/internal/webhooks/payment',
       payload,
       status: 'pending',
       attempt_count: 0,
@@ -102,5 +105,52 @@ describe('WebhookDispatcher', () => {
     });
     await expect(dispatcher.dispatch('delivery-1', 'request-123')).resolves.toBe(false);
     expect(updates[0]).toMatchObject({ status: 'failed', last_error: 'timeout' });
+  });
+
+  it('keeps an acknowledged webhook out of the failure path when its outbox update fails', async () => {
+    const database = vi.fn(() => ({
+      where: vi.fn(() => ({
+        first: vi.fn().mockResolvedValue({
+          id: 'delivery-1',
+          event_id: eventId,
+          target_url: 'http://api',
+          payload,
+          status: 'pending',
+          attempt_count: 0,
+        }),
+        whereNot: vi.fn(() => ({
+          update: vi.fn().mockRejectedValue(new Error('database unavailable')),
+        })),
+      })),
+    }));
+    Object.assign(database, { raw: vi.fn((value: string) => value) });
+    const dispatcher = new WebhookDispatcher({
+      database: database as never,
+      secret,
+      timeoutMs: 1000,
+      logger: createLogger({ level: 'silent' }),
+      fetchImpl: vi.fn().mockResolvedValue({ ok: true, status: 204, body: { cancel: vi.fn() } }),
+    });
+    await expect(dispatcher.dispatch('delivery-1', 'request-123')).resolves.toBe(false);
+  });
+
+  it('handles a fetch network error and records it without throwing', async () => {
+    const { database, updates } = fakeDatabase({
+      id: 'delivery-1',
+      event_id: eventId,
+      target_url: 'http://api',
+      payload,
+      status: 'pending',
+      attempt_count: 0,
+    });
+    const dispatcher = new WebhookDispatcher({
+      database,
+      secret,
+      timeoutMs: 1000,
+      logger: createLogger({ level: 'silent' }),
+      fetchImpl: vi.fn().mockRejectedValue(new Error('offline')),
+    });
+    await expect(dispatcher.dispatch('delivery-1', 'request-123')).resolves.toBe(false);
+    expect(updates[0]).toMatchObject({ status: 'failed', last_error: 'network' });
   });
 });

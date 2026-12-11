@@ -9,6 +9,7 @@ import { PaymentRepository } from '../src/payments/repository.js';
 import { WebhookDispatcher } from '../src/webhooks/dispatcher.js';
 
 const internalApiKey = 'integration-internal-api-key';
+const checkoutSecret = 'integration-checkout-secret-that-is-32-bytes';
 const webhookSecret = 'integration-webhook-secret-at-least-32-bytes';
 const bookingId = '825c5e20-0f85-46e4-8307-c25ba56818f4';
 
@@ -29,7 +30,7 @@ describe('payment lifecycle with PostgreSQL', () => {
       logger,
       database,
       paymentFlow: {
-        repository: new PaymentRepository(database, internalApiKey),
+        repository: new PaymentRepository(database, checkoutSecret),
         dispatcher: new WebhookDispatcher({
           database,
           logger,
@@ -39,7 +40,7 @@ describe('payment lifecycle with PostgreSQL', () => {
         }),
         internalApiKey,
         sessionTtlSeconds: 900,
-        webhookUrl: 'http://api:3000/api/v1/webhooks/payments',
+        webhookUrl: 'http://api:3000/api/v1/internal/webhooks/payment',
       },
     });
   });
@@ -59,7 +60,7 @@ describe('payment lifecycle with PostgreSQL', () => {
       .post('/payments/sessions')
       .set('X-API-Key', internalApiKey)
       .set('Idempotency-Key', idempotencyKey)
-      .send({ bookingId, bookingCode: 'BK123456', amount: 210000, currency: 'VND' });
+      .send({ bookingId, bookingCode: 'CNM-8X4K2P9Q', amount: 210000, currency: 'VND' });
   }
 
   it('persists creation and returns the same response capability for an idempotent retry', async () => {
@@ -80,8 +81,62 @@ describe('payment lifecycle with PostgreSQL', () => {
       .post('/payments/sessions')
       .set('X-API-Key', internalApiKey)
       .set('Idempotency-Key', 'integration-create-001')
-      .send({ bookingId, bookingCode: 'BK123456', amount: 220000, currency: 'VND' });
+      .send({ bookingId, bookingCode: 'CNM-8X4K2P9Q', amount: 220000, currency: 'VND' });
     expect(conflict.status).toBe(409);
+  });
+
+  it('returns EXPIRED for the first and every later checkout after expiry', async () => {
+    const created = await createPayment();
+    await database('payment_transactions')
+      .where({ id: created.body.paymentId })
+      .update({ expires_at: new Date(Date.now() - 1000) });
+    const checkout = () =>
+      request(app)
+        .post(`/payments/sessions/${created.body.paymentId}/checkout`)
+        .set('Authorization', `Bearer ${created.body.checkoutToken}`)
+        .send({ outcome: 'SUCCESS' });
+    await checkout()
+      .expect(409)
+      .expect(({ body }) => expect(body.error.code).toBe('PAYMENT_EXPIRED'));
+    await checkout()
+      .expect(409)
+      .expect(({ body }) => expect(body.error.code).toBe('PAYMENT_EXPIRED'));
+    const fetched = await request(app)
+      .get(`/payments/sessions/${created.body.paymentId}`)
+      .set('X-API-Key', internalApiKey)
+      .expect(200);
+    expect(fetched.body.status).toBe('EXPIRED');
+  });
+
+  it('returns the existing terminal payment for a same-outcome idempotent checkout', async () => {
+    const created = await createPayment();
+    const checkout = () =>
+      request(app)
+        .post(`/payments/sessions/${created.body.paymentId}/checkout`)
+        .set('Authorization', `Bearer ${created.body.checkoutToken}`)
+        .send({ outcome: 'SUCCESS' });
+    await checkout().expect(200);
+    await checkout().expect(200);
+    expect(
+      await database('webhook_deliveries').where({ transaction_id: created.body.paymentId }),
+    ).toHaveLength(1);
+    expect(webhookFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('maps the succeeded-booking unique index violation to 409', async () => {
+    const first = await createPayment('integration-booking-paid-first');
+    const second = await createPayment('integration-booking-paid-second');
+    await request(app)
+      .post(`/payments/sessions/${first.body.paymentId}/checkout`)
+      .set('Authorization', `Bearer ${first.body.checkoutToken}`)
+      .send({ outcome: 'SUCCESS' })
+      .expect(200);
+    const conflict = await request(app)
+      .post(`/payments/sessions/${second.body.paymentId}/checkout`)
+      .set('Authorization', `Bearer ${second.body.checkoutToken}`)
+      .send({ outcome: 'SUCCESS' })
+      .expect(409);
+    expect(conflict.body.error.code).toBe('BOOKING_ALREADY_PAID');
   });
 
   it('allows only one terminal outcome under concurrent checkout and emits one event', async () => {
