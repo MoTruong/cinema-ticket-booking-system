@@ -1,0 +1,682 @@
+import { randomUUID } from 'node:crypto';
+import { isIP } from 'node:net';
+import type {
+  CreateShowtimeRequest,
+  DayType,
+  HoldSeatsResponse,
+  PricingRule,
+  ScreenFormat,
+  SeatAvailabilityStatus,
+  SeatType,
+  Showtime,
+  ShowtimeSeatItem,
+  ShowtimeSeatMapResponse,
+  ShowtimeStatus,
+  TimeSlot,
+} from '@ctbs/shared';
+import type { Knex } from 'knex';
+import type { SeatHoldPolicyConfig } from '../config/env.js';
+import { AppError } from '../lib/errors.js';
+import { validateSeatSelection, type SeatLayoutNode } from '../lib/orphan-seat.js';
+import { resolveShowtimeSeatPricesVnd } from '../lib/pricing-resolver.js';
+import { assertValidShowtimeStatusTransition } from '../lib/showtime-status.js';
+import { toIsoDate, toIsoDateTime, toNullableIsoDate } from '../lib/sql.js';
+import { getVnDateParts } from '../lib/time-slot.js';
+
+export const DEFAULT_SEAT_HOLD_POLICY: SeatHoldPolicyConfig = {
+  holdTtlSeconds: 600,
+  rateLimitWindowMs: 60_000,
+  rateLimitMax: 20,
+  maxActiveSeatsPerUser: 8,
+  maxActiveSeatsPerIp: 16,
+};
+
+export interface HoldSeatsInput {
+  showtimeId: string;
+  seatIds: readonly string[];
+  holdToken?: string;
+  userId?: string;
+  ipAddress?: string;
+}
+
+export interface CreateShowtimeInput extends CreateShowtimeRequest {
+  createdBy: string;
+}
+
+export interface SeatHoldsShowtimesRepository {
+  getShowtimeSeatMap(
+    showtimeId: string,
+    holdToken?: string,
+  ): Promise<ShowtimeSeatMapResponse | null>;
+  holdSeats(input: HoldSeatsInput): Promise<HoldSeatsResponse>;
+  releaseSeatHolds(holdToken: string): Promise<number>;
+  getShowtimeCinemaId(showtimeId: string): Promise<string | null>;
+  createShowtime(input: CreateShowtimeInput): Promise<Showtime>;
+  updateShowtimeStatus(showtimeId: string, status: ShowtimeStatus): Promise<Showtime>;
+}
+
+interface ShowtimeRow {
+  id: string;
+  movie_id: string;
+  cinema_id: string;
+  screen_id: string;
+  format: ScreenFormat;
+  starts_at: Date | string;
+  ends_at: Date | string;
+  status: ShowtimeStatus;
+  created_by: string | null;
+  created_at: Date | string;
+  updated_at: Date | string;
+}
+
+interface ShowtimeScreenHeaderRow {
+  id: string;
+  cinema_id: string;
+  screen_id: string;
+  format: ScreenFormat;
+  starts_at: Date | string;
+  screen_name: string;
+  row_count: number;
+  col_count: number;
+}
+
+interface SeatOccupancyRow {
+  seat_id: string;
+  row_label: string;
+  seat_number: number;
+  seat_code: string;
+  grid_row: number;
+  grid_col: number;
+  seat_type: SeatType;
+  pair_group_code: string | null;
+  active_hold_token: string | null;
+  active_booking_seat_id: string | null;
+}
+
+interface PricingRuleRow {
+  id: string;
+  name: string;
+  cinema_id: string | null;
+  format: ScreenFormat;
+  seat_type: SeatType;
+  day_type: DayType;
+  time_slot: TimeSlot;
+  price_vnd: number;
+  effective_from: Date | string;
+  effective_to: Date | string | null;
+  priority: number;
+  is_active: boolean;
+  created_at: Date | string;
+  updated_at: Date | string;
+}
+
+interface HolidayRow {
+  holiday_date: Date | string;
+}
+
+interface CinemaLookupRow {
+  id: string;
+  is_active: boolean;
+}
+
+interface ScreenLookupRow {
+  id: string;
+  cinema_id: string;
+  supported_formats: string[];
+  is_active: boolean;
+}
+
+function getPgErrorCode(err: unknown): string | undefined {
+  if (typeof err !== 'object' || err === null) {
+    return undefined;
+  }
+  const record = err as { code?: unknown; cause?: unknown };
+  if (typeof record.code === 'string') {
+    return record.code;
+  }
+  if (typeof record.cause === 'object' && record.cause !== null) {
+    const causeCode = (record.cause as { code?: unknown }).code;
+    if (typeof causeCode === 'string') {
+      return causeCode;
+    }
+  }
+  return undefined;
+}
+
+function normalizeClientIp(rawIp: string | undefined): string | null {
+  if (!rawIp) {
+    return null;
+  }
+  const trimmed = rawIp.trim();
+  const normalized = trimmed.startsWith('::ffff:') ? trimmed.slice(7) : trimmed;
+  return isIP(normalized) !== 0 ? normalized : null;
+}
+
+function mapPricingRuleRow(row: PricingRuleRow): PricingRule {
+  return {
+    id: row.id,
+    name: row.name,
+    cinemaId: row.cinema_id,
+    format: row.format,
+    seatType: row.seat_type,
+    dayType: row.day_type,
+    timeSlot: row.time_slot,
+    priceVnd: Number(row.price_vnd),
+    effectiveFrom: toIsoDate(row.effective_from),
+    effectiveTo: toNullableIsoDate(row.effective_to),
+    priority: Number(row.priority),
+    isActive: Boolean(row.is_active),
+    createdAt: toIsoDateTime(row.created_at),
+    updatedAt: toIsoDateTime(row.updated_at),
+  };
+}
+
+function mapShowtimeRow(row: ShowtimeRow): Showtime {
+  return {
+    id: row.id,
+    movieId: row.movie_id,
+    cinemaId: row.cinema_id,
+    screenId: row.screen_id,
+    format: row.format,
+    startsAt: toIsoDateTime(row.starts_at),
+    endsAt: toIsoDateTime(row.ends_at),
+    status: row.status,
+    createdAt: toIsoDateTime(row.created_at),
+    updatedAt: toIsoDateTime(row.updated_at),
+  };
+}
+
+function selectPricingRuleColumns(db: Knex) {
+  return [
+    'id',
+    'name',
+    'cinema_id',
+    'format',
+    'seat_type',
+    'day_type',
+    'time_slot',
+    'price_vnd',
+    db.raw("to_char(effective_from, 'YYYY-MM-DD') as effective_from"),
+    db.raw("to_char(effective_to, 'YYYY-MM-DD') as effective_to"),
+    'priority',
+    'is_active',
+    'created_at',
+    'updated_at',
+  ];
+}
+
+async function queryScreenSeatsWithOccupancy(
+  db: Knex | Knex.Transaction,
+  showtimeId: string,
+  screenId: string,
+  nowIso: string,
+): Promise<SeatOccupancyRow[]> {
+  return db<SeatOccupancyRow>('seats as s')
+    .select(
+      's.id as seat_id',
+      's.row_label',
+      's.seat_number',
+      's.seat_code',
+      's.grid_row',
+      's.grid_col',
+      's.seat_type',
+      's.pair_group_code',
+      'sh.hold_token as active_hold_token',
+      'bs.id as active_booking_seat_id',
+    )
+    .leftJoin('seat_holds as sh', function joinActiveHold() {
+      this.on('sh.seat_id', '=', 's.id')
+        .andOnVal('sh.showtime_id', '=', showtimeId)
+        .andOnVal('sh.expires_at', '>', nowIso);
+    })
+    .leftJoin('booking_seats as bs', function joinActiveBookingSeat() {
+      this.on('bs.seat_id', '=', 's.id')
+        .andOnVal('bs.showtime_id', '=', showtimeId)
+        .andOnIn('bs.status', ['pending_payment', 'confirmed']);
+    })
+    .where('s.screen_id', screenId)
+    .andWhere('s.is_active', true)
+    .orderBy('s.grid_row', 'asc')
+    .orderBy('s.grid_col', 'asc');
+}
+
+/**
+ * Create a Knex-backed repository for showtime seat maps, atomic seat holds, and showtime lifecycle ops.
+ */
+export function createKnexSeatHoldsShowtimesRepository(
+  db: Knex,
+  policy: SeatHoldPolicyConfig = DEFAULT_SEAT_HOLD_POLICY,
+): SeatHoldsShowtimesRepository {
+  return {
+    async getShowtimeSeatMap(showtimeId, holdToken) {
+      const header = await db('showtimes')
+        .join('screens', 'screens.id', 'showtimes.screen_id')
+        .select<ShowtimeScreenHeaderRow>(
+          'showtimes.id',
+          'showtimes.cinema_id',
+          'showtimes.screen_id',
+          'showtimes.format',
+          'showtimes.starts_at',
+          'screens.name as screen_name',
+          'screens.row_count',
+          'screens.col_count',
+        )
+        .where('showtimes.id', showtimeId)
+        .first();
+
+      if (!header) {
+        return null;
+      }
+
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const vnDate = getVnDateParts(header.starts_at).date;
+
+      const [seatRows, pricingRows, holidayRows] = await Promise.all([
+        queryScreenSeatsWithOccupancy(db, showtimeId, header.screen_id, nowIso),
+        db<PricingRuleRow>('pricing_rules')
+          .select(...selectPricingRuleColumns(db))
+          .where('is_active', true)
+          .andWhere('format', header.format)
+          .where((qb) => {
+            qb.whereNull('cinema_id').orWhere('cinema_id', header.cinema_id);
+          }),
+        db('holidays')
+          .select<HolidayRow[]>(db.raw("to_char(holiday_date, 'YYYY-MM-DD') as holiday_date"))
+          .where('holiday_date', vnDate),
+      ]);
+
+      const pricingRules = pricingRows.map(mapPricingRuleRow);
+      const holidayDates = new Set(holidayRows.map((row) => toIsoDate(row.holiday_date)));
+      const pricesByType = resolveShowtimeSeatPricesVnd({
+        cinemaId: header.cinema_id,
+        format: header.format,
+        startsAt: header.starts_at,
+        pricingRules,
+        holidayDates,
+      });
+
+      const seats: ShowtimeSeatItem[] = seatRows.map((row) => {
+        const priceVnd = pricesByType[row.seat_type];
+        if (priceVnd === undefined) {
+          throw new AppError(
+            422,
+            'PRICING_NOT_CONFIGURED',
+            `Ticket pricing is not configured for ${row.seat_type} seats`,
+          );
+        }
+
+        const status: SeatAvailabilityStatus = row.active_booking_seat_id
+          ? 'booked'
+          : row.active_hold_token
+            ? 'held'
+            : 'available';
+
+        return {
+          seatId: row.seat_id,
+          rowLabel: row.row_label,
+          seatNumber: Number(row.seat_number),
+          seatCode: row.seat_code,
+          gridRow: Number(row.grid_row),
+          gridCol: Number(row.grid_col),
+          seatType: row.seat_type,
+          pairGroupCode: row.pair_group_code,
+          status,
+          priceVnd,
+          heldByCurrentSession: Boolean(
+            holdToken && status === 'held' && row.active_hold_token === holdToken,
+          ),
+        };
+      });
+
+      return {
+        showtimeId: header.id,
+        screenId: header.screen_id,
+        screenName: header.screen_name,
+        rowCount: Number(header.row_count),
+        colCount: Number(header.col_count),
+        seats,
+        serverTime: nowIso,
+      };
+    },
+
+    async holdSeats(input) {
+      const normalizedIp = normalizeClientIp(input.ipAddress);
+
+      return db.transaction(async (trx) => {
+        const now = new Date();
+        const nowIso = now.toISOString();
+
+        // Lock showtime row so concurrent holds serialize orphan-seat & status checks cleanly.
+        const showtime = await trx<ShowtimeRow>('showtimes')
+          .select('id', 'cinema_id', 'screen_id', 'format', 'starts_at', 'ends_at', 'status')
+          .where('id', input.showtimeId)
+          .forUpdate()
+          .first();
+
+        if (!showtime) {
+          throw new AppError(404, 'SHOWTIME_NOT_FOUND', 'Showtime not found');
+        }
+        if (showtime.status !== 'on_sale') {
+          throw new AppError(409, 'SHOWTIME_NOT_ON_SALE', 'Showtime is not currently on sale');
+        }
+        if (new Date(showtime.starts_at).getTime() <= now.getTime()) {
+          throw new AppError(409, 'SHOWTIME_ALREADY_STARTED', 'Showtime has already started');
+        }
+
+        const holdToken = input.holdToken ?? randomUUID();
+        const seatRows = await queryScreenSeatsWithOccupancy(
+          trx,
+          input.showtimeId,
+          showtime.screen_id,
+          nowIso,
+        );
+
+        const seatMap = new Map(seatRows.map((row) => [row.seat_id, row]));
+        for (const requestedSeatId of input.seatIds) {
+          if (!seatMap.has(requestedSeatId)) {
+            throw new AppError(
+              400,
+              'INVALID_SEAT_SELECTION',
+              'One or more selected seats do not belong to this screen or are inactive',
+            );
+          }
+        }
+
+        const conflictingCodes: string[] = [];
+        for (const requestedSeatId of input.seatIds) {
+          const seat = seatMap.get(requestedSeatId)!;
+          const heldByOther =
+            seat.active_hold_token !== null && seat.active_hold_token !== holdToken;
+          if (seat.active_booking_seat_id !== null || heldByOther) {
+            conflictingCodes.push(seat.seat_code);
+          }
+        }
+        if (conflictingCodes.length > 0) {
+          throw new AppError(
+            409,
+            'SEAT_ALREADY_HELD',
+            `One or more selected seats are already held or booked (${conflictingCodes.join(', ')})`,
+          );
+        }
+
+        const layoutNodes: SeatLayoutNode[] = seatRows.map((row) => ({
+          seatId: row.seat_id,
+          rowLabel: row.row_label,
+          seatCode: row.seat_code,
+          gridRow: Number(row.grid_row),
+          gridCol: Number(row.grid_col),
+          seatType: row.seat_type,
+          pairGroupCode: row.pair_group_code,
+          isOccupiedByOther: Boolean(
+            row.active_booking_seat_id !== null ||
+            (row.active_hold_token !== null && row.active_hold_token !== holdToken),
+          ),
+        }));
+
+        const violation = validateSeatSelection(layoutNodes, input.seatIds);
+        if (violation) {
+          throw new AppError(422, violation.code, violation.message, violation.details);
+        }
+
+        // Anti-ghost-holding caps across other active holds held by the same user or IP.
+        if (input.userId) {
+          const userHoldRow = await trx('seat_holds')
+            .where('user_id', input.userId)
+            .andWhere('expires_at', '>', nowIso)
+            .andWhereNot('hold_token', holdToken)
+            .count<{ count: string | number }>('* as count')
+            .first();
+          const activeOtherForUser = Number(userHoldRow?.count ?? 0);
+          if (activeOtherForUser + input.seatIds.length > policy.maxActiveSeatsPerUser) {
+            throw new AppError(
+              429,
+              'SEAT_HOLD_LIMIT_EXCEEDED',
+              'Active seat hold limit exceeded for this account',
+            );
+          }
+        } else if (normalizedIp) {
+          const ipHoldRow = await trx('seat_holds')
+            .where('ip_address', normalizedIp)
+            .andWhere('expires_at', '>', nowIso)
+            .andWhereNot('hold_token', holdToken)
+            .count<{ count: string | number }>('* as count')
+            .first();
+          const activeOtherForIp = Number(ipHoldRow?.count ?? 0);
+          if (activeOtherForIp + input.seatIds.length > policy.maxActiveSeatsPerIp) {
+            throw new AppError(
+              429,
+              'SEAT_HOLD_LIMIT_EXCEEDED',
+              'Active seat hold limit exceeded for this network',
+            );
+          }
+        }
+
+        // Preserve existing unexpired hold deadline when updating seat selection within the same holdToken.
+        const existingSessionHold = await trx<{ expires_at: Date | string }>('seat_holds')
+          .select('expires_at')
+          .where('showtime_id', input.showtimeId)
+          .andWhere('hold_token', holdToken)
+          .andWhere('expires_at', '>', nowIso)
+          .orderBy('expires_at', 'asc')
+          .first();
+
+        const expiresAt = existingSessionHold
+          ? new Date(existingSessionHold.expires_at)
+          : new Date(now.getTime() + policy.holdTtlSeconds * 1000);
+        const expiresAtIso = expiresAt.toISOString();
+
+        const sortedSeatIds = [...input.seatIds].sort();
+
+        // Release any seats previously held by this holdToken that were deselected.
+        await trx('seat_holds')
+          .where('showtime_id', input.showtimeId)
+          .andWhere('hold_token', holdToken)
+          .whereNotIn('seat_id', sortedSeatIds)
+          .del();
+
+        try {
+          const rowsToInsert = sortedSeatIds.map((seatId) => ({
+            showtime_id: input.showtimeId,
+            seat_id: seatId,
+            hold_token: holdToken,
+            user_id: input.userId ?? null,
+            ip_address: normalizedIp,
+            expires_at: expiresAtIso,
+          }));
+
+          const upsertResult = await trx.raw<{ rows: Array<{ seat_id: string }> }>(
+            `
+              INSERT INTO seat_holds (showtime_id, seat_id, hold_token, user_id, ip_address, expires_at)
+              SELECT
+                r.showtime_id,
+                r.seat_id,
+                r.hold_token,
+                r.user_id,
+                r.ip_address,
+                r.expires_at
+              FROM jsonb_to_recordset(?::jsonb) AS r(
+                showtime_id uuid,
+                seat_id uuid,
+                hold_token uuid,
+                user_id uuid,
+                ip_address inet,
+                expires_at timestamptz
+              )
+              ON CONFLICT (showtime_id, seat_id) DO UPDATE
+                SET hold_token = EXCLUDED.hold_token,
+                    user_id = EXCLUDED.user_id,
+                    ip_address = EXCLUDED.ip_address,
+                    expires_at = EXCLUDED.expires_at,
+                    created_at = NOW()
+                WHERE seat_holds.expires_at <= ?
+                   OR seat_holds.hold_token = EXCLUDED.hold_token
+              RETURNING seat_id
+            `,
+            [JSON.stringify(rowsToInsert), nowIso],
+          );
+
+          if (upsertResult.rows.length !== sortedSeatIds.length) {
+            throw new AppError(
+              409,
+              'SEAT_ALREADY_HELD',
+              'One or more selected seats are already held or booked',
+            );
+          }
+        } catch (err) {
+          if (getPgErrorCode(err) === '23505') {
+            throw new AppError(
+              409,
+              'SEAT_ALREADY_HELD',
+              'One or more selected seats are already held or booked',
+            );
+          }
+          throw err;
+        }
+
+        return {
+          holdToken,
+          showtimeId: input.showtimeId,
+          seatIds: [...input.seatIds],
+          expiresAt: expiresAtIso,
+        };
+      });
+    },
+
+    async releaseSeatHolds(holdToken) {
+      return db('seat_holds').where('hold_token', holdToken).del();
+    },
+
+    async getShowtimeCinemaId(showtimeId) {
+      const row = await db<{ cinema_id: string }>('showtimes')
+        .select('cinema_id')
+        .where('id', showtimeId)
+        .first();
+      return row?.cinema_id ?? null;
+    },
+
+    async createShowtime(input) {
+      const [movie, cinema, screen] = await Promise.all([
+        db<{ id: string }>('movies').select('id').where('id', input.movieId).first(),
+        db<CinemaLookupRow>('cinemas')
+          .select('id', 'is_active')
+          .where('id', input.cinemaId)
+          .first(),
+        db<ScreenLookupRow>('screens')
+          .select('id', 'cinema_id', 'supported_formats', 'is_active')
+          .where('id', input.screenId)
+          .first(),
+      ]);
+
+      if (!movie) {
+        throw new AppError(404, 'MOVIE_NOT_FOUND', 'Movie not found');
+      }
+      if (!cinema) {
+        throw new AppError(404, 'CINEMA_NOT_FOUND', 'Cinema not found');
+      }
+      if (!cinema.is_active) {
+        throw new AppError(400, 'CINEMA_INACTIVE', 'Cannot schedule showtime for inactive cinema');
+      }
+      if (!screen) {
+        throw new AppError(404, 'SCREEN_NOT_FOUND', 'Screen not found');
+      }
+      if (screen.cinema_id !== input.cinemaId) {
+        throw new AppError(
+          400,
+          'SCREEN_CINEMA_MISMATCH',
+          'Screen does not belong to the specified cinema',
+        );
+      }
+      if (!screen.is_active) {
+        throw new AppError(400, 'SCREEN_INACTIVE', 'Cannot schedule showtime in inactive screen');
+      }
+      if (!screen.supported_formats.includes(input.format)) {
+        throw new AppError(
+          400,
+          'UNSUPPORTED_SCREEN_FORMAT',
+          `Screen does not support ${input.format} format`,
+        );
+      }
+
+      const overlapping = await db<{ id: string }>('showtimes')
+        .select('id')
+        .where('screen_id', input.screenId)
+        .andWhereNot('status', 'cancelled')
+        .andWhere('starts_at', '<', input.endsAt)
+        .andWhere('ends_at', '>', input.startsAt)
+        .first();
+
+      if (overlapping) {
+        throw new AppError(
+          409,
+          'SHOWTIME_OVERLAP',
+          'Showtime overlaps an existing screening on this screen',
+        );
+      }
+
+      try {
+        const [inserted] = await db<ShowtimeRow>('showtimes')
+          .insert({
+            movie_id: input.movieId,
+            cinema_id: input.cinemaId,
+            screen_id: input.screenId,
+            format: input.format,
+            starts_at: input.startsAt,
+            ends_at: input.endsAt,
+            status: 'draft',
+            created_by: input.createdBy,
+          })
+          .returning('*');
+
+        if (!inserted) {
+          throw new Error('Insert showtime did not return a row');
+        }
+
+        return mapShowtimeRow(inserted);
+      } catch (err) {
+        if (getPgErrorCode(err) === '23P01') {
+          throw new AppError(
+            409,
+            'SHOWTIME_OVERLAP',
+            'Showtime overlaps an existing screening on this screen',
+          );
+        }
+        throw err;
+      }
+    },
+
+    async updateShowtimeStatus(showtimeId, status) {
+      return db.transaction(async (trx) => {
+        const existing = await trx<ShowtimeRow>('showtimes')
+          .select('*')
+          .where('id', showtimeId)
+          .forUpdate()
+          .first();
+
+        if (!existing) {
+          throw new AppError(404, 'SHOWTIME_NOT_FOUND', 'Showtime not found');
+        }
+
+        assertValidShowtimeStatusTransition(existing.status, status);
+
+        const [updated] = await trx<ShowtimeRow>('showtimes')
+          .where('id', showtimeId)
+          .update({
+            status,
+            updated_at: trx.fn.now(),
+          })
+          .returning('*');
+
+        if (!updated) {
+          throw new AppError(404, 'SHOWTIME_NOT_FOUND', 'Showtime not found');
+        }
+
+        if (status === 'cancelled') {
+          await trx('seat_holds').where('showtime_id', showtimeId).del();
+        }
+
+        return mapShowtimeRow(updated);
+      });
+    },
+  };
+}
