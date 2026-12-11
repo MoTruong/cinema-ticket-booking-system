@@ -22,7 +22,7 @@ export async function startServer(
 
   try {
     await database.raw('select 1');
-    const repository = new PaymentRepository(database, env.internalApiKey);
+    const repository = new PaymentRepository(database, env.checkoutTokenSecret);
     const dispatcher = new WebhookDispatcher({
       database,
       logger,
@@ -38,7 +38,8 @@ export async function startServer(
         dispatcher,
         internalApiKey: env.internalApiKey,
         sessionTtlSeconds: env.sessionTtlSeconds,
-        webhookUrl: `${env.apiServiceUrl}/api/v1/webhooks/payments`,
+        webhookUrl: `${env.apiServiceUrl}/api/v1/internal/webhooks/payment`,
+        checkoutRateLimit: env.checkoutRateLimit,
       },
     });
     const server = await new Promise<Server>((resolve, reject) => {

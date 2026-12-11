@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomUUID } from 'node:crypto';
+import type { PaymentWebhookPayload } from '@ctbs/shared';
 import type { Knex } from 'knex';
 import type { CreatePaymentInput, CheckoutOutcome } from './schemas.js';
 import type { PaymentRow, StoredPaymentStatus } from './types.js';
@@ -27,6 +28,7 @@ export type CheckoutResult =
   | { kind: 'existing'; payment: PaymentRow }
   | { kind: 'conflict'; payment: PaymentRow }
   | { kind: 'expired'; payment: PaymentRow }
+  | { kind: 'booking_already_paid'; payment: PaymentRow }
   | { kind: 'not_found' };
 
 export class PaymentRepository {
@@ -37,7 +39,7 @@ export class PaymentRepository {
 
   private tokenFor(paymentId: string, idempotencyKey: string): string {
     return createHmac('sha256', this.checkoutSecret)
-      .update(`${paymentId}.${idempotencyKey}`, 'utf8')
+      .update(`checkout:v1:${paymentId}.${idempotencyKey}`, 'utf8')
       .digest('base64url');
   }
 
@@ -100,7 +102,20 @@ export class PaymentRepository {
   }
 
   async getById(id: string): Promise<PaymentRow | undefined> {
-    return this.db<PaymentRow>('payment_transactions').where({ id }).first();
+    return this.db.transaction(async (trx) => {
+      const payment = await trx<PaymentRow>('payment_transactions')
+        .where({ id })
+        .forUpdate()
+        .first();
+      if (payment?.status === 'pending' && new Date(payment.expires_at).getTime() <= Date.now()) {
+        const [expired] = await trx<PaymentRow>('payment_transactions')
+          .where({ id, status: 'pending' })
+          .update({ status: 'expired', completed_at: new Date(), updated_at: new Date() })
+          .returning('*');
+        return expired ?? { ...payment, status: 'expired', completed_at: new Date() };
+      }
+      return payment;
+    });
   }
 
   async checkout(
@@ -110,59 +125,79 @@ export class PaymentRepository {
     requestId: string,
     targetUrl: string,
   ): Promise<CheckoutResult> {
-    return this.db.transaction(async (trx) => {
-      const payment = await trx<PaymentRow>('payment_transactions')
-        .where({ id, checkout_token_hash: hashCheckoutToken(checkoutToken) })
-        .forUpdate()
-        .first();
-      if (!payment) return { kind: 'not_found' };
-      const desired = outcomeStatus[outcome];
-      if (payment.status === 'pending' && new Date(payment.expires_at).getTime() <= Date.now()) {
-        const [expired] = await trx<PaymentRow>('payment_transactions')
+    try {
+      return await this.db.transaction(async (trx) => {
+        const payment = await trx<PaymentRow>('payment_transactions')
+          .where({ id, checkout_token_hash: hashCheckoutToken(checkoutToken) })
+          .forUpdate()
+          .first();
+        if (!payment) return { kind: 'not_found' };
+        const desired = outcomeStatus[outcome];
+        if (payment.status === 'pending' && new Date(payment.expires_at).getTime() <= Date.now()) {
+          const [expired] = await trx<PaymentRow>('payment_transactions')
+            .where({ id, status: 'pending' })
+            .update({ status: 'expired', completed_at: new Date(), updated_at: new Date() })
+            .returning('*');
+          return { kind: 'expired', payment: expired! };
+        }
+        if (payment.status !== 'pending') {
+          if (payment.status === 'expired') return { kind: 'expired', payment };
+          return payment.status === desired
+            ? { kind: 'existing', payment }
+            : { kind: 'conflict', payment };
+        }
+
+        const completedAt = new Date();
+        const [updated] = await trx<PaymentRow>('payment_transactions')
           .where({ id, status: 'pending' })
-          .update({ status: 'expired', completed_at: new Date(), updated_at: new Date() })
+          .update({
+            status: desired,
+            failure_reason: desired === 'failed' ? 'simulated_failure' : null,
+            paid_at: desired === 'succeeded' ? completedAt : null,
+            completed_at: completedAt,
+            updated_at: completedAt,
+            request_id: requestId,
+          })
           .returning('*');
-        return { kind: 'expired', payment: expired! };
-      }
-      if (payment.status !== 'pending') {
-        return payment.status === desired
-          ? { kind: 'existing', payment }
-          : { kind: 'conflict', payment };
-      }
+        if (!updated) throw new Error('Atomic payment transition failed');
 
-      const completedAt = new Date();
-      const [updated] = await trx<PaymentRow>('payment_transactions')
-        .where({ id, status: 'pending' })
-        .update({
-          status: desired,
-          failure_reason: desired === 'failed' ? 'simulated_failure' : null,
-          paid_at: desired === 'succeeded' ? completedAt : null,
-          completed_at: completedAt,
-          updated_at: completedAt,
-          request_id: requestId,
-        })
-        .returning('*');
-      if (!updated) throw new Error('Atomic payment transition failed');
-
-      const eventId = randomUUID();
-      const payload = {
-        paymentId: updated.id,
-        bookingId: updated.booking_id,
-        amount: updated.amount_vnd,
-        currency: updated.currency,
-        status: outcome,
-      };
-      const [delivery] = await trx('webhook_deliveries')
-        .insert({
-          event_id: eventId,
-          transaction_id: updated.id,
-          event_type: `payment.${desired}`,
-          target_url: targetUrl,
-          payload,
-          status: 'pending',
-        })
-        .returning(['id']);
-      return { kind: 'updated', payment: updated, deliveryId: delivery!.id as string };
-    });
+        const eventId = randomUUID();
+        const eventType: PaymentWebhookPayload['eventType'] = `payment.${desired === 'succeeded' ? 'succeeded' : desired === 'failed' ? 'failed' : 'cancelled'}`;
+        const payload = {
+          eventId,
+          eventType,
+          transactionId: updated.id,
+          bookingId: updated.booking_id,
+          bookingCode: updated.booking_code,
+          amountVnd: updated.amount_vnd,
+          currency: 'VND',
+          provider: 'mock_gateway',
+          status: outcome,
+          occurredAt: completedAt.toISOString(),
+          failureReason: updated.failure_reason,
+        } satisfies PaymentWebhookPayload;
+        const [delivery] = await trx('webhook_deliveries')
+          .insert({
+            event_id: eventId,
+            transaction_id: updated.id,
+            event_type: `payment.${desired}`,
+            target_url: targetUrl,
+            payload,
+            status: 'pending',
+          })
+          .returning(['id']);
+        return { kind: 'updated', payment: updated, deliveryId: delivery!.id as string };
+      });
+    } catch (error) {
+      const pgError = error as { code?: string; constraint?: string };
+      if (
+        pgError.code === '23505' &&
+        pgError.constraint === 'uq_payment_transactions_booking_succeeded'
+      ) {
+        const payment = await this.db<PaymentRow>('payment_transactions').where({ id }).first();
+        if (payment) return { kind: 'booking_already_paid', payment };
+      }
+      throw error;
+    }
   }
 }

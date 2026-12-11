@@ -11,7 +11,7 @@ const apiKey = 'unit-test-internal-api-key';
 const payment: PaymentRow = {
   id: '9b78b9f1-6b64-46f6-8d73-8e8dc93e5c91',
   booking_id: '825c5e20-0f85-46e4-8307-c25ba56818f4',
-  booking_code: 'BK123456',
+  booking_code: 'CNM-8X4K2P9Q',
   idempotency_key: 'create-payment-001',
   amount_vnd: 210000,
   currency: 'VND',
@@ -27,7 +27,11 @@ const payment: PaymentRow = {
   updated_at: new Date('2026-12-10T08:00:00.000Z'),
 };
 
-function buildApp(overrides: Partial<PaymentRepository> = {}, webhookDelivered = true): Express {
+function buildApp(
+  overrides: Partial<PaymentRepository> = {},
+  webhookDelivered = true,
+  checkoutRateLimit = 20,
+): Express {
   const repository = {
     create: vi.fn().mockResolvedValue({
       kind: 'created',
@@ -54,7 +58,8 @@ function buildApp(overrides: Partial<PaymentRepository> = {}, webhookDelivered =
       dispatcher,
       internalApiKey: apiKey,
       sessionTtlSeconds: 900,
-      webhookUrl: 'http://api:3000/api/v1/webhooks/payments',
+      webhookUrl: 'http://api:3000/api/v1/internal/webhooks/payment',
+      checkoutRateLimit,
     },
   });
 }
@@ -82,6 +87,7 @@ describe('payment HTTP lifecycle', () => {
       .set('Idempotency-Key', 'create-payment-001')
       .send(validCreate);
     expect(response.status).toBe(201);
+    expect(response.headers['cache-control']).toBe('no-store');
     expect(response.body).toMatchObject({
       paymentId: payment.id,
       amount: 210000,
@@ -91,10 +97,105 @@ describe('payment HTTP lifecycle', () => {
     });
   });
 
+  it('gets a payment session and rejects malformed, unauthorized, and missing session requests', async () => {
+    const app = buildApp();
+    await request(app).get(`/payments/sessions/${payment.id}`).set('X-API-Key', apiKey).expect(200);
+    await request(app).get('/payments/sessions/not-a-uuid').set('X-API-Key', apiKey).expect(400);
+    await request(app).get(`/payments/sessions/${payment.id}`).expect(401);
+    await request(buildApp({ getById: vi.fn().mockResolvedValue(undefined) }))
+      .get(`/payments/sessions/${payment.id}`)
+      .set('X-API-Key', apiKey)
+      .expect(404);
+  });
+
+  it('returns 400 when Idempotency-Key is missing or malformed', async () => {
+    await request(buildApp())
+      .post('/payments/sessions')
+      .set('X-API-Key', apiKey)
+      .send(validCreate)
+      .expect(400);
+    await request(buildApp())
+      .post('/payments/sessions')
+      .set('X-API-Key', apiKey)
+      .set('Idempotency-Key', 'bad')
+      .send(validCreate)
+      .expect(400);
+  });
+
+  it('returns the same expired response on repeated checkout attempts', async () => {
+    const app = buildApp({
+      checkout: vi.fn().mockResolvedValue({
+        kind: 'expired',
+        payment: { ...payment, status: 'expired', completed_at: new Date() },
+      }),
+    });
+    const checkout = () =>
+      request(app)
+        .post(`/payments/sessions/${payment.id}/checkout`)
+        .set('Authorization', `Bearer ${'a'.repeat(43)}`)
+        .send({ outcome: 'SUCCESS' });
+    await checkout()
+      .expect(409)
+      .expect(({ body }) => expect(body.error.code).toBe('PAYMENT_EXPIRED'));
+    await checkout()
+      .expect(409)
+      .expect(({ body }) => expect(body.error.code).toBe('PAYMENT_EXPIRED'));
+  });
+
+  it('does not dispatch a webhook again for an idempotent same-outcome checkout', async () => {
+    const repository = {
+      checkout: vi
+        .fn()
+        .mockResolvedValue({ kind: 'existing', payment: { ...payment, status: 'succeeded' } }),
+    };
+    const app = buildApp(repository);
+    await request(app)
+      .post(`/payments/sessions/${payment.id}/checkout`)
+      .set('Authorization', `Bearer ${'a'.repeat(43)}`)
+      .send({ outcome: 'SUCCESS' })
+      .expect(200);
+    const dispatcher = (app as unknown as { locals: { paymentDispatcher: WebhookDispatcher } })
+      .locals.paymentDispatcher;
+    expect(repository.checkout).toHaveBeenCalledOnce();
+    expect(dispatcher.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('hides a wrong checkout token behind 404', async () => {
+    const app = buildApp({ checkout: vi.fn().mockResolvedValue({ kind: 'not_found' }) });
+    const response = await request(app)
+      .post(`/payments/sessions/${payment.id}/checkout`)
+      .set('Authorization', `Bearer ${'b'.repeat(43)}`)
+      .send({ outcome: 'SUCCESS' });
+    expect(response.status).toBe(404);
+  });
+
+  it('allows configured browser origins to preflight checkout', async () => {
+    const response = await request(buildApp())
+      .options(`/payments/sessions/${payment.id}/checkout`)
+      .set('Origin', 'http://localhost:5173')
+      .set('Access-Control-Request-Method', 'POST')
+      .set('Access-Control-Request-Headers', 'authorization,content-type');
+    expect(response.status).toBe(204);
+    expect(response.headers['access-control-allow-origin']).toBe('http://localhost:5173');
+  });
+
+  it('rate limits browser checkout attempts', async () => {
+    const app = buildApp({}, true, 1);
+    const checkout = () =>
+      request(app)
+        .post(`/payments/sessions/${payment.id}/checkout`)
+        .set('Authorization', `Bearer ${'a'.repeat(43)}`)
+        .send({ outcome: 'SUCCESS' });
+    await checkout().expect(200);
+    const limited = await checkout().expect(429);
+    expect(limited.body.error.code).toBe('RATE_LIMITED');
+  });
+
   it.each([
     [{ ...validCreate, amount: 0 }],
     [{ ...validCreate, amount: 210000.5 }],
     [{ ...validCreate, currency: 'USD' }],
+    [{ ...validCreate, bookingCode: 'CNM_bad-code' }],
     [{ ...validCreate, status: 'SUCCESS' }],
   ])('rejects invalid or client-controlled payment data', async (body) => {
     const response = await request(buildApp())

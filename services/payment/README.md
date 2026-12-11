@@ -14,9 +14,11 @@ webhook to Core API. It does not process real money or collect card data.
 | `POST` | `/payments/sessions/:id/checkout` | Per-session Bearer capability  | Simulate `SUCCESS`, `FAILED`, or `CANCELLED` |
 
 The trusted Core API supplies the immutable booking UUID, booking code, integer VND amount, and
-currency. The browser never receives the S2S API key. Session creation returns a 256-bit checkout
-capability derived with HMAC and stores only its SHA-256 hash. Missing or incorrect capabilities
-receive the same `404` response as an unknown payment to reduce ID enumeration.
+currency. The SPA calls `/checkout` directly with the per-session bearer capability. Payment Service
+allows only `PAYMENT_CHECKOUT_ORIGINS` and limits checkout to 20 requests per minute per client IP.
+The browser never receives the S2S API key. Session creation returns a 256-bit checkout capability
+derived with a dedicated HMAC secret and stores only its SHA-256 hash. Missing or incorrect
+capabilities receive the same `404` response as an unknown payment to reduce ID enumeration.
 
 Creation requires an 8–128 character `Idempotency-Key`. The database unique constraint makes
 creation atomic. Repeating the same key and payload returns the original session and capability;
@@ -48,17 +50,23 @@ There is no cross-database foreign key to Core API.
 
 ## Webhook contract
 
-The fixed destination is `${API_SERVICE_URL}/api/v1/webhooks/payments`; it cannot be supplied by an
+The fixed destination is `${API_SERVICE_URL}/api/v1/internal/webhooks/payment`; it cannot be supplied by an
 HTTP caller. The JSON payload is built from the committed payment, serialized once, signed, and sent
 as those exact bytes:
 
 ```json
 {
-  "paymentId": "uuid",
+  "eventId": "uuid",
+  "eventType": "payment.succeeded",
+  "transactionId": "uuid",
   "bookingId": "uuid",
-  "amount": 210000,
+  "bookingCode": "CNM-8X4K2P9Q",
+  "amountVnd": 210000,
   "currency": "VND",
-  "status": "SUCCESS"
+  "provider": "mock_gateway",
+  "status": "SUCCESS",
+  "occurredAt": "2026-12-11T10:00:00.000Z",
+  "failureReason": null
 }
 ```
 
@@ -87,6 +95,7 @@ store in this package remains suitable only for unit tests/single-process develo
 sequenceDiagram
   autonumber
   participant C as Core API
+  participant B as Browser
   participant P as Payment Service
   participant D as cinema_payment
   participant R as Core replay store
@@ -96,7 +105,8 @@ sequenceDiagram
   P->>D: Insert PENDING payment and capability hash
   D-->>P: Commit
   P-->>C: Session + checkout capability
-  C->>P: Simulated checkout + capability + X-Request-ID
+  C->>B: Session + checkout capability
+  B->>P: Simulated checkout + capability + X-Request-ID
   P->>D: Lock PENDING row, set terminal state, insert event
   D-->>P: Commit payment and outbox event
   P->>P: Serialize once and sign timestamp + eventId + raw body
@@ -126,6 +136,9 @@ sequenceDiagram
 | `PAYMENT_TEST_DATABASE_URL`       | Isolated real PostgreSQL integration database                    | Required for integration tests |
 | `INTERNAL_API_KEY`                | Core-to-Payment credential, at least 16 visible ASCII characters | Required                       |
 | `PAYMENT_WEBHOOK_SECRET`          | Independent HMAC secret, at least 32 non-padding characters      | Required                       |
+| `PAYMENT_CHECKOUT_TOKEN_SECRET`   | Independent checkout token HMAC secret, at least 32 characters   | Required                       |
+| `PAYMENT_CHECKOUT_ORIGINS`        | Comma-separated allowed SPA origins for browser checkout         | `http://localhost:5173`        |
+| `PAYMENT_CHECKOUT_RATE_LIMIT`     | Checkout requests allowed per client IP per minute               | `20`                           |
 | `API_SERVICE_URL`                 | Fixed Core API base URL                                          | `http://api:3000`              |
 | `PAYMENT_WEBHOOK_MAX_AGE_SECONDS` | Receiver timestamp window                                        | `300`                          |
 | `PAYMENT_WEBHOOK_TIMEOUT_MS`      | Outbound HTTP timeout, max 30 seconds                            | `3000`                         |

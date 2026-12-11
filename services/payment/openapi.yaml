@@ -94,7 +94,8 @@ paths:
       description: |
         Uses the per-session capability, not the S2S API key. Only `PENDING` can transition to
         `SUCCESS`, `FAILED`, or `CANCELLED`. Repeating the same outcome is idempotent; requesting a
-        different terminal outcome returns 409.
+        different terminal outcome returns 409. The browser calls this endpoint directly; the
+        payment service allows configured SPA origins and rate limits checkout attempts.
       security:
         - checkoutCapability: []
       parameters:
@@ -133,7 +134,22 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          $ref: '#/components/responses/Conflict'
+          description: Expired session, invalid terminal transition, or booking already paid.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Error'
+                  - type: object
+                    properties:
+                      payment:
+                        $ref: '#/components/schemas/PaymentSession'
+        '429':
+          description: Checkout attempt rate limit exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 components:
   securitySchemes:
     serviceApiKey:
@@ -190,9 +206,9 @@ components:
           format: uuid
         bookingCode:
           type: string
-          minLength: 6
+          minLength: 4
           maxLength: 16
-          pattern: '^[A-Z0-9]+$'
+          pattern: '^[A-Z0-9-]{4,16}$'
         amount:
           type: integer
           minimum: 1
@@ -240,6 +256,58 @@ components:
               description: Returned only to the trusted session creator and never stored in plaintext.
               minLength: 43
               maxLength: 43
+    PaymentWebhookPayload:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          eventId,
+          eventType,
+          transactionId,
+          bookingId,
+          bookingCode,
+          amountVnd,
+          currency,
+          provider,
+          status,
+          occurredAt,
+          failureReason,
+        ]
+      properties:
+        eventId:
+          type: string
+          format: uuid
+        eventType:
+          type: string
+          enum: [payment.succeeded, payment.failed, payment.cancelled]
+        transactionId:
+          type: string
+          format: uuid
+        bookingId:
+          type: string
+          format: uuid
+        bookingCode:
+          type: string
+          minLength: 4
+          maxLength: 16
+          pattern: '^[A-Z0-9-]+$'
+        amountVnd:
+          type: integer
+          minimum: 1
+        currency:
+          type: string
+          const: VND
+        provider:
+          type: string
+          enum: [mock_gateway, mock_vnpay, mock_momo, mock_card]
+        status:
+          type: string
+          enum: [SUCCESS, FAILED, CANCELLED]
+        occurredAt:
+          type: string
+          format: date-time
+        failureReason:
+          type: [string, 'null']
     Error:
       type: object
       required: [error]
@@ -278,7 +346,9 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
 x-outbound-webhook:
-  destination: '{API_SERVICE_URL}/api/v1/webhooks/payments'
+  destination: '{API_SERVICE_URL}/api/v1/internal/webhooks/payment'
+  payloadSchema:
+    $ref: '#/components/schemas/PaymentWebhookPayload'
   timeoutMilliseconds: 3000
   retryPolicy: none
   headers:
