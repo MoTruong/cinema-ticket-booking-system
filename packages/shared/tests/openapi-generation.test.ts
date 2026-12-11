@@ -31,13 +31,15 @@ describe('OpenAPI 3.1.0 specification generator', () => {
       'Showtimes',
       'Bookings',
       'Reports',
+      'Webhooks',
     ]);
   });
 
-  it('registers BearerAuth and RefreshCookieAuth security schemes', () => {
+  it('registers BearerAuth, RefreshCookieAuth, and WebhookHmacAuth security schemes', () => {
     const securitySchemes = doc.components?.securitySchemes ?? {};
     expect(securitySchemes).toHaveProperty('BearerAuth');
     expect(securitySchemes).toHaveProperty('RefreshCookieAuth');
+    expect(securitySchemes).toHaveProperty('WebhookHmacAuth');
   });
 
   it('registers core REST API paths across all domain modules', () => {
@@ -61,6 +63,7 @@ describe('OpenAPI 3.1.0 specification generator', () => {
         '/api/v1/tickets/check-in',
         '/api/v1/reports/revenue',
         '/api/v1/reports/occupancy',
+        '/api/v1/internal/webhooks/payment',
       ]),
     );
   });
@@ -122,6 +125,7 @@ describe('OpenAPI 3.1.0 specification generator', () => {
       'src/openapi/index.ts',
       'src/openapi/generator.ts',
       'src/openapi/registry.ts',
+      'src/schemas/internal.ts',
     ];
 
     for (const relPath of sourceFiles) {

@@ -2,9 +2,9 @@ import { createHash, createHmac, randomUUID } from 'node:crypto';
 import type { PaymentWebhookPayload } from '@ctbs/shared';
 import type { Knex } from 'knex';
 import type { CreatePaymentInput, CheckoutOutcome } from './schemas.js';
-import type { PaymentRow, StoredPaymentStatus } from './types.js';
+import type { PaymentRow } from './types.js';
 
-const outcomeStatus: Record<CheckoutOutcome, StoredPaymentStatus> = {
+const outcomeStatus: Record<CheckoutOutcome, 'succeeded' | 'failed' | 'cancelled'> = {
   SUCCESS: 'succeeded',
   FAILED: 'failed',
   CANCELLED: 'cancelled',
@@ -162,7 +162,7 @@ export class PaymentRepository {
         if (!updated) throw new Error('Atomic payment transition failed');
 
         const eventId = randomUUID();
-        const eventType: PaymentWebhookPayload['eventType'] = `payment.${desired === 'succeeded' ? 'succeeded' : desired === 'failed' ? 'failed' : 'cancelled'}`;
+        const eventType: PaymentWebhookPayload['eventType'] = `payment.${desired}`;
         const payload = {
           eventId,
           eventType,
@@ -172,7 +172,7 @@ export class PaymentRepository {
           amountVnd: updated.amount_vnd,
           currency: 'VND',
           provider: 'mock_gateway',
-          status: outcome,
+          status: desired,
           occurredAt: completedAt.toISOString(),
           failureReason: updated.failure_reason,
         } satisfies PaymentWebhookPayload;
