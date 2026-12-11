@@ -1,0 +1,492 @@
+import type { Express } from 'express';
+import type { Knex } from 'knex';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createApp } from '../src/app.js';
+import { loadAuthConfig, signAccessToken, type AuthConfig } from '../src/auth/index.js';
+import { parseApiEnv } from '../src/config/env.js';
+import { createDbClient } from '../src/db/client.js';
+import { SEED_IDS } from '../src/db/seed-ids.js';
+import { createLogger } from '../src/lib/logger.js';
+
+const hasTestDatabase = Boolean(process.env.API_TEST_DATABASE_URL?.trim());
+
+const TEST_SECRET = '0123456789abcdef0123456789abcdef-cinema-secret';
+const UNKNOWN_UUID = '99999999-9999-4999-8999-999999999999';
+
+const TEST_IDS = {
+  showtime: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01',
+  cancelledOverlapShowtime: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb02',
+  pastShowtime: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb03',
+  pricingOverride: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb04',
+  booking: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb05',
+  bookingSeat: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb06',
+  expiredHoldToken: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb07',
+} as const;
+
+describe.skipIf(!hasTestDatabase)(
+  'Seat Map, Atomic Seat Holds & Showtime Ops (PostgreSQL 17 integration)',
+  () => {
+    let db: Knex;
+    let app: Express;
+    let authConfig: AuthConfig;
+    let adminToken: string;
+    let managerHcmToken: string;
+    let managerHnToken: string;
+    let customerToken: string;
+    let seatIdsByCode: Map<string, string>;
+
+    const createdShowtimeIds: string[] = [];
+
+    beforeAll(async () => {
+      if (!process.env.SEED_DEMO_PASSWORD) {
+        process.env.SEED_DEMO_PASSWORD = 'TestDemoPassword123!';
+      }
+
+      db = createDbClient('test');
+      await db.migrate.latest();
+      await db.seed.run();
+
+      // Clean up any leftover fixtures from an interrupted run
+      await db('seat_holds')
+        .whereIn('showtime_id', [
+          TEST_IDS.showtime,
+          TEST_IDS.cancelledOverlapShowtime,
+          TEST_IDS.pastShowtime,
+        ])
+        .del();
+      await db('booking_seats').where('id', TEST_IDS.bookingSeat).del();
+      await db('bookings').where('id', TEST_IDS.booking).del();
+      await db('showtimes')
+        .whereIn('id', [
+          TEST_IDS.showtime,
+          TEST_IDS.cancelledOverlapShowtime,
+          TEST_IDS.pastShowtime,
+        ])
+        .del();
+      await db('pricing_rules').where('id', TEST_IDS.pricingOverride).del();
+
+      const seatRows = await db<{ id: string; seat_code: string }>('seats')
+        .select('id', 'seat_code')
+        .where('screen_id', SEED_IDS.screens.hcmRoom1);
+      seatIdsByCode = new Map(seatRows.map((row) => [row.seat_code, row.id]));
+
+      // Future weekday morning showtime in HCM Room 1 (2027-06-14 is a Monday)
+      await db('showtimes').insert([
+        {
+          id: TEST_IDS.showtime,
+          movie_id: SEED_IDS.movies.galaxyOdyssey,
+          cinema_id: SEED_IDS.cinemas.hcmDongKhoi,
+          screen_id: SEED_IDS.screens.hcmRoom1,
+          format: '2D',
+          starts_at: '2027-06-14T09:30:00+07:00',
+          ends_at: '2027-06-14T12:00:00+07:00',
+          status: 'on_sale',
+          created_by: SEED_IDS.users.managerHcm,
+        },
+        {
+          id: TEST_IDS.cancelledOverlapShowtime,
+          movie_id: SEED_IDS.movies.maiReturn,
+          cinema_id: SEED_IDS.cinemas.hcmDongKhoi,
+          screen_id: SEED_IDS.screens.hcmRoom1,
+          format: '2D',
+          starts_at: '2027-06-15T14:00:00+07:00',
+          ends_at: '2027-06-15T16:30:00+07:00',
+          status: 'cancelled',
+          created_by: SEED_IDS.users.managerHcm,
+        },
+        {
+          id: TEST_IDS.pastShowtime,
+          movie_id: SEED_IDS.movies.maiReturn,
+          cinema_id: SEED_IDS.cinemas.hcmDongKhoi,
+          screen_id: SEED_IDS.screens.hcmRoom1,
+          format: '2D',
+          starts_at: '2026-01-10T09:00:00+07:00',
+          ends_at: '2026-01-10T11:30:00+07:00',
+          status: 'on_sale',
+          created_by: SEED_IDS.users.managerHcm,
+        },
+      ]);
+
+      await db('pricing_rules').insert({
+        id: TEST_IDS.pricingOverride,
+        name: 'HCM Morning 2D Standard Promo',
+        cinema_id: SEED_IDS.cinemas.hcmDongKhoi,
+        format: '2D',
+        seat_type: 'standard',
+        day_type: 'weekday',
+        time_slot: 'morning',
+        price_vnd: 58000,
+        effective_from: '2026-01-01',
+        effective_to: null,
+        priority: 50,
+        is_active: true,
+      });
+
+      // Book seat C1 on TEST_IDS.showtime
+      const seatC1Id = seatIdsByCode.get('C1')!;
+      await db('bookings').insert({
+        id: TEST_IDS.booking,
+        booking_code: 'CNM-TST001',
+        showtime_id: TEST_IDS.showtime,
+        cinema_id: SEED_IDS.cinemas.hcmDongKhoi,
+        user_id: SEED_IDS.users.customer,
+        customer_name: 'Test Customer',
+        customer_email: 'test@example.com',
+        customer_phone: '0901234567',
+        status: 'confirmed',
+        seats_total_vnd: 58000,
+        concessions_total_vnd: 0,
+        total_amount_vnd: 58000,
+      });
+      await db('booking_seats').insert({
+        id: TEST_IDS.bookingSeat,
+        booking_id: TEST_IDS.booking,
+        showtime_id: TEST_IDS.showtime,
+        seat_id: seatC1Id,
+        seat_code_snapshot: 'C1',
+        seat_type_snapshot: 'standard',
+        unit_price_vnd: 58000,
+        status: 'confirmed',
+        ticket_qr_code: 'QR-CNM-TST001-C1',
+      });
+
+      // Insert an already-expired hold on A1 to test takeover & availability
+      await db('seat_holds').insert({
+        showtime_id: TEST_IDS.showtime,
+        seat_id: seatIdsByCode.get('A1')!,
+        hold_token: TEST_IDS.expiredHoldToken,
+        expires_at: new Date(Date.now() - 60_000).toISOString(),
+      });
+
+      authConfig = loadAuthConfig({
+        NODE_ENV: 'test',
+        JWT_SECRET: TEST_SECRET,
+        JWT_ISSUER: 'cinema-ticket-booking-system',
+        JWT_AUDIENCE: 'cinema-ticket-booking-web',
+        CORS_ORIGIN: 'http://localhost:5173',
+      });
+
+      adminToken = (
+        await signAccessToken(
+          { userId: SEED_IDS.users.admin, role: 'admin', cinemaId: null },
+          authConfig,
+        )
+      ).token;
+      managerHcmToken = (
+        await signAccessToken(
+          {
+            userId: SEED_IDS.users.managerHcm,
+            role: 'manager',
+            cinemaId: SEED_IDS.cinemas.hcmDongKhoi,
+          },
+          authConfig,
+        )
+      ).token;
+      managerHnToken = (
+        await signAccessToken(
+          {
+            userId: SEED_IDS.users.managerHn,
+            role: 'manager',
+            cinemaId: SEED_IDS.cinemas.hnBaTrieu,
+          },
+          authConfig,
+        )
+      ).token;
+      customerToken = (
+        await signAccessToken(
+          { userId: SEED_IDS.users.customer, role: 'customer', cinemaId: null },
+          authConfig,
+        )
+      ).token;
+
+      const env = parseApiEnv({
+        NODE_ENV: 'test',
+        LOG_LEVEL: 'silent',
+        CORS_ORIGIN: 'http://localhost:5173',
+        RATE_LIMIT_MAX: '500',
+      });
+      const logger = createLogger({ level: 'silent' });
+      app = createApp({
+        env,
+        authConfig,
+        logger,
+        database: db,
+        seatHoldPolicy: {
+          holdTtlSeconds: 600,
+          rateLimitWindowMs: 60_000,
+          rateLimitMax: 200,
+          maxActiveSeatsPerUser: 8,
+          maxActiveSeatsPerIp: 16,
+        },
+      });
+    }, 30_000);
+
+    afterAll(async () => {
+      if (db) {
+        await db('seat_holds')
+          .whereIn('showtime_id', [
+            TEST_IDS.showtime,
+            TEST_IDS.cancelledOverlapShowtime,
+            TEST_IDS.pastShowtime,
+            ...createdShowtimeIds,
+          ])
+          .del();
+        await db('booking_seats').where('id', TEST_IDS.bookingSeat).del();
+        await db('bookings').where('id', TEST_IDS.booking).del();
+        await db('showtimes')
+          .whereIn('id', [
+            TEST_IDS.showtime,
+            TEST_IDS.cancelledOverlapShowtime,
+            TEST_IDS.pastShowtime,
+            ...createdShowtimeIds,
+          ])
+          .del();
+        await db('pricing_rules').where('id', TEST_IDS.pricingOverride).del();
+        await db.destroy();
+      }
+    });
+
+    it('serves GET /showtimes/:id/seats in < 100ms with accurate statuses, expired-hold cleanup, and VND pricing', async () => {
+      // Warm up connection pool once before timing assertion
+      await request(app).get(`/api/v1/showtimes/${TEST_IDS.showtime}/seats`);
+
+      const startedAt = performance.now();
+      const res = await request(app).get(`/api/v1/showtimes/${TEST_IDS.showtime}/seats`);
+      const elapsedMs = performance.now() - startedAt;
+
+      expect(res.status).toBe(200);
+      expect(elapsedMs).toBeLessThan(100);
+      expect(res.body.seats).toHaveLength(96);
+
+      const seatA1 = res.body.seats.find((s: { seatCode: string }) => s.seatCode === 'A1');
+      const seatC1 = res.body.seats.find((s: { seatCode: string }) => s.seatCode === 'C1');
+      const seatD1 = res.body.seats.find((s: { seatCode: string }) => s.seatCode === 'D1');
+      const seatH1 = res.body.seats.find((s: { seatCode: string }) => s.seatCode === 'H1');
+
+      // Expired hold on A1 must read as available and use the cinema morning override price (58,000)
+      expect(seatA1.status).toBe('available');
+      expect(seatA1.priceVnd).toBe(58000);
+      expect(seatC1.status).toBe('booked');
+      expect(seatD1.priceVnd).toBe(95000);
+      expect(seatH1.priceVnd).toBe(105000);
+    });
+
+    it('holds seats atomically, prevents double-holds under concurrency, supports updating selection, and releases on DELETE', async () => {
+      const a1 = seatIdsByCode.get('A1')!;
+      const a2 = seatIdsByCode.get('A2')!;
+      const a3 = seatIdsByCode.get('A3')!;
+
+      // Concurrent attempt to hold A1 (expired hold) + A2
+      const [res1, res2] = await Promise.all([
+        request(app)
+          .post('/api/v1/seat-holds')
+          .set('Authorization', `Bearer ${customerToken}`)
+          .send({ showtimeId: TEST_IDS.showtime, seatIds: [a1, a2] }),
+        request(app)
+          .post('/api/v1/seat-holds')
+          .send({ showtimeId: TEST_IDS.showtime, seatIds: [a1, a2] }),
+      ]);
+
+      const statuses = [res1.status, res2.status].sort();
+      expect(statuses).toEqual([200, 409]);
+
+      const winnerRes = res1.status === 200 ? res1 : res2;
+      const holdToken: string = winnerRes.body.holdToken;
+      const originalExpiresAt: string = winnerRes.body.expiresAt;
+
+      // Seat map with holdToken shows heldByCurrentSession=true for A1/A2
+      const mapRes = await request(app).get(
+        `/api/v1/showtimes/${TEST_IDS.showtime}/seats?holdToken=${holdToken}`,
+      );
+      expect(mapRes.status).toBe(200);
+      const seatA1Map = mapRes.body.seats.find((s: { seatCode: string }) => s.seatCode === 'A1');
+      expect(seatA1Map.status).toBe('held');
+      expect(seatA1Map.heldByCurrentSession).toBe(true);
+
+      // Update selection with the same holdToken (drop A1, keep A2+A3 -> Wait: dropping A1 leaves A1 orphan! Select [A1, A2, A3] instead, then narrow to [A1, A2])
+      const expandRes = await request(app)
+        .post('/api/v1/seat-holds')
+        .set('Authorization', `Bearer ${customerToken}`)
+        .send({ showtimeId: TEST_IDS.showtime, seatIds: [a1, a2, a3], holdToken });
+      expect(expandRes.status).toBe(200);
+      expect(expandRes.body.expiresAt).toBe(originalExpiresAt);
+
+      const narrowRes = await request(app)
+        .post('/api/v1/seat-holds')
+        .set('Authorization', `Bearer ${customerToken}`)
+        .send({ showtimeId: TEST_IDS.showtime, seatIds: [a1, a2], holdToken });
+      expect(narrowRes.status).toBe(200);
+
+      // A3 should now be released and available
+      const afterNarrowMap = await request(app).get(`/api/v1/showtimes/${TEST_IDS.showtime}/seats`);
+      const seatA3Map = afterNarrowMap.body.seats.find(
+        (s: { seatCode: string }) => s.seatCode === 'A3',
+      );
+      expect(seatA3Map.status).toBe('available');
+
+      // Release all holds via DELETE
+      const delRes = await request(app).delete(`/api/v1/seat-holds/${holdToken}`);
+      expect(delRes.status).toBe(200);
+
+      const afterDelMap = await request(app).get(`/api/v1/showtimes/${TEST_IDS.showtime}/seats`);
+      const seatA1AfterDel = afterDelMap.body.seats.find(
+        (s: { seatCode: string }) => s.seatCode === 'A1',
+      );
+      expect(seatA1AfterDel.status).toBe('available');
+    });
+
+    it('rejects orphan seats (422), incomplete couple pairs (422), booked seats (409), and started showtimes (409)', async () => {
+      const a2 = seatIdsByCode.get('A2')!;
+      const c1 = seatIdsByCode.get('C1')!;
+      const c2 = seatIdsByCode.get('C2')!;
+      const h1 = seatIdsByCode.get('H1')!;
+      const a1 = seatIdsByCode.get('A1')!;
+
+      const orphanRes = await request(app)
+        .post('/api/v1/seat-holds')
+        .send({ showtimeId: TEST_IDS.showtime, seatIds: [a2] });
+      expect(orphanRes.status).toBe(422);
+      expect(orphanRes.body.error.code).toBe('ORPHAN_SEAT_VIOLATION');
+
+      const coupleRes = await request(app)
+        .post('/api/v1/seat-holds')
+        .send({ showtimeId: TEST_IDS.showtime, seatIds: [h1] });
+      expect(coupleRes.status).toBe(422);
+      expect(coupleRes.body.error.code).toBe('INCOMPLETE_COUPLE_SEAT');
+
+      const bookedRes = await request(app)
+        .post('/api/v1/seat-holds')
+        .send({ showtimeId: TEST_IDS.showtime, seatIds: [c1, c2] });
+      expect(bookedRes.status).toBe(409);
+      expect(bookedRes.body.error.code).toBe('SEAT_ALREADY_HELD');
+
+      const pastRes = await request(app)
+        .post('/api/v1/seat-holds')
+        .send({ showtimeId: TEST_IDS.pastShowtime, seatIds: [a1] });
+      expect(pastRes.status).toBe(409);
+      expect(pastRes.body.error.code).toBe('SHOWTIME_ALREADY_STARTED');
+    });
+
+    it('schedules non-overlapping showtimes, rejects overlaps (409), enforces scopeToCinema, and transitions lifecycle statuses', async () => {
+      // Cross-cinema manager forbidden (403)
+      const forbiddenCreate = await request(app)
+        .post('/api/v1/showtimes')
+        .set('Authorization', `Bearer ${managerHnToken}`)
+        .send({
+          movieId: SEED_IDS.movies.galaxyOdyssey,
+          cinemaId: SEED_IDS.cinemas.hcmDongKhoi,
+          screenId: SEED_IDS.screens.hcmRoom1,
+          format: '2D',
+          startsAt: '2027-06-15T14:00:00+07:00',
+          endsAt: '2027-06-15T16:30:00+07:00',
+        });
+      expect(forbiddenCreate.status).toBe(403);
+
+      // Unsupported format (IMAX on Room 1 which only supports 2D/3D)
+      const badFormat = await request(app)
+        .post('/api/v1/showtimes')
+        .set('Authorization', `Bearer ${managerHcmToken}`)
+        .send({
+          movieId: SEED_IDS.movies.galaxyOdyssey,
+          cinemaId: SEED_IDS.cinemas.hcmDongKhoi,
+          screenId: SEED_IDS.screens.hcmRoom1,
+          format: 'IMAX',
+          startsAt: '2027-06-15T14:00:00+07:00',
+          endsAt: '2027-06-15T16:30:00+07:00',
+        });
+      expect(badFormat.status).toBe(400);
+
+      // Overlaps a CANCELLED showtime -> allowed (201)
+      const createRes = await request(app)
+        .post('/api/v1/showtimes')
+        .set('Authorization', `Bearer ${managerHcmToken}`)
+        .send({
+          movieId: SEED_IDS.movies.galaxyOdyssey,
+          cinemaId: SEED_IDS.cinemas.hcmDongKhoi,
+          screenId: SEED_IDS.screens.hcmRoom1,
+          format: '2D',
+          startsAt: '2027-06-15T14:00:00+07:00',
+          endsAt: '2027-06-15T16:30:00+07:00',
+        });
+      expect(createRes.status).toBe(201);
+      expect(createRes.body.status).toBe('draft');
+      const createdId: string = createRes.body.id;
+      createdShowtimeIds.push(createdId);
+
+      // Overlapping active showtime -> 409
+      const overlapRes = await request(app)
+        .post('/api/v1/showtimes')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          movieId: SEED_IDS.movies.maiReturn,
+          cinemaId: SEED_IDS.cinemas.hcmDongKhoi,
+          screenId: SEED_IDS.screens.hcmRoom1,
+          format: '3D',
+          startsAt: '2027-06-15T15:30:00+07:00',
+          endsAt: '2027-06-15T18:00:00+07:00',
+        });
+      expect(overlapRes.status).toBe(409);
+      expect(overlapRes.body.error.code).toBe('SHOWTIME_OVERLAP');
+
+      // Adjacent non-overlapping showtime (starts exactly at 16:30) -> 201
+      const adjacentRes = await request(app)
+        .post('/api/v1/showtimes')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          movieId: SEED_IDS.movies.maiReturn,
+          cinemaId: SEED_IDS.cinemas.hcmDongKhoi,
+          screenId: SEED_IDS.screens.hcmRoom1,
+          format: '3D',
+          startsAt: '2027-06-15T16:30:00+07:00',
+          endsAt: '2027-06-15T18:45:00+07:00',
+        });
+      expect(adjacentRes.status).toBe(201);
+      createdShowtimeIds.push(adjacentRes.body.id);
+
+      // Invalid status transition draft -> started (400)
+      const invalidTransRes = await request(app)
+        .patch(`/api/v1/showtimes/${createdId}/status`)
+        .set('Authorization', `Bearer ${managerHcmToken}`)
+        .send({ status: 'started' });
+      expect(invalidTransRes.status).toBe(400);
+
+      // Cross-cinema manager cannot transition status (403)
+      const forbiddenPatch = await request(app)
+        .patch(`/api/v1/showtimes/${createdId}/status`)
+        .set('Authorization', `Bearer ${managerHnToken}`)
+        .send({ status: 'on_sale' });
+      expect(forbiddenPatch.status).toBe(403);
+
+      // Missing showtime -> 404
+      const notFoundPatch = await request(app)
+        .patch(`/api/v1/showtimes/${UNKNOWN_UUID}/status`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ status: 'on_sale' });
+      expect(notFoundPatch.status).toBe(404);
+
+      // Transition draft -> on_sale, create hold, then cancel -> clears hold
+      const onSaleRes = await request(app)
+        .patch(`/api/v1/showtimes/${createdId}/status`)
+        .set('Authorization', `Bearer ${managerHcmToken}`)
+        .send({ status: 'on_sale' });
+      expect(onSaleRes.status).toBe(200);
+      expect(onSaleRes.body.status).toBe('on_sale');
+
+      const holdRes = await request(app)
+        .post('/api/v1/seat-holds')
+        .send({ showtimeId: createdId, seatIds: [seatIdsByCode.get('A1')!] });
+      expect(holdRes.status).toBe(200);
+
+      const cancelRes = await request(app)
+        .patch(`/api/v1/showtimes/${createdId}/status`)
+        .set('Authorization', `Bearer ${managerHcmToken}`)
+        .send({ status: 'cancelled' });
+      expect(cancelRes.status).toBe(200);
+      expect(cancelRes.body.status).toBe('cancelled');
+
+      const remainingHolds = await db('seat_holds').where('showtime_id', createdId);
+      expect(remainingHolds).toHaveLength(0);
+    });
+  },
+);
