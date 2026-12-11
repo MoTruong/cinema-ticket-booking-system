@@ -64,7 +64,7 @@ as those exact bytes:
   "amountVnd": 210000,
   "currency": "VND",
   "provider": "mock_gateway",
-  "status": "SUCCESS",
+  "status": "succeeded",
   "occurredAt": "2026-12-11T10:00:00.000Z",
   "failureReason": null
 }

@@ -7,12 +7,14 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "generate:openapi": "redocly bundle ../../packages/shared/openapi.json --ext yaml -o ./openapi.yaml && prettier --write ./openapi.yaml",
     "db:migrate": "knex --knexfile ./knexfile.js migrate:latest",
     "db:rollback": "knex --knexfile ./knexfile.js migrate:rollback",
     "db:seed": "knex --knexfile ./knexfile.js seed:run",
     "test": "vitest run"
   },
   "dependencies": {
+    "@ctbs/shared": "0.1.0",
     "bcrypt": "^6.0.0",
     "compression": "^1.8.2",
     "cookie-parser": "^1.4.7",
