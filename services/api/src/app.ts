@@ -1,24 +1,41 @@
 import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import express, { type Express } from 'express';
+import type { Knex } from 'knex';
 import type { Logger } from 'pino';
-import type { ApiEnv } from './config/env.js';
+import type { AuthConfig } from './auth/config.js';
+import type { ApiEnv, SeatHoldPolicyConfig } from './config/env.js';
 import { createDocsRouter, loadOpenApiDocument, type OpenApiDocument } from './docs/openapi.js';
 import { createCorsMiddleware } from './lib/cors.js';
 import { createErrorHandler, notFoundHandler } from './lib/errors.js';
 import { API_SERVICE_NAME, createHttpLoggerMiddleware, createLogger } from './lib/logger.js';
 import { createGlobalRateLimiter, createSecurityHeadersMiddleware } from './lib/security.js';
+import {
+  createKnexSeatHoldsShowtimesRepository,
+  type SeatHoldsShowtimesRepository,
+} from './repositories/seat-holds-showtimes.js';
 import { createHealthRouter, type HealthDatabase } from './routes/health.js';
+import { createSeatHoldsRouter } from './routes/seat-holds.js';
 import { createShareRouter } from './routes/share.js';
+import { createShowtimeOpsRouter } from './routes/showtime-ops.js';
 
 export const API_SERVICE_VERSION = '0.1.0';
 
 export interface CreateAppOptions {
   env: ApiEnv;
+  authConfig?: AuthConfig;
   logger?: Logger;
-  database?: HealthDatabase;
+  database?: Knex | HealthDatabase;
+  seatHoldsShowtimesRepo?: SeatHoldsShowtimesRepository;
+  seatHoldPolicy?: SeatHoldPolicyConfig;
   openApiDocument?: OpenApiDocument;
   registerRoutes?: (app: Express) => void;
+}
+
+function isKnexClient(database: Knex | HealthDatabase): database is Knex {
+  return (
+    typeof database === 'function' && 'select' in database && typeof database.select === 'function'
+  );
 }
 
 /**
@@ -68,6 +85,33 @@ export function createApp(options: CreateAppOptions): Express {
       ...(env.corsOrigins[0] ? { spaBaseUrl: env.corsOrigins[0] } : {}),
     }),
   );
+
+  const seatHoldsShowtimesRepo =
+    options.seatHoldsShowtimesRepo ??
+    (options.database && isKnexClient(options.database)
+      ? createKnexSeatHoldsShowtimesRepository(options.database, options.seatHoldPolicy)
+      : undefined);
+
+  if (seatHoldsShowtimesRepo) {
+    app.use(
+      '/api/v1/showtimes',
+      createShowtimeOpsRouter(seatHoldsShowtimesRepo, {
+        ...(options.authConfig ? { authConfig: options.authConfig } : {}),
+      }),
+    );
+    app.use(
+      '/api/v1/seat-holds',
+      createSeatHoldsRouter(seatHoldsShowtimesRepo, {
+        ...(options.authConfig ? { authConfig: options.authConfig } : {}),
+        ...(options.seatHoldPolicy
+          ? {
+              rateLimitWindowMs: options.seatHoldPolicy.rateLimitWindowMs,
+              rateLimitMax: options.seatHoldPolicy.rateLimitMax,
+            }
+          : {}),
+      }),
+    );
+  }
 
   options.registerRoutes?.(app);
 

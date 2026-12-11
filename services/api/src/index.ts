@@ -6,9 +6,11 @@ export {
   LOG_LEVEL_VALUES,
   NODE_ENV_VALUES,
   parseApiEnv,
+  parseSeatHoldPolicy,
   type ApiEnv,
   type LogLevel,
   type NodeEnv,
+  type SeatHoldPolicyConfig,
   type TrustProxySetting,
 } from './config/env.js';
 export {
@@ -36,14 +38,59 @@ export {
   type CreateLoggerOptions,
 } from './lib/logger.js';
 export {
+  validateSeatSelection,
+  type SeatLayoutNode,
+  type SeatSelectionViolation,
+} from './lib/orphan-seat.js';
+export {
+  resolveMinShowtimePriceVnd,
+  resolveSeatPriceVnd,
+  resolveShowtimeSeatPricesVnd,
+  type ResolveMinPriceParams,
+  type ResolveSeatPriceParams,
+  type ResolveShowtimePricesParams,
+} from './lib/pricing-resolver.js';
+export {
   createGlobalRateLimiter,
   createSecurityHeadersMiddleware,
   type GlobalRateLimiterOptions,
 } from './lib/security.js';
+export {
+  assertValidShowtimeStatusTransition,
+  canTransitionShowtimeStatus,
+  SHOWTIME_STATUS_TRANSITIONS,
+} from './lib/showtime-status.js';
+export {
+  buildPaginationMeta,
+  escapeLikePattern,
+  toIsoDate,
+  toIsoDateTime,
+  toNullableIsoDate,
+} from './lib/sql.js';
+export {
+  classifyVnDayType,
+  classifyVnTimeSlot,
+  getVnDateParts,
+  VN_OFFSET_MS,
+  VN_TIMEZONE,
+  vnDateToUtcRange,
+  type UtcDateRange,
+  type VnDateParts,
+} from './lib/time-slot.js';
+export { parseWithSchema } from './lib/validation.js';
+export {
+  createKnexSeatHoldsShowtimesRepository,
+  DEFAULT_SEAT_HOLD_POLICY,
+  type CreateShowtimeInput,
+  type HoldSeatsInput,
+  type SeatHoldsShowtimesRepository,
+} from './repositories/seat-holds-showtimes.js';
 export {
   createHealthRouter,
   type CreateHealthRouterOptions,
   type HealthDatabase,
   type HealthStatusResponse,
 } from './routes/health.js';
+export { createSeatHoldsRouter, type SeatHoldsRouterOptions } from './routes/seat-holds.js';
+export { createShowtimeOpsRouter, type ShowtimeOpsRouterOptions } from './routes/showtime-ops.js';
 export { startServer, type StartedApiServer } from './server.js';
