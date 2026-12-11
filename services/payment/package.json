@@ -10,10 +10,14 @@
     "db:migrate": "knex --knexfile ./knexfile.js migrate:latest",
     "db:rollback": "knex --knexfile ./knexfile.js migrate:rollback",
     "db:seed": "knex --knexfile ./knexfile.js seed:run",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
+    "@ctbs/shared": "0.1.0",
     "express": "^5.1.0",
+    "cors": "^2.8.6",
+    "express-rate-limit": "^8.7.5",
     "helmet": "^8.3.0",
     "knex": "^3.1.0",
     "pg": "^8.16.0",
