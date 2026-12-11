@@ -19,10 +19,18 @@ export const BOOKING_STATUSES = [
   'refunded',
 ] as const;
 export const PAYMENT_PROVIDERS = ['mock_gateway', 'mock_vnpay', 'mock_momo', 'mock_card'] as const;
-export const PAYMENT_STATUSES = ['pending', 'succeeded', 'failed', 'expired', 'refunded'] as const;
+export const PAYMENT_STATUSES = [
+  'pending',
+  'succeeded',
+  'failed',
+  'cancelled',
+  'expired',
+  'refunded',
+] as const;
 export const WEBHOOK_EVENT_TYPES = [
   'payment.succeeded',
   'payment.failed',
+  'payment.cancelled',
   'payment.refunded',
 ] as const;
 export const NOTIFICATION_TYPES = [
