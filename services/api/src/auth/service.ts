@@ -273,6 +273,20 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
       }
 
       const now = getNow();
+      const existingRecord = await repository.refreshTokenStore.findByTokenHash(
+        hashRefreshToken(rawRefreshToken),
+      );
+      if (existingRecord) {
+        const existingUser = await repository.findUserById(existingRecord.userId);
+        if (!existingUser || !existingUser.isActive || existingUser.lockedAt !== null) {
+          await repository.refreshTokenStore.revokeAllForUser(
+            existingRecord.userId,
+            'account_locked',
+          );
+          throw new AppError(401, 'AUTH_ACCOUNT_LOCKED', 'Account is locked or inactive');
+        }
+      }
+
       const rotated = await rotateRefreshToken(rawRefreshToken, repository.refreshTokenStore, {
         ttlDays: authConfig.refreshTokenTtlDays,
         userAgent: meta.userAgent,
@@ -455,7 +469,14 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
       }
 
       const newPasswordHash = await bcrypt.hash(input.newPassword, bcryptRounds);
-      await repository.updatePasswordAndRevokeSessions(userId, newPasswordHash, now);
+      const updated = await repository.updatePasswordAndRevokeSessions(
+        userId,
+        newPasswordHash,
+        now,
+      );
+      if (!updated) {
+        throw new AppError(401, 'AUTH_ACCOUNT_LOCKED', 'Account is locked or inactive');
+      }
 
       return { message: 'Password changed successfully' };
     },

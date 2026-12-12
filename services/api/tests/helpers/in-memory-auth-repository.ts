@@ -116,10 +116,10 @@ export function createInMemoryAuthRepository(): InMemoryAuthRepository {
     passwordResetTokens: new Map(),
   };
 
-  function buildStore(targetState: StateSnapshot, allowTxWrapper: boolean): RefreshTokenStore {
+  function buildStore(getState: () => StateSnapshot, allowTxWrapper: boolean): RefreshTokenStore {
     const store: RefreshTokenStore = {
       async findByTokenHash(tokenHash: string): Promise<RefreshTokenRecord | null> {
-        for (const token of targetState.refreshTokens.values()) {
+        for (const token of getState().refreshTokens.values()) {
           if (token.tokenHash === tokenHash) {
             return { ...token };
           }
@@ -128,6 +128,7 @@ export function createInMemoryAuthRepository(): InMemoryAuthRepository {
       },
 
       async rotateToken(input: RotateTokenInput): Promise<RotateTokenResult> {
+        const targetState = getState();
         const prev = targetState.refreshTokens.get(input.previousTokenId);
         if (!prev || prev.revokedAt !== null) {
           return { status: 'already_revoked' };
@@ -158,7 +159,7 @@ export function createInMemoryAuthRepository(): InMemoryAuthRepository {
 
       async revokeFamily(familyId: string, reason: RefreshRevokedReason): Promise<void> {
         const now = new Date();
-        for (const token of targetState.refreshTokens.values()) {
+        for (const token of getState().refreshTokens.values()) {
           if (token.familyId === familyId && token.revokedAt === null) {
             token.revokedAt = now;
             token.revokedReason = reason;
@@ -168,7 +169,7 @@ export function createInMemoryAuthRepository(): InMemoryAuthRepository {
 
       async revokeAllForUser(userId: string, reason: RefreshRevokedReason): Promise<void> {
         const now = new Date();
-        for (const token of targetState.refreshTokens.values()) {
+        for (const token of getState().refreshTokens.values()) {
           if (token.userId === userId && token.revokedAt === null) {
             token.revokedAt = now;
             token.revokedReason = reason;
@@ -183,7 +184,7 @@ export function createInMemoryAuthRepository(): InMemoryAuthRepository {
       ): Promise<T> => {
         const staged = cloneState(state);
         try {
-          const result = await fn(buildStore(staged, false));
+          const result = await fn(buildStore(() => staged, false));
           state = staged;
           return result;
         } catch (err) {
@@ -199,7 +200,7 @@ export function createInMemoryAuthRepository(): InMemoryAuthRepository {
   }
 
   return {
-    refreshTokenStore: buildStore(state, true),
+    refreshTokenStore: buildStore(() => state, true),
 
     async findUserByEmail(email: string): Promise<UserEntity | null> {
       const normalized = email.trim().toLowerCase();
@@ -373,12 +374,18 @@ export function createInMemoryAuthRepository(): InMemoryAuthRepository {
       now: Date,
     ): Promise<boolean> {
       const user = state.users.get(userId);
-      if (!user) {
+      if (!user || !user.isActive || user.lockedAt !== null) {
         return false;
       }
 
       user.passwordHash = newPasswordHash;
       user.updatedAt = now;
+
+      for (const record of state.passwordResetTokens.values()) {
+        if (record.userId === userId && record.usedAt === null) {
+          record.usedAt = now;
+        }
+      }
 
       for (const token of state.refreshTokens.values()) {
         if (token.userId === userId && token.revokedAt === null) {

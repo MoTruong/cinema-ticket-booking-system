@@ -293,4 +293,44 @@ describe('@ctbs/api Ed25519 notification client', () => {
       }),
     ).rejects.toThrow(/timed out after 50ms/);
   });
+
+  it('createHttpNotificationClient rejects HTTP redirects without forwarding the Ed25519 token', async () => {
+    let targetHitCount = 0;
+    const targetServer = http.createServer((_req, res) => {
+      targetHitCount += 1;
+      res.statusCode = 200;
+      res.end('{}');
+    });
+
+    const redirectServer = http.createServer((_req, res) => {
+      const targetAddr = targetServer.address() as AddressInfo;
+      res.statusCode = 302;
+      res.setHeader('Location', `http://127.0.0.1:${targetAddr.port}/steal`);
+      res.end();
+    });
+
+    await Promise.all([
+      new Promise<void>((resolve) => targetServer.listen(0, '127.0.0.1', () => resolve())),
+      new Promise<void>((resolve) => redirectServer.listen(0, '127.0.0.1', () => resolve())),
+    ]);
+    servers.push(targetServer, redirectServer);
+
+    const address = redirectServer.address() as AddressInfo;
+    const client = createHttpNotificationClient(
+      loadNotificationClientConfig({
+        NOTIFICATION_SERVICE_URL: `http://127.0.0.1:${address.port}`,
+        SERVICE_TOKEN_PRIVATE_KEY: ED_PRIVATE_PEM,
+      }),
+    );
+
+    await expect(
+      client.sendNotification({
+        type: 'email_verification',
+        recipientEmail: 'customer@example.com',
+        recipientName: 'Nguyen Van A',
+        payload: { verificationUrl: 'http://localhost:5173/verify-email?token=abc' },
+      }),
+    ).rejects.toThrow('Notification service request failed');
+    expect(targetHitCount).toBe(0);
+  });
 });
