@@ -6,9 +6,11 @@ export {
   LOG_LEVEL_VALUES,
   NODE_ENV_VALUES,
   parseApiEnv,
+  parseSeatHoldPolicy,
   type ApiEnv,
   type LogLevel,
   type NodeEnv,
+  type SeatHoldPolicyConfig,
   type TrustProxySetting,
 } from './config/env.js';
 export {
@@ -36,11 +38,28 @@ export {
   type CreateLoggerOptions,
 } from './lib/logger.js';
 export {
+  validateSeatSelection,
+  type SeatLayoutNode,
+  type SeatSelectionViolation,
+} from './lib/orphan-seat.js';
+export {
+  resolveMinShowtimePriceVnd,
+  resolveSeatPriceVnd,
+  resolveShowtimeSeatPricesVnd,
+  type ResolveMinPriceParams,
+  type ResolveSeatPriceParams,
+  type ResolveShowtimePricesParams,
+} from './lib/pricing-resolver.js';
+export {
   createGlobalRateLimiter,
   createSecurityHeadersMiddleware,
   type GlobalRateLimiterOptions,
 } from './lib/security.js';
-export { resolveMinShowtimePriceVnd, type ResolveMinPriceParams } from './lib/pricing-resolver.js';
+export {
+  assertValidShowtimeStatusTransition,
+  canTransitionShowtimeStatus,
+  SHOWTIME_STATUS_TRANSITIONS,
+} from './lib/showtime-status.js';
 export {
   buildPaginationMeta,
   escapeLikePattern,
@@ -71,6 +90,13 @@ export {
   type PublicCatalogRepositories,
   type ShowtimesRepository,
 } from './repositories/index.js';
+export {
+  createKnexSeatHoldsShowtimesRepository,
+  DEFAULT_SEAT_HOLD_POLICY,
+  type CreateShowtimeInput,
+  type HoldSeatsInput,
+  type SeatHoldsShowtimesRepository,
+} from './repositories/seat-holds-showtimes.js';
 export { createCinemasRouter } from './routes/cinemas.js';
 export {
   createHealthRouter,
@@ -80,6 +106,8 @@ export {
 } from './routes/health.js';
 export { createGenresRouter, createMoviesRouter } from './routes/movies.js';
 export { createPublicCatalogRouter } from './routes/public-catalog.js';
+export { createSeatHoldsRouter, type SeatHoldsRouterOptions } from './routes/seat-holds.js';
+export { createShowtimeOpsRouter, type ShowtimeOpsRouterOptions } from './routes/showtime-ops.js';
 export {
   createConcessionsRouter,
   createPricingRulesRouter,
