@@ -3,6 +3,7 @@ import cookieParser from 'cookie-parser';
 import express, { type Express } from 'express';
 import type { Knex } from 'knex';
 import type { Logger } from 'pino';
+import type { AuthConfig } from './auth/config.js';
 import type { ApiEnv } from './config/env.js';
 import { createDocsRouter, loadOpenApiDocument, type OpenApiDocument } from './docs/openapi.js';
 import { createCorsMiddleware } from './lib/cors.js';
@@ -10,9 +11,12 @@ import { createErrorHandler, notFoundHandler } from './lib/errors.js';
 import { API_SERVICE_NAME, createHttpLoggerMiddleware, createLogger } from './lib/logger.js';
 import { createGlobalRateLimiter, createSecurityHeadersMiddleware } from './lib/security.js';
 import {
+  createKnexAdminCatalogRepository,
   createKnexPublicCatalogRepositories,
+  type AdminCatalogRepository,
   type PublicCatalogRepositories,
 } from './repositories/index.js';
+import { createAdminCatalogRouter } from './routes/admin-catalog.js';
 import { createHealthRouter, type HealthDatabase } from './routes/health.js';
 import { createPublicCatalogRouter } from './routes/public-catalog.js';
 import { createShareRouter } from './routes/share.js';
@@ -23,7 +27,9 @@ export interface CreateAppOptions {
   env: ApiEnv;
   logger?: Logger;
   database?: Knex | HealthDatabase;
+  authConfig?: AuthConfig;
   catalogRepositories?: PublicCatalogRepositories;
+  adminCatalogRepository?: AdminCatalogRepository;
   openApiDocument?: OpenApiDocument;
   registerRoutes?: (app: Express) => void;
 }
@@ -90,6 +96,16 @@ export function createApp(options: CreateAppOptions): Express {
 
   if (catalogRepositories) {
     app.use('/api/v1', createPublicCatalogRouter(catalogRepositories));
+  }
+
+  const adminCatalogRepository =
+    options.adminCatalogRepository ??
+    (options.database && isKnexClient(options.database)
+      ? createKnexAdminCatalogRepository(options.database)
+      : undefined);
+
+  if (adminCatalogRepository && options.authConfig) {
+    app.use('/api/v1', createAdminCatalogRouter(adminCatalogRepository, options.authConfig));
   }
 
   options.registerRoutes?.(app);
