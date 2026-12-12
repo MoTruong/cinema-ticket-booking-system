@@ -1,8 +1,13 @@
 import {
   CreateCinemaRequestSchema,
+  CreateConcessionItemRequestSchema,
+  CreateGenreRequestSchema,
+  CreateMovieRequestSchema,
+  CreatePricingRuleRequestSchema,
   CreateScreenRequestSchema,
   ReplaceScreenSeatsRequestSchema,
   UpdateCinemaRequestSchema,
+  UpdateMovieRequestSchema,
   UuidSchema,
   z,
 } from '@ctbs/shared';
@@ -20,6 +25,10 @@ const CinemaIdParamsSchema = z.object({
 
 const ScreenIdParamsSchema = z.object({
   screenId: UuidSchema,
+});
+
+const MovieIdParamsSchema = z.object({
+  movieId: UuidSchema,
 });
 
 /**
@@ -76,6 +85,58 @@ export function createAdminCatalogRouter(
       throw new AppError(404, 'SCREEN_NOT_FOUND', 'Screen not found');
     }
     res.status(200).json({ data: seats });
+  });
+
+  router.post('/genres', ...adminGuard, async (req, res) => {
+    const body = parseWithSchema(CreateGenreRequestSchema, req.body, 'Invalid genre payload');
+    const genre = await repo.createGenre(body);
+    res.status(201).json(genre);
+  });
+
+  router.post('/movies', ...adminGuard, async (req, res) => {
+    const body = parseWithSchema(CreateMovieRequestSchema, req.body, 'Invalid movie payload');
+    const movie = await repo.createMovie(body);
+    res.status(201).json(movie);
+  });
+
+  router.patch('/movies/:movieId', ...adminGuard, async (req, res) => {
+    const { movieId } = parseWithSchema(MovieIdParamsSchema, req.params, 'Invalid movieId');
+    const body = parseWithSchema(
+      UpdateMovieRequestSchema,
+      req.body,
+      'Invalid movie update payload',
+    );
+    const movie = await repo.updateMovie(movieId, body);
+    if (!movie) {
+      throw new AppError(404, 'MOVIE_NOT_FOUND', 'Movie not found');
+    }
+    res.status(200).json(movie);
+  });
+
+  router.post('/pricing-rules', ...adminGuard, async (req, res) => {
+    const body = parseWithSchema(
+      CreatePricingRuleRequestSchema,
+      req.body,
+      'Invalid pricing rule payload',
+    );
+    const rule = await repo.createPricingRule(body);
+    if (!rule) {
+      throw new AppError(404, 'CINEMA_NOT_FOUND', 'Cinema not found');
+    }
+    res.status(201).json(rule);
+  });
+
+  router.post('/concessions', ...adminGuard, async (req, res) => {
+    const body = parseWithSchema(
+      CreateConcessionItemRequestSchema,
+      req.body,
+      'Invalid concession item payload',
+    );
+    const concession = await repo.createConcessionItem(body);
+    if (!concession) {
+      throw new AppError(404, 'CINEMA_NOT_FOUND', 'Cinema not found');
+    }
+    res.status(201).json(concession);
   });
 
   return router;
