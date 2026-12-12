@@ -55,33 +55,33 @@ Core back-end service for Cinema Ticket Booking System (Node.js 22, Express 5, P
 
 ## Environment Variables
 
-| Variable                    | Default                  | Description                                                                 |
-| --------------------------- | ------------------------ | --------------------------------------------------------------------------- |
-| `NODE_ENV`                  | `development`            | Runtime mode (`development`, `test`, `production`).                         |
-| `API_PORT`                  | `3000`                   | HTTP listen port (`1`–`65535`).                                             |
-| `LOG_LEVEL`                 | `info`                   | Pino log level (`fatal`..`silent`).                                         |
-| `CORS_ORIGIN`               | _(required)_             | Comma-separated allowed origins (no `*` allowed).                           |
-| `JSON_BODY_LIMIT`           | `100kb`                  | Maximum JSON/urlencoded request body size.                                  |
-| `RATE_LIMIT_WINDOW_MS`      | `900000`                 | Global rate-limit window in milliseconds.                                   |
-| `RATE_LIMIT_MAX`            | `300`                    | Maximum requests per window per IP.                                         |
-| `TRUST_PROXY`               | `false`                  | Express `trust proxy` setting (`false`, `true`, or hop count).              |
-| `OPENAPI_SPEC_PATH`         | _(optional)_             | Custom path to an OpenAPI 3.1 JSON file.                                    |
-| `API_DATABASE_URL`          | _(required at runtime)_  | PostgreSQL 17 connection string (see [`.env.example`](../../.env.example)). |
-| `JWT_SECRET`                | _(required at runtime)_  | HS256 signing key (at least 32 UTF-8 bytes).                                |
-| `JWT_ISSUER`                | _(required at runtime)_  | Expected JWT `iss` claim (e.g. `cinema-ticket-booking-system`).             |
-| `JWT_AUDIENCE`              | _(required at runtime)_  | Expected JWT `aud` claim (e.g. `cinema-ticket-booking-web`).                |
-| `JWT_ACCESS_TTL_SECONDS`    | `900`                    | Access token lifetime in seconds (`1`–`900`).                               |
-| `REFRESH_TOKEN_TTL_DAYS`    | `7`                      | Refresh token lifetime in days.                                             |
-| `AUTH_COOKIE_NAME`          | `ctbs_refresh_token`     | Name of the `HttpOnly` refresh token cookie.                                |
-| `AUTH_COOKIE_PATH`          | `/api/v1/auth`           | Cookie `Path` restriction.                                                  |
-| `AUTH_COOKIE_SECURE`        | `false` (`true` in prod) | Cookie `Secure` attribute (must be `true` in production).                   |
-| `NOTIFICATION_SERVICE_URL`  | _(required at runtime)_  | Base URL for `services/notification` (e.g. `http://notification:3002`).     |
-| `SERVICE_TOKEN_PRIVATE_KEY` | _(required at runtime)_  | Ed25519 PKCS8 private PEM for S2S tokens (`exp <= 60s`).                    |
+| Variable                    | Default                      | Description                                                                 |
+| --------------------------- | ---------------------------- | --------------------------------------------------------------------------- |
+| `NODE_ENV`                  | `development`                | Runtime mode (`development`, `test`, `production`).                         |
+| `API_PORT`                  | `3000`                       | HTTP listen port (`1`–`65535`).                                             |
+| `LOG_LEVEL`                 | `info`                       | Pino log level (`fatal`..`silent`).                                         |
+| `CORS_ORIGIN`               | _(required)_                 | Comma-separated allowed origins (no `*` allowed).                           |
+| `JSON_BODY_LIMIT`           | `100kb`                      | Maximum JSON/urlencoded request body size.                                  |
+| `RATE_LIMIT_WINDOW_MS`      | `900000`                     | Global rate-limit window in milliseconds.                                   |
+| `RATE_LIMIT_MAX`            | `300`                        | Maximum requests per window per IP.                                         |
+| `TRUST_PROXY`               | `false`                      | Express `trust proxy` setting (`false`, `true`, or hop count).              |
+| `OPENAPI_SPEC_PATH`         | _(optional)_                 | Custom path to an OpenAPI 3.1 JSON file.                                    |
+| `API_DATABASE_URL`          | _(required at runtime)_      | PostgreSQL 17 connection string (see [`.env.example`](../../.env.example)). |
+| `JWT_SECRET`                | _(required at runtime)_      | HS256 signing key (at least 32 UTF-8 bytes).                                |
+| `JWT_ISSUER`                | _(required at runtime)_      | Expected JWT `iss` claim (e.g. `cinema-ticket-booking-system`).             |
+| `JWT_AUDIENCE`              | _(required at runtime)_      | Expected JWT `aud` claim (e.g. `cinema-ticket-booking-web`).                |
+| `JWT_ACCESS_TTL_SECONDS`    | `900`                        | Access token lifetime in seconds (`1`–`900`).                               |
+| `REFRESH_TOKEN_TTL_DAYS`    | `7`                          | Refresh token lifetime in days.                                             |
+| `AUTH_COOKIE_NAME`          | `ctbs_refresh_token`         | Name of the `HttpOnly` refresh token cookie.                                |
+| `AUTH_COOKIE_PATH`          | `/api/v1/auth`               | Cookie `Path` restriction.                                                  |
+| `AUTH_COOKIE_SECURE`        | `false` (`true` in prod)     | Cookie `Secure` attribute (must be `true` in production).                   |
+| `NOTIFICATION_SERVICE_URL`  | _(required at runtime)_      | Base URL for `services/notification` (e.g. `http://notification:3002`).     |
+| `SERVICE_TOKEN_PRIVATE_KEY` | _(required at runtime)_      | Ed25519 PKCS8 private PEM for S2S tokens (`exp <= 60s`).                    |
 | `SERVICE_TOKEN_ISSUER`      | `core-api`                   | Issuer claim for Ed25519 S2S tokens.                                        |
 | `SERVICE_TOKEN_AUDIENCE`    | `notification`               | Audience claim for Ed25519 S2S tokens.                                      |
 | `NOTIFICATION_SEND_PATH`    | `/api/v1/notifications/send` | Target path for notification dispatch requests.                             |
-| `NOTIFICATION_TIMEOUT_MS`   | `5000`                       | HTTP request timeout in milliseconds when calling `services/notification`.    |
-| `SERVICE_TOKEN_TTL_SECONDS` | `60`                         | Ed25519 S2S token lifetime in seconds (`1`–`60`).                             |
+| `NOTIFICATION_TIMEOUT_MS`   | `5000`                       | HTTP request timeout in milliseconds when calling `services/notification`.  |
+| `SERVICE_TOKEN_TTL_SECONDS` | `60`                         | Ed25519 S2S token lifetime in seconds (`1`–`60`).                           |
 
 ## Database (`cinema_api` — 19 tables)
 

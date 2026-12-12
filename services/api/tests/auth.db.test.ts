@@ -245,6 +245,10 @@ describe.skipIf(!hasTestDatabase)('Auth & Profile API (PostgreSQL 17 integration
     expect(patchRes.status).toBe(200);
     expect(patchRes.body.fullName).toBe('PG User Updated');
 
+    // Issue a pending reset token before change-password, verify it gets invalidated
+    const preChangeForgot = await request(app).post('/api/v1/auth/forgot-password').send({ email });
+    expect(preChangeForgot.status).toBe(200);
+
     const changePassRes = await request(app)
       .post('/api/v1/auth/change-password')
       .set('Authorization', `Bearer ${accessToken}`)
@@ -254,8 +258,14 @@ describe.skipIf(!hasTestDatabase)('Auth & Profile API (PostgreSQL 17 integration
       });
     expect(changePassRes.status).toBe(200);
 
-    // Rate limit 429 check on forgot-password
-    for (let i = 0; i < 3; i += 1) {
+    const unusedResetTokensAfterChange = await db('password_reset_tokens')
+      .select('id')
+      .where({ user_id: userId })
+      .whereNull('used_at');
+    expect(unusedResetTokensAfterChange).toHaveLength(0);
+
+    // Rate limit 429 check on forgot-password (1 request already used above + 2 here = max 3)
+    for (let i = 0; i < 2; i += 1) {
       const okForgot = await request(app).post('/api/v1/auth/forgot-password').send({ email });
       expect(okForgot.status).toBe(200);
     }
@@ -341,5 +351,63 @@ describe.skipIf(!hasTestDatabase)('Auth & Profile API (PostgreSQL 17 integration
       .set('Origin', ALLOWED_ORIGIN)
       .set('Cookie', `${authConfig.cookieName}=${lockRefreshCookie}`);
     expect(refreshAfterLock.status).toBe(401);
+    expect(refreshAfterLock.body.error.code).toBe('AUTH_ACCOUNT_LOCKED');
+  });
+
+  it('prevents concurrent refresh TOCTOU race and revokes entire family under PostgreSQL row locks', async () => {
+    const email = 'pg-race@auth-test.local';
+    await request(app).post('/api/v1/auth/register').send({
+      email,
+      password: 'PgRacePassword123!',
+      fullName: 'PG Race User',
+    });
+
+    const verificationToken = extractTokenFromUrl(
+      capturedNotifications.at(-1)?.payload.verificationUrl,
+    );
+    await request(app).post('/api/v1/auth/verify-email').send({ token: verificationToken });
+
+    const loginRes = await request(app).post('/api/v1/auth/login').send({
+      email,
+      password: 'PgRacePassword123!',
+    });
+    expect(loginRes.status).toBe(200);
+
+    const userId = loginRes.body.user.id as string;
+    const sharedCookie = extractCookieValue(loginRes.headers['set-cookie'], authConfig.cookieName);
+
+    const [resA, resB] = await Promise.all([
+      request(app)
+        .post('/api/v1/auth/refresh')
+        .set('Origin', ALLOWED_ORIGIN)
+        .set('Cookie', `${authConfig.cookieName}=${sharedCookie}`),
+      request(app)
+        .post('/api/v1/auth/refresh')
+        .set('Origin', ALLOWED_ORIGIN)
+        .set('Cookie', `${authConfig.cookieName}=${sharedCookie}`),
+    ]);
+
+    const sorted = [resA, resB].sort((a, b) => a.status - b.status);
+    expect(sorted[0]?.status).toBe(200);
+    expect(sorted[1]?.status).toBe(401);
+    expect(sorted[1]?.body.error.code).toBe('AUTH_REFRESH_REUSE_DETECTED');
+
+    const winnerCookie = extractCookieValue(
+      sorted[0]!.headers['set-cookie'],
+      authConfig.cookieName,
+    );
+
+    const familyRows = await db('refresh_tokens')
+      .select('revoked_at', 'revoked_reason')
+      .where({ user_id: userId });
+    expect(familyRows).toHaveLength(2);
+    expect(familyRows.every((row) => row.revoked_at !== null)).toBe(true);
+    expect(familyRows.some((row) => row.revoked_reason === 'reuse_detected')).toBe(true);
+
+    const followUp = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Origin', ALLOWED_ORIGIN)
+      .set('Cookie', `${authConfig.cookieName}=${winnerCookie}`);
+    expect(followUp.status).toBe(401);
   });
 });

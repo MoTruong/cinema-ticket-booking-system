@@ -541,14 +541,22 @@ export function createKnexAuthRepository(db: Knex): AuthRepository {
       now: Date,
     ): Promise<boolean> {
       return db.transaction(async (trx) => {
-        const updatedCount = await trx('users').where({ id: userId }).update({
-          password_hash: newPasswordHash,
-          updated_at: now,
-        });
+        const updatedCount = await trx('users')
+          .where({ id: userId, is_active: true })
+          .whereNull('locked_at')
+          .update({
+            password_hash: newPasswordHash,
+            updated_at: now,
+          });
 
         if (updatedCount === 0) {
           return false;
         }
+
+        await trx('password_reset_tokens')
+          .where({ user_id: userId })
+          .whereNull('used_at')
+          .update({ used_at: now });
 
         await trx('refresh_tokens').where({ user_id: userId }).whereNull('revoked_at').update({
           revoked_at: now,

@@ -189,6 +189,7 @@ export function createHttpNotificationClient(
           method: 'POST',
           headers,
           body: JSON.stringify(validatedPayload),
+          redirect: 'error',
           signal: AbortSignal.timeout(config.timeoutMs),
         });
       } catch (err) {

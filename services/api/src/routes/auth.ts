@@ -17,7 +17,7 @@ import {
 import type { AuthRepository } from '../auth/repository.js';
 import { createAuthService } from '../auth/service.js';
 import { AuthError } from '../auth/types.js';
-import { getRequestId } from '../lib/errors.js';
+import { AppError, getRequestId } from '../lib/errors.js';
 import type { NotificationClient } from '../lib/notification-client.js';
 import { createRouteRateLimiter } from '../lib/security.js';
 import { parseWithSchema } from '../lib/validation.js';
@@ -165,7 +165,9 @@ export function createAuthRouter(options: CreateAuthRouterOptions): Router {
       );
       res.status(200).json(session.response);
     } catch (err) {
-      res.clearCookie(authConfig.cookieName, buildClearRefreshCookieOptions(authConfig));
+      if (err instanceof AuthError || (err instanceof AppError && err.statusCode === 401)) {
+        res.clearCookie(authConfig.cookieName, buildClearRefreshCookieOptions(authConfig));
+      }
       next(err);
     }
   });

@@ -515,6 +515,19 @@ describe('@ctbs/api Auth & Profile HTTP integration (Supertest + Ed25519 Notific
 
     const unauthMe = await request(app).get('/api/v1/auth/me');
     expect(unauthMe.status).toBe(401);
+    expect(unauthMe.body.error.code).toBe('AUTH_MISSING_TOKEN');
+
+    const unauthPatch = await request(app)
+      .patch('/api/v1/auth/me')
+      .send({ fullName: 'Missing Token' });
+    expect(unauthPatch.status).toBe(401);
+    expect(unauthPatch.body.error.code).toBe('AUTH_MISSING_TOKEN');
+
+    const unauthChangePass = await request(app)
+      .post('/api/v1/auth/change-password')
+      .send({ currentPassword: 'a', newPassword: 'NewPassword123!' });
+    expect(unauthChangePass.status).toBe(401);
+    expect(unauthChangePass.body.error.code).toBe('AUTH_MISSING_TOKEN');
 
     const meRes = await request(app)
       .get('/api/v1/auth/me')
@@ -563,6 +576,14 @@ describe('@ctbs/api Auth & Profile HTTP integration (Supertest + Ed25519 Notific
     expect(sameChangePass.status).toBe(400);
     expect(sameChangePass.body.error.code).toBe('AUTH_PASSWORD_UNCHANGED');
 
+    // Issue a password reset token before changing password, then confirm change-password invalidates it
+    capturedNotifications = [];
+    const preChangeForgot = await request(app).post('/api/v1/auth/forgot-password').send({
+      email: 'customer@example.com',
+    });
+    expect(preChangeForgot.status).toBe(200);
+    const staleResetToken = extractTokenFromUrl(capturedNotifications[0]?.body.payload.resetUrl);
+
     const changePassRes = await request(app)
       .post('/api/v1/auth/change-password')
       .set('Authorization', `Bearer ${accessToken}`)
@@ -576,13 +597,20 @@ describe('@ctbs/api Auth & Profile HTTP integration (Supertest + Ed25519 Notific
       findSetCookieHeader(changePassRes.headers['set-cookie'], authConfig.cookieName),
     ).toContain('Expires=Thu, 01 Jan 1970');
 
+    const useInvalidatedReset = await request(app).post('/api/v1/auth/reset-password').send({
+      token: staleResetToken,
+      newPassword: 'AnotherPassword123!',
+    });
+    expect(useInvalidatedReset.status).toBe(400);
+    expect(useInvalidatedReset.body.error.code).toBe('AUTH_INVALID_RESET_TOKEN');
+
     const refreshAfterChange = await request(app)
       .post('/api/v1/auth/refresh')
       .set('Origin', ALLOWED_ORIGIN)
       .set('Cookie', `${authConfig.cookieName}=${refreshToken}`);
     expect(refreshAfterChange.status).toBe(401);
 
-    // Log in again and test account lock revoking all active refresh tokens
+    // Log in again, issue a pending reset token, then lock the user and verify all endpoints reject
     const loginAfterChange = await request(app).post('/api/v1/auth/login').send({
       email: 'customer@example.com',
       password: 'UpdatedPassword123!',
@@ -593,6 +621,12 @@ describe('@ctbs/api Auth & Profile HTTP integration (Supertest + Ed25519 Notific
       authConfig.cookieName,
     );
     const activeAccessToken = loginAfterChange.body.accessToken as string;
+
+    capturedNotifications = [];
+    await request(app).post('/api/v1/auth/forgot-password').send({
+      email: 'customer@example.com',
+    });
+    const pendingResetToken = extractTokenFromUrl(capturedNotifications[0]?.body.payload.resetUrl);
 
     await repository.lockUserAccountAndRevokeSessions(userId, new Date());
 
@@ -611,12 +645,147 @@ describe('@ctbs/api Auth & Profile HTTP integration (Supertest + Ed25519 Notific
       .set('Origin', ALLOWED_ORIGIN)
       .set('Cookie', `${authConfig.cookieName}=${activeToken}`);
     expect(lockedRefresh.status).toBe(401);
+    expect(lockedRefresh.body.error.code).toBe('AUTH_ACCOUNT_LOCKED');
 
     const lockedMe = await request(app)
       .get('/api/v1/auth/me')
       .set('Authorization', `Bearer ${activeAccessToken}`);
     expect(lockedMe.status).toBe(401);
     expect(lockedMe.body.error.code).toBe('AUTH_ACCOUNT_LOCKED');
+
+    const lockedPatchMe = await request(app)
+      .patch('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${activeAccessToken}`)
+      .send({ fullName: 'Locked User' });
+    expect(lockedPatchMe.status).toBe(401);
+    expect(lockedPatchMe.body.error.code).toBe('AUTH_ACCOUNT_LOCKED');
+
+    const lockedChangePass = await request(app)
+      .post('/api/v1/auth/change-password')
+      .set('Authorization', `Bearer ${activeAccessToken}`)
+      .send({
+        currentPassword: 'UpdatedPassword123!',
+        newPassword: 'AnotherPassword123!',
+      });
+    expect(lockedChangePass.status).toBe(401);
+    expect(lockedChangePass.body.error.code).toBe('AUTH_ACCOUNT_LOCKED');
+
+    capturedNotifications = [];
+    const lockedForgot = await request(app).post('/api/v1/auth/forgot-password').send({
+      email: 'customer@example.com',
+    });
+    expect(lockedForgot.status).toBe(200);
+    expect(capturedNotifications).toHaveLength(0);
+
+    const lockedReset = await request(app).post('/api/v1/auth/reset-password').send({
+      token: pendingResetToken,
+      newPassword: 'AnotherPassword123!',
+    });
+    expect(lockedReset.status).toBe(400);
+    expect(lockedReset.body.error.code).toBe('AUTH_INVALID_RESET_TOKEN');
+  });
+
+  it('rejects expired verification, password-reset, and refresh tokens when clock advances past TTL', async () => {
+    let currentTime = new Date('2026-12-10T10:00:00Z');
+    const { app, authConfig } = buildTestContext({
+      now: () => currentTime,
+    });
+
+    // 1. Expired verification token (> 24h)
+    await request(app).post('/api/v1/auth/register').send({
+      email: 'expiry@example.com',
+      password: 'ExpiryPassword123!',
+      fullName: 'Expiry User',
+    });
+    const expiredVerifyToken = extractTokenFromUrl(
+      capturedNotifications.at(-1)?.body.payload.verificationUrl,
+    );
+
+    currentTime = new Date(currentTime.getTime() + 25 * 60 * 60 * 1000);
+    const expiredVerifyRes = await request(app).post('/api/v1/auth/verify-email').send({
+      token: expiredVerifyToken,
+    });
+    expect(expiredVerifyRes.status).toBe(400);
+    expect(expiredVerifyRes.body.error.code).toBe('AUTH_INVALID_VERIFICATION_TOKEN');
+
+    // 2. Register & verify a fresh user, then expire reset-password (> 60m) and refresh (> 7d)
+    await registerAndVerifyCustomer(app, 'expiry-active@example.com', 'ExpiryPassword123!');
+
+    const loginRes = await request(app).post('/api/v1/auth/login').send({
+      email: 'expiry-active@example.com',
+      password: 'ExpiryPassword123!',
+    });
+    expect(loginRes.status).toBe(200);
+    const refreshCookie = extractCookieValue(loginRes.headers['set-cookie'], authConfig.cookieName);
+
+    capturedNotifications = [];
+    await request(app).post('/api/v1/auth/forgot-password').send({
+      email: 'expiry-active@example.com',
+    });
+    const resetToken = extractTokenFromUrl(capturedNotifications[0]?.body.payload.resetUrl);
+
+    currentTime = new Date(currentTime.getTime() + 61 * 60 * 1000);
+    const expiredResetRes = await request(app).post('/api/v1/auth/reset-password').send({
+      token: resetToken,
+      newPassword: 'NewExpiryPassword123!',
+    });
+    expect(expiredResetRes.status).toBe(400);
+    expect(expiredResetRes.body.error.code).toBe('AUTH_INVALID_RESET_TOKEN');
+
+    currentTime = new Date(currentTime.getTime() + 8 * 24 * 60 * 60 * 1000);
+    const expiredRefreshRes = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Origin', ALLOWED_ORIGIN)
+      .set('Cookie', `${authConfig.cookieName}=${refreshCookie}`);
+    expect(expiredRefreshRes.status).toBe(401);
+    expect(expiredRefreshRes.body.error.code).toBe('AUTH_INVALID_TOKEN');
+    expect(
+      findSetCookieHeader(expiredRefreshRes.headers['set-cookie'], authConfig.cookieName),
+    ).toContain('Expires=Thu, 01 Jan 1970');
+  });
+
+  it('preserves refresh cookie on transient 5xx DB errors and fails closed when password update returns false', async () => {
+    const { app, authConfig, repository } = buildTestContext();
+    await registerAndVerifyCustomer(app);
+
+    const loginRes = await request(app).post('/api/v1/auth/login').send({
+      email: 'customer@example.com',
+      password: 'CinemaPassword123!',
+    });
+    const accessToken = loginRes.body.accessToken as string;
+    const refreshCookie = extractCookieValue(loginRes.headers['set-cookie'], authConfig.cookieName);
+
+    // Transient DB error during /refresh -> 500 without clearing cookie
+    const originalFindByHash = repository.refreshTokenStore.findByTokenHash;
+    repository.refreshTokenStore.findByTokenHash = async () => {
+      throw new Error('ECONNRESET database connection lost');
+    };
+
+    const transientErrRes = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Origin', ALLOWED_ORIGIN)
+      .set('Cookie', `${authConfig.cookieName}=${refreshCookie}`);
+    expect(transientErrRes.status).toBe(500);
+    expect(transientErrRes.body.error.code).toBe('INTERNAL_SERVER_ERROR');
+    expect(transientErrRes.headers['set-cookie']).toBeUndefined();
+
+    repository.refreshTokenStore.findByTokenHash = originalFindByHash;
+
+    // Concurrent lock between findUserById and updatePasswordAndRevokeSessions -> 401
+    const originalUpdatePassword = repository.updatePasswordAndRevokeSessions;
+    repository.updatePasswordAndRevokeSessions = async () => false;
+
+    const raceChangeRes = await request(app)
+      .post('/api/v1/auth/change-password')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({
+        currentPassword: 'CinemaPassword123!',
+        newPassword: 'UpdatedPassword123!',
+      });
+    expect(raceChangeRes.status).toBe(401);
+    expect(raceChangeRes.body.error.code).toBe('AUTH_ACCOUNT_LOCKED');
+
+    repository.updatePasswordAndRevokeSessions = originalUpdatePassword;
   });
 
   it('enforces route-level rate limits on /auth/login and /auth/forgot-password (429)', async () => {
