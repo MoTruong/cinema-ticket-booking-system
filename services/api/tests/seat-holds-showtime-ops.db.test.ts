@@ -488,5 +488,53 @@ describe.skipIf(!hasTestDatabase)(
       const remainingHolds = await db('seat_holds').where('showtime_id', createdId);
       expect(remainingHolds).toHaveLength(0);
     });
+
+    it('enforces maxActiveSeatsPerUser even when reusing the same holdToken across showtimes', async () => {
+      // Schedule a second showtime on the same screen at a non-overlapping slot
+      const secondShowtimeRes = await request(app)
+        .post('/api/v1/showtimes')
+        .set('Authorization', `Bearer ${managerHcmToken}`)
+        .send({
+          movieId: SEED_IDS.movies.galaxyOdyssey,
+          cinemaId: SEED_IDS.cinemas.hcmDongKhoi,
+          screenId: SEED_IDS.screens.hcmRoom1,
+          format: '2D',
+          startsAt: '2027-06-16T09:30:00+07:00',
+          endsAt: '2027-06-16T12:00:00+07:00',
+        });
+      expect(secondShowtimeRes.status).toBe(201);
+      const secondShowtimeId: string = secondShowtimeRes.body.id;
+      createdShowtimeIds.push(secondShowtimeId);
+
+      const onSaleRes = await request(app)
+        .patch(`/api/v1/showtimes/${secondShowtimeId}/status`)
+        .set('Authorization', `Bearer ${managerHcmToken}`)
+        .send({ status: 'on_sale' });
+      expect(onSaleRes.status).toBe(200);
+
+      const rowASeatIds = [1, 2, 3, 4, 5, 6].map((n) => seatIdsByCode.get(`A${n}`)!);
+      const firstHoldRes = await request(app)
+        .post('/api/v1/seat-holds')
+        .set('Authorization', `Bearer ${customerToken}`)
+        .send({ showtimeId: TEST_IDS.showtime, seatIds: rowASeatIds });
+      expect(firstHoldRes.status).toBe(200);
+      const sharedHoldToken: string = firstHoldRes.body.holdToken;
+
+      try {
+        // Attempting to hold 3 more seats on a second showtime with the same holdToken (6 + 3 = 9 > 8) must be rejected
+        const crossShowtimeRes = await request(app)
+          .post('/api/v1/seat-holds')
+          .set('Authorization', `Bearer ${customerToken}`)
+          .send({
+            showtimeId: secondShowtimeId,
+            seatIds: [seatIdsByCode.get('A1')!, seatIdsByCode.get('A2')!, seatIdsByCode.get('A3')!],
+            holdToken: sharedHoldToken,
+          });
+        expect(crossShowtimeRes.status).toBe(429);
+        expect(crossShowtimeRes.body.error.code).toBe('SEAT_HOLD_LIMIT_EXCEEDED');
+      } finally {
+        await request(app).delete(`/api/v1/seat-holds/${sharedHoldToken}`);
+      }
+    });
   },
 );

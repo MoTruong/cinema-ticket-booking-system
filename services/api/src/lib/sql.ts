@@ -1,7 +1,7 @@
 import type { PaginationMeta } from '@ctbs/shared';
 
 /**
- * Escape LIKE/ILIKE wildcard characters (\, %, _) for safe parameterized pattern matching.
+ * Escape LIKE/ILIKE wildcard characters (\\, %, _) for safe parameterized pattern matching.
  */
 export function escapeLikePattern(value: string): string {
   return value.replace(/[\\%_]/g, '\\$&');

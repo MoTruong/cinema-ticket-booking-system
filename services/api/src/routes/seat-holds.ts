@@ -24,6 +24,7 @@ function createSeatHoldRateLimiter(windowMs: number, max: number): RequestHandle
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     handler: (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
       const requestId = getRequestId(req, res);
       res.status(429).json({
         error: {

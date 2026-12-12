@@ -1,10 +1,23 @@
-# `services/api/src/repositories`
+# `@ctbs/api` Repositories
 
-Tầng truy vấn PostgreSQL 17 qua Knex 3 cho dịch vụ `@ctbs/api`:
+Data-access layer built on Knex 3 (`cinema_api` PostgreSQL 17) using parameterized queries, whitelisted sort column mappings, batched relation loading to avoid N+1 queries, and transactional row-locked writes.
 
-- `seat-holds-showtimes.ts`:
-  - `getShowtimeSeatMap`: truy vấn trạng thái ghế theo thời gian thực (`available`, `held`, `booked`) bằng 1 câu SQL `LEFT JOIN` có index và tính giá VND từ `pricing_rules` + `holidays`.
-  - `holdSeats`: khóa ghế atomic trong transaction (`SELECT ... FOR UPDATE` trên suất chiếu + `INSERT ... ON CONFLICT (showtime_id, seat_id) DO UPDATE ... WHERE expires_at <= now OR hold_token = EXCLUDED.hold_token`), kiểm tra quy tắc ghép đôi & chống để trống ghế lẻ (`422`), và giới hạn giữ ghế ảo theo tài khoản/IP (`429`).
-  - `releaseSeatHolds`: giải phóng ghế theo `holdToken`.
-  - `createShowtime`: kiểm tra tồn tại phim/rạp/phòng, định dạng hỗ trợ, trùng lịch phòng chiếu (`409` / PostgreSQL `23P01` exclusion constraint).
-  - `updateShowtimeStatus`: kiểm tra máy trạng thái suất chiếu hợp lệ trong transaction và xóa `seat_holds` khi chuyển sang `cancelled`.
+## Modules
+
+- `cinemas.ts`: `createKnexCinemasRepository` — paginated cinemas (`city`, `isActive`, `q`), single cinema lookup, and cinema screens.
+- `movies.ts`: `createKnexMoviesRepository` — genres, paginated movies (`status`, `genreId`, `q`, `MOVIE_SORT_COLUMN_MAP`), `pg_trgm` autocomplete, and movie detail with batched `movie_genres` loading.
+- `showtimes.ts`: `createKnexShowtimesRepository` — paginated showtimes (`cinemaId`, `movieId`, Vietnam `date`, `format`, `timeSlot`, `status`, `SHOWTIME_SORT_COLUMN_MAP`) with batched `minPriceVnd` resolution, showtime detail, active pricing rules, and active concessions.
+- `seat-holds-showtimes.ts`: `createKnexSeatHoldsShowtimesRepository` — real-time seat map (`available`/`held`/`booked`), atomic seat holds (`SELECT ... FOR UPDATE`, `INSERT ... ON CONFLICT`, couple/orphan checks, anti-ghost caps), hold release, non-overlapping showtime scheduling (`23P01`), and lifecycle transitions (`cancelled` clears holds).
+- `index.ts`: `createKnexPublicCatalogRepositories` aggregate factory.
+
+## Related Tables
+
+`cinemas`, `screens`, `seats`, `genres`, `movies`, `movie_genres`, `showtimes`, `seat_holds`, `booking_seats`, `pricing_rules`, `holidays`, `concession_items`.
+
+## Tests
+
+```bash
+npm test -w @ctbs/api
+# With real PostgreSQL 17 test DB:
+API_TEST_DATABASE_URL='postgres://...' npm test -w @ctbs/api
+```

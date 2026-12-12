@@ -420,11 +420,15 @@ export function createKnexSeatHoldsShowtimesRepository(
         }
 
         // Anti-ghost-holding caps across other active holds held by the same user or IP.
+        // Exclude only the current showtime+holdToken session being replaced so reusing
+        // a holdToken across different showtimes cannot bypass global per-user/IP caps.
         if (input.userId) {
           const userHoldRow = await trx('seat_holds')
             .where('user_id', input.userId)
             .andWhere('expires_at', '>', nowIso)
-            .andWhereNot('hold_token', holdToken)
+            .andWhereNot((qb) => {
+              qb.where('showtime_id', input.showtimeId).andWhere('hold_token', holdToken);
+            })
             .count<{ count: string | number }>('* as count')
             .first();
           const activeOtherForUser = Number(userHoldRow?.count ?? 0);
@@ -439,7 +443,9 @@ export function createKnexSeatHoldsShowtimesRepository(
           const ipHoldRow = await trx('seat_holds')
             .where('ip_address', normalizedIp)
             .andWhere('expires_at', '>', nowIso)
-            .andWhereNot('hold_token', holdToken)
+            .andWhereNot((qb) => {
+              qb.where('showtime_id', input.showtimeId).andWhere('hold_token', holdToken);
+            })
             .count<{ count: string | number }>('* as count')
             .first();
           const activeOtherForIp = Number(ipHoldRow?.count ?? 0);

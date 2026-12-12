@@ -4761,6 +4761,7 @@ components:
           enum:
             - payment.succeeded
             - payment.failed
+            - payment.cancelled
             - payment.refunded
           description: Payment webhook event type
           example: payment.succeeded
@@ -4804,6 +4805,7 @@ components:
             - pending
             - succeeded
             - failed
+            - cancelled
             - expired
             - refunded
           description: Payment transaction status

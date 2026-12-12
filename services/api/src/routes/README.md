@@ -1,13 +1,20 @@
-# `services/api/src/routes`
+# `@ctbs/api` Routes
 
-Các router Express 5 của `@ctbs/api`:
+Express 5 HTTP route modules validated against `@ctbs/shared` Zod 4 schemas and matched to `services/api/openapi.yaml`.
 
-- `health.ts`: `GET /health` kiểm tra tiến trình và kết nối PostgreSQL (`SELECT 1`).
-- `share.ts`: `GET /share/movies/:idOrSlug` render trang chia sẻ SSR HTML5 có Open Graph và escape XSS.
-- `showtime-ops.ts`:
-  - `GET /api/v1/showtimes/:showtimeId/seats` — sơ đồ ghế thời gian thực và giá vé VND (`Cache-Control: no-store`).
-  - `POST /api/v1/showtimes` — tạo suất chiếu (`authenticate`, `authorize('manager', 'admin')`, `scopeToCinema`).
-  - `PATCH /api/v1/showtimes/:showtimeId/status` — chuyển trạng thái suất chiếu (`authenticate`, `authorize('manager', 'admin')`, `scopeToCinema`).
-- `seat-holds.ts`:
-  - `POST /api/v1/seat-holds` — giữ ghế atomic có rate limit, kiểm tra ghép đôi và chống để trống ghế lẻ (`422`), trả HTTP `200`.
-  - `DELETE /api/v1/seat-holds/:holdToken` — giải phóng ghế đang giữ.
+## Modules
+
+- `health.ts`: `GET /health` service & PostgreSQL readiness check.
+- `share.ts`: `GET /share/movies/:idOrSlug` SSR Open Graph share page.
+- `cinemas.ts`: `GET /api/v1/cinemas`, `GET /api/v1/cinemas/:cinemaId`, `GET /api/v1/cinemas/:cinemaId/screens`.
+- `movies.ts`: `GET /api/v1/genres`, `GET /api/v1/movies`, `GET /api/v1/movies/autocomplete`, `GET /api/v1/movies/:movieId`.
+- `showtimes.ts`: `GET /api/v1/showtimes`, `GET /api/v1/showtimes/:showtimeId`, `GET /api/v1/pricing-rules`, `GET /api/v1/concessions`.
+- `public-catalog.ts`: `createPublicCatalogRouter` mounting all public read routers under `/api/v1`.
+- `showtime-ops.ts`: `GET /api/v1/showtimes/:showtimeId/seats`, `POST /api/v1/showtimes`, `PATCH /api/v1/showtimes/:showtimeId/status` (`authenticate`, `authorize('manager', 'admin')`, `scopeToCinema`).
+- `seat-holds.ts`: `POST /api/v1/seat-holds` (rate-limited, atomic hold, orphan/couple validation), `DELETE /api/v1/seat-holds/:holdToken`.
+
+## Tests
+
+```bash
+npm test -w @ctbs/api
+```

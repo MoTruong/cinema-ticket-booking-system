@@ -1,4 +1,5 @@
 import type { HoldSeatsResponse, Showtime, ShowtimeSeatMapResponse } from '@ctbs/shared';
+import knex from 'knex';
 import request from 'supertest';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
@@ -6,7 +7,10 @@ import { loadAuthConfig, signAccessToken, type AuthConfig } from '../src/auth/in
 import { parseApiEnv } from '../src/config/env.js';
 import { AppError } from '../src/lib/errors.js';
 import { createLogger } from '../src/lib/logger.js';
-import type { SeatHoldsShowtimesRepository } from '../src/repositories/seat-holds-showtimes.js';
+import {
+  createKnexSeatHoldsShowtimesRepository,
+  type SeatHoldsShowtimesRepository,
+} from '../src/repositories/seat-holds-showtimes.js';
 
 const TEST_SECRET = '0123456789abcdef0123456789abcdef-cinema-secret';
 const CINEMA_HCM = '11111111-1111-4111-8111-111111111101';
@@ -269,6 +273,7 @@ describe('Seat Map, Atomic Seat Holds & Showtime Ops Routes (Supertest)', () => 
         .post('/api/v1/seat-holds')
         .send({ showtimeId: SHOWTIME_ID, seatIds: [SEAT_1] });
       expect(limitedRes.status).toBe(429);
+      expect(limitedRes.headers['cache-control']).toBe('no-store');
       expect(limitedRes.body.error.code).toBe('RATE_LIMIT_EXCEEDED');
     });
 
@@ -432,6 +437,118 @@ describe('Seat Map, Atomic Seat Holds & Showtime Ops Routes (Supertest)', () => 
       const res = await request(app).post('/api/v1/showtimes').send(validCreateBody);
       expect(res.status).toBe(500);
       expect(res.body.error.code).toBe('AUTH_NOT_CONFIGURED');
+    });
+  });
+
+  describe('SeatHoldsShowtimesRepository anti-ghost holdToken scoping', () => {
+    it('scopes anti-ghost hold_token exclusion to (showtime_id, hold_token) and rejects cross-showtime cap bypass', async () => {
+      const queries: Array<{ text: string; values: unknown[] }> = [];
+      const db = knex({
+        client: 'pg',
+        connection: { connectionString: 'postgres://mock:mock@127.0.0.1:5432/mock' },
+        pool: { min: 0, max: 1 },
+      });
+
+      const client = db.client as unknown as {
+        acquireConnection: () => Promise<{
+          query: (
+            cfg: { text: string; values?: unknown[] },
+            cb: (
+              err: Error | null,
+              res?: { command: string; rows: unknown[]; rowCount: number },
+            ) => void,
+          ) => void;
+        }>;
+        releaseConnection: () => Promise<void>;
+      };
+
+      client.acquireConnection = async () => ({
+        query(cfg, cb) {
+          const sql = cfg.text.trim().toLowerCase();
+          const values = cfg.values ?? [];
+          queries.push({ text: cfg.text, values });
+
+          if (sql === 'begin;' || sql === 'commit;' || sql === 'rollback;') {
+            cb(null, { command: sql, rows: [], rowCount: 0 });
+            return;
+          }
+          if (sql.includes('from "showtimes"')) {
+            cb(null, {
+              command: 'SELECT',
+              rows: [
+                {
+                  id: SHOWTIME_ID,
+                  cinema_id: CINEMA_HCM,
+                  screen_id: SCREEN_HCM,
+                  format: '2D',
+                  starts_at: '2099-01-01T12:00:00.000Z',
+                  ends_at: '2099-01-01T14:00:00.000Z',
+                  status: 'on_sale',
+                },
+              ],
+              rowCount: 1,
+            });
+            return;
+          }
+          if (sql.includes('from "seats"')) {
+            cb(null, {
+              command: 'SELECT',
+              rows: [
+                {
+                  seat_id: SEAT_1,
+                  row_label: 'A',
+                  seat_number: 1,
+                  seat_code: 'A1',
+                  grid_row: 0,
+                  grid_col: 0,
+                  seat_type: 'standard',
+                  pair_group_code: null,
+                  active_hold_token: null,
+                  active_booking_seat_id: null,
+                },
+              ],
+              rowCount: 1,
+            });
+            return;
+          }
+          if (sql.includes('count(*)') && sql.includes('from "seat_holds"')) {
+            cb(null, { command: 'SELECT', rows: [{ count: '8' }], rowCount: 1 });
+            return;
+          }
+          cb(null, { command: 'SELECT', rows: [], rowCount: 0 });
+        },
+      });
+      client.releaseConnection = async () => {};
+
+      try {
+        const repo = createKnexSeatHoldsShowtimesRepository(db);
+        await expect(
+          repo.holdSeats({
+            showtimeId: SHOWTIME_ID,
+            seatIds: [SEAT_1],
+            holdToken: HOLD_TOKEN,
+            userId: '33333333-3333-4333-8333-333333333304',
+          }),
+        ).rejects.toMatchObject({
+          statusCode: 429,
+          code: 'SEAT_HOLD_LIMIT_EXCEEDED',
+        });
+
+        const capQuery = queries.find((q) => q.text.toLowerCase().includes('count(*)'));
+        expect(capQuery).toBeDefined();
+        expect(capQuery?.text.toLowerCase()).toContain(
+          'not ("showtime_id" = $3 and "hold_token" = $4)',
+        );
+        expect(capQuery?.values).toEqual([
+          '33333333-3333-4333-8333-333333333304',
+          expect.any(String),
+          SHOWTIME_ID,
+          HOLD_TOKEN,
+          1,
+        ]);
+      } finally {
+        await db.destroy();
+      }
     });
   });
 });

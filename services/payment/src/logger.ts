@@ -18,6 +18,7 @@ export const LOG_REDACT_PATHS = [
   '*.password',
   '*.password_hash',
   '*.token',
+  '*.checkoutToken',
   '*.jwt',
   '*.apiKey',
   '*.secret',
