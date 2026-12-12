@@ -87,7 +87,8 @@ export function resolveSeatPriceVnd(params: ResolveSeatPriceParams): number | un
 }
 
 /**
- * Resolve the minimum active ticket price (VND) across all seat types for a showtime.
+ * Resolve the minimum active ticket price (VND) across all seat types for a showtime
+ * using Vietnam local date/dayType/timeSlot and pricing rule precedence.
  */
 export function resolveMinShowtimePriceVnd(params: ResolveMinPriceParams): number | undefined {
   const prices = Object.values(resolveShowtimeSeatPricesVnd(params));

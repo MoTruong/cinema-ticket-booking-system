@@ -18,8 +18,14 @@ export interface PaymentEnv {
   logLevel: LogLevel;
   jsonBodyLimit: string;
   internalApiKey: string;
+  checkoutTokenSecret: string;
   webhookSecret: string;
   webhookMaxAgeSeconds: number;
+  apiServiceUrl: string;
+  webhookTimeoutMs: number;
+  sessionTtlSeconds: number;
+  checkoutOrigins: string[];
+  checkoutRateLimit: number;
 }
 
 function emptyToUndefined(value: unknown): unknown {
@@ -48,14 +54,61 @@ const paymentEnvSchema = z
         .default('100kb'),
     ),
     INTERNAL_API_KEY: z.string().min(16).regex(API_KEY_PATTERN),
+    PAYMENT_CHECKOUT_TOKEN_SECRET: z.string().refine((secret) => secret.trim().length >= 32, {
+      message: 'must contain at least 32 non-padding characters',
+    }),
     PAYMENT_WEBHOOK_SECRET: z.string().refine((secret) => secret.trim().length >= 32, {
       message: 'must contain at least 32 non-padding characters',
     }),
     PAYMENT_WEBHOOK_MAX_AGE_SECONDS: positiveInteger(300, 86_400),
+    API_SERVICE_URL: z.preprocess(
+      emptyToUndefined,
+      z
+        .url()
+        .refine((value) => ['http:', 'https:'].includes(new URL(value).protocol))
+        .default('http://api:3000'),
+    ),
+    PAYMENT_WEBHOOK_TIMEOUT_MS: positiveInteger(3000, 30_000),
+    PAYMENT_SESSION_TTL_SECONDS: positiveInteger(900, 86_400),
+    PAYMENT_CHECKOUT_ORIGINS: z.preprocess(
+      emptyToUndefined,
+      z.string().default('http://localhost:5173'),
+    ),
+    PAYMENT_CHECKOUT_RATE_LIMIT: positiveInteger(20, 10_000),
   })
-  .refine((env) => env.INTERNAL_API_KEY !== env.PAYMENT_WEBHOOK_SECRET, {
-    message: 'must be independent from INTERNAL_API_KEY',
-    path: ['PAYMENT_WEBHOOK_SECRET'],
+  .superRefine((env, ctx) => {
+    if (env.INTERNAL_API_KEY === env.PAYMENT_WEBHOOK_SECRET) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PAYMENT_WEBHOOK_SECRET'],
+        message: 'must be independent from INTERNAL_API_KEY',
+      });
+    }
+    if (
+      env.PAYMENT_CHECKOUT_TOKEN_SECRET === env.INTERNAL_API_KEY ||
+      env.PAYMENT_CHECKOUT_TOKEN_SECRET === env.PAYMENT_WEBHOOK_SECRET
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PAYMENT_CHECKOUT_TOKEN_SECRET'],
+        message: 'must be independent from other secrets',
+      });
+    }
+    if (
+      env.PAYMENT_CHECKOUT_ORIGINS.split(',').some((origin) => {
+        try {
+          return new URL(origin.trim()).origin !== origin.trim();
+        } catch {
+          return true;
+        }
+      })
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PAYMENT_CHECKOUT_ORIGINS'],
+        message: 'must be a comma-separated list of origin URLs',
+      });
+    }
   });
 
 /** Parse security-sensitive runtime configuration and fail closed on invalid values. */
@@ -73,7 +126,15 @@ export function parsePaymentEnv(env: Record<string, string | undefined> = proces
     logLevel: result.data.LOG_LEVEL,
     jsonBodyLimit: result.data.JSON_BODY_LIMIT,
     internalApiKey: result.data.INTERNAL_API_KEY,
+    checkoutTokenSecret: result.data.PAYMENT_CHECKOUT_TOKEN_SECRET,
     webhookSecret: result.data.PAYMENT_WEBHOOK_SECRET,
     webhookMaxAgeSeconds: result.data.PAYMENT_WEBHOOK_MAX_AGE_SECONDS,
+    apiServiceUrl: result.data.API_SERVICE_URL.replace(/\/$/, ''),
+    webhookTimeoutMs: result.data.PAYMENT_WEBHOOK_TIMEOUT_MS,
+    sessionTtlSeconds: result.data.PAYMENT_SESSION_TTL_SECONDS,
+    checkoutOrigins: result.data.PAYMENT_CHECKOUT_ORIGINS.split(',')
+      .map((origin) => origin.trim())
+      .filter(Boolean),
+    checkoutRateLimit: result.data.PAYMENT_CHECKOUT_RATE_LIMIT,
   };
 }

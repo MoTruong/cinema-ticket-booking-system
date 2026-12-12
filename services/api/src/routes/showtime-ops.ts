@@ -2,6 +2,7 @@ import {
   CreateShowtimeRequestSchema,
   UpdateShowtimeStatusRequestSchema,
   UuidSchema,
+  type CreateShowtimeRequest,
   z,
 } from '@ctbs/shared';
 import { Router, type RequestHandler } from 'express';
@@ -78,7 +79,7 @@ export function createShowtimeOpsRouter(
     validateCreateShowtimeBody,
     scopeToCinema({ bodyField: 'cinemaId', requireTargetForScopedRoles: true }),
     async (req, res) => {
-      const payload = CreateShowtimeRequestSchema.parse(req.body);
+      const payload = req.body as CreateShowtimeRequest;
       const showtime = await repo.createShowtime({
         ...payload,
         createdBy: req.auth!.userId,

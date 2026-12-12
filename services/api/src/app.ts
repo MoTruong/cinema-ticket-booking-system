@@ -11,10 +11,15 @@ import { createErrorHandler, notFoundHandler } from './lib/errors.js';
 import { API_SERVICE_NAME, createHttpLoggerMiddleware, createLogger } from './lib/logger.js';
 import { createGlobalRateLimiter, createSecurityHeadersMiddleware } from './lib/security.js';
 import {
+  createKnexPublicCatalogRepositories,
+  type PublicCatalogRepositories,
+} from './repositories/index.js';
+import {
   createKnexSeatHoldsShowtimesRepository,
   type SeatHoldsShowtimesRepository,
 } from './repositories/seat-holds-showtimes.js';
 import { createHealthRouter, type HealthDatabase } from './routes/health.js';
+import { createPublicCatalogRouter } from './routes/public-catalog.js';
 import { createSeatHoldsRouter } from './routes/seat-holds.js';
 import { createShareRouter } from './routes/share.js';
 import { createShowtimeOpsRouter } from './routes/showtime-ops.js';
@@ -26,6 +31,7 @@ export interface CreateAppOptions {
   authConfig?: AuthConfig;
   logger?: Logger;
   database?: Knex | HealthDatabase;
+  catalogRepositories?: PublicCatalogRepositories;
   seatHoldsShowtimesRepo?: SeatHoldsShowtimesRepository;
   seatHoldPolicy?: SeatHoldPolicyConfig;
   openApiDocument?: OpenApiDocument;
@@ -85,6 +91,16 @@ export function createApp(options: CreateAppOptions): Express {
       ...(env.corsOrigins[0] ? { spaBaseUrl: env.corsOrigins[0] } : {}),
     }),
   );
+
+  const catalogRepositories =
+    options.catalogRepositories ??
+    (options.database && isKnexClient(options.database)
+      ? createKnexPublicCatalogRepositories(options.database)
+      : undefined);
+
+  if (catalogRepositories) {
+    app.use('/api/v1', createPublicCatalogRouter(catalogRepositories));
+  }
 
   const seatHoldsShowtimesRepo =
     options.seatHoldsShowtimesRepo ??
