@@ -20,43 +20,53 @@ Core back-end service for Cinema Ticket Booking System (Node.js 22, Express 5, P
 - [`src/db/README.md`](./src/db/README.md): Knex 3 configuration, migrations (19 tables in `cinema_api`), and idempotent seeds.
 - [`src/auth/README.md`](./src/auth/README.md): JWT 15m (`HS256` via `jose`), fail-fast auth configuration, refresh token rotation & reuse detection primitives.
 - [`src/middlewares/README.md`](./src/middlewares/README.md): Express 5 `authenticate`, `authorize`, `scopeToCinema`, and `verifyCookieOrigin` middlewares.
-- [`src/repositories/README.md`](./src/repositories/README.md): Parameterized Knex repositories with whitelisted sort columns and N+1 batching.
-- [`src/routes/README.md`](./src/routes/README.md): Express 5 routers for health, SSR share links, and public catalog/showtime read APIs.
+- [`src/repositories/README.md`](./src/repositories/README.md): Parameterized Knex repositories for public catalog/showtime queries, seat maps, atomic seat holds, and showtime lifecycle operations.
+- [`src/routes/README.md`](./src/routes/README.md): Express 5 routers for health, SSR share links, public catalog/showtime read APIs, seat holds, and showtime operations.
 
 ## Endpoints
 
-| Method | Path                                | Description                                                                                                        |
-| ------ | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `GET`  | `/health`                           | Readiness probe checking process uptime and PostgreSQL `SELECT 1` (`200` / `503`, `Cache-Control: no-store`).      |
-| `GET`  | `/docs`                             | Swagger UI rendering the OpenAPI 3.1 specification (auto-loaded from `@ctbs/shared/openapi.json` if present).      |
-| `GET`  | `/docs/openapi.json`                | Raw OpenAPI 3.1 JSON specification.                                                                                |
-| `GET`  | `/share/movies/:idOrSlug`           | SSR HTML5 share page with Open Graph tags and strict XSS escaping for link previews.                               |
-| `GET`  | `/api/v1/cinemas`                   | Paginated list of cinemas filtered by `city`, `isActive`, or `q`.                                                  |
-| `GET`  | `/api/v1/cinemas/:cinemaId`         | Cinema details by UUID (`404` if not found).                                                                       |
-| `GET`  | `/api/v1/cinemas/:cinemaId/screens` | Screens belonging to a cinema (`404` if cinema not found).                                                         |
-| `GET`  | `/api/v1/genres`                    | List all movie genres.                                                                                             |
-| `GET`  | `/api/v1/movies`                    | Paginated movies filtered by `status`, `genreId`, `q` with whitelisted `sortBy`/`sortOrder`.                       |
-| `GET`  | `/api/v1/movies/autocomplete`       | Lightweight movie suggestions ranked by prefix match and release status (`limit <= 20`).                           |
-| `GET`  | `/api/v1/movies/:movieId`           | Movie details with linked genres (`404` if not found).                                                             |
-| `GET`  | `/api/v1/showtimes`                 | Paginated showtimes filtered by `cinemaId`, `movieId`, `date` (VN), `format`, `timeSlot`, `status`, `minPriceVnd`. |
-| `GET`  | `/api/v1/showtimes/:showtimeId`     | Showtime details with movie/cinema/screen names and `minPriceVnd` (`404` if not found).                            |
-| `GET`  | `/api/v1/pricing-rules`             | Active pricing rules matrix (optionally filtered by `cinemaId`, including chain-wide defaults).                    |
-| `GET`  | `/api/v1/concessions`               | Active popcorn/drink combos (optionally filtered by `cinemaId`, including chain-wide items).                       |
+| Method   | Path                                   | Description                                                                                                        |
+| -------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `GET`    | `/health`                              | Readiness probe checking process uptime and PostgreSQL `SELECT 1` (`200` / `503`, `Cache-Control: no-store`).      |
+| `GET`    | `/docs`                                | Swagger UI rendering the OpenAPI 3.1 specification (auto-loaded from `@ctbs/shared/openapi.json` if present).      |
+| `GET`    | `/docs/openapi.json`                   | Raw OpenAPI 3.1 JSON specification.                                                                                |
+| `GET`    | `/share/movies/:idOrSlug`              | SSR HTML5 share page with Open Graph tags and strict XSS escaping for link previews.                               |
+| `GET`    | `/api/v1/cinemas`                      | Paginated list of cinemas filtered by `city`, `isActive`, or `q`.                                                  |
+| `GET`    | `/api/v1/cinemas/:cinemaId`            | Cinema details by UUID (`404` if not found).                                                                       |
+| `GET`    | `/api/v1/cinemas/:cinemaId/screens`    | Screens belonging to a cinema (`404` if cinema not found).                                                         |
+| `GET`    | `/api/v1/genres`                       | List all movie genres.                                                                                             |
+| `GET`    | `/api/v1/movies`                       | Paginated movies filtered by `status`, `genreId`, `q` with whitelisted `sortBy`/`sortOrder`.                       |
+| `GET`    | `/api/v1/movies/autocomplete`          | Lightweight movie suggestions ranked by prefix match and release status (`limit <= 20`).                           |
+| `GET`    | `/api/v1/movies/:movieId`              | Movie details with linked genres (`404` if not found).                                                             |
+| `GET`    | `/api/v1/showtimes`                    | Paginated showtimes filtered by `cinemaId`, `movieId`, `date` (VN), `format`, `timeSlot`, `status`, `minPriceVnd`. |
+| `GET`    | `/api/v1/showtimes/:showtimeId`        | Showtime details with movie/cinema/screen names and `minPriceVnd` (`404` if not found).                            |
+| `GET`    | `/api/v1/showtimes/:showtimeId/seats`  | Real-time seat map, availability (`available`/`held`/`booked`), and VND prices (`Cache-Control: no-store`).        |
+| `POST`   | `/api/v1/showtimes`                    | Schedule non-overlapping showtime (`manager`/`admin` + `scopeToCinema`, `409` on overlap).                         |
+| `PATCH`  | `/api/v1/showtimes/:showtimeId/status` | Transition showtime lifecycle status (`manager`/`admin` + `scopeToCinema`).                                        |
+| `POST`   | `/api/v1/seat-holds`                   | Atomically hold 1–8 seats (`409` conflict, `422` orphan/couple violation, `429` rate/anti-ghost limit).            |
+| `DELETE` | `/api/v1/seat-holds/:holdToken`        | Release active held seats for a hold session token.                                                                |
+| `GET`    | `/api/v1/pricing-rules`                | Active pricing rules matrix (optionally filtered by `cinemaId`, including chain-wide defaults).                    |
+| `GET`    | `/api/v1/concessions`                  | Active popcorn/drink combos (optionally filtered by `cinemaId`, including chain-wide items).                       |
 
 ## Environment Variables
 
-| Variable               | Default                 | Description                                                                 |
-| ---------------------- | ----------------------- | --------------------------------------------------------------------------- |
-| `NODE_ENV`             | `development`           | Runtime mode (`development`, `test`, `production`).                         |
-| `API_PORT`             | `3000`                  | HTTP listen port (`1`–`65535`).                                             |
-| `LOG_LEVEL`            | `info`                  | Pino log level (`fatal`..`silent`).                                         |
-| `CORS_ORIGIN`          | _(required)_            | Comma-separated allowed origins (no `*` allowed).                           |
-| `JSON_BODY_LIMIT`      | `100kb`                 | Maximum JSON/urlencoded request body size.                                  |
-| `RATE_LIMIT_WINDOW_MS` | `900000`                | Global rate-limit window in milliseconds.                                   |
-| `RATE_LIMIT_MAX`       | `300`                   | Maximum requests per window per IP.                                         |
-| `TRUST_PROXY`          | `false`                 | Express `trust proxy` setting (`false`, `true`, or hop count).              |
-| `OPENAPI_SPEC_PATH`    | _(optional)_            | Custom path to an OpenAPI 3.1 JSON file.                                    |
-| `API_DATABASE_URL`     | _(required at runtime)_ | PostgreSQL 17 connection string (see [`.env.example`](../../.env.example)). |
+| Variable                         | Default                 | Description                                                                 |
+| -------------------------------- | ----------------------- | --------------------------------------------------------------------------- |
+| `NODE_ENV`                       | `development`           | Runtime mode (`development`, `test`, `production`).                         |
+| `API_PORT`                       | `3000`                  | HTTP listen port (`1`–`65535`).                                             |
+| `LOG_LEVEL`                      | `info`                  | Pino log level (`fatal`..`silent`).                                         |
+| `CORS_ORIGIN`                    | _(required)_            | Comma-separated allowed origins (no `*` allowed).                           |
+| `JSON_BODY_LIMIT`                | `100kb`                 | Maximum JSON/urlencoded request body size.                                  |
+| `RATE_LIMIT_WINDOW_MS`           | `900000`                | Global rate-limit window in milliseconds.                                   |
+| `RATE_LIMIT_MAX`                 | `300`                   | Maximum requests per window per IP.                                         |
+| `TRUST_PROXY`                    | `false`                 | Express `trust proxy` setting (`false`, `true`, or hop count).              |
+| `OPENAPI_SPEC_PATH`              | _(optional)_            | Custom path to an OpenAPI 3.1 JSON file.                                    |
+| `API_DATABASE_URL`               | _(required at runtime)_ | PostgreSQL 17 connection string (see [`.env.example`](../../.env.example)). |
+| `SEAT_HOLD_TTL_SECONDS`          | `600`                   | Temporary seat hold TTL in seconds (10 minutes default).                    |
+| `SEAT_HOLD_RATE_LIMIT_WINDOW_MS` | `60000`                 | Seat-hold route rate-limit window in milliseconds.                          |
+| `SEAT_HOLD_RATE_LIMIT_MAX`       | `20`                    | Maximum `POST /api/v1/seat-holds` requests per window per IP.               |
+| `SEAT_HOLD_MAX_ACTIVE_PER_USER`  | `8`                     | Maximum active held seats across shows per authenticated user.              |
+| `SEAT_HOLD_MAX_ACTIVE_PER_IP`    | `16`                    | Maximum active held seats across shows per guest IP address.                |
 
 ## Database (`cinema_api` — 19 tables)
 

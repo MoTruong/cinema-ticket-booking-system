@@ -10,6 +10,8 @@ Express 5 HTTP route modules validated against `@ctbs/shared` Zod 4 schemas and 
 - `movies.ts`: `GET /api/v1/genres`, `GET /api/v1/movies`, `GET /api/v1/movies/autocomplete`, `GET /api/v1/movies/:movieId`.
 - `showtimes.ts`: `GET /api/v1/showtimes`, `GET /api/v1/showtimes/:showtimeId`, `GET /api/v1/pricing-rules`, `GET /api/v1/concessions`.
 - `public-catalog.ts`: `createPublicCatalogRouter` mounting all public read routers under `/api/v1`.
+- `showtime-ops.ts`: `GET /api/v1/showtimes/:showtimeId/seats`, `POST /api/v1/showtimes`, `PATCH /api/v1/showtimes/:showtimeId/status` (`authenticate`, `authorize('manager', 'admin')`, `scopeToCinema`).
+- `seat-holds.ts`: `POST /api/v1/seat-holds` (rate-limited, atomic hold, orphan/couple validation), `DELETE /api/v1/seat-holds/:holdToken`.
 
 ## Tests
 
