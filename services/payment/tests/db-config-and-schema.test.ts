@@ -87,18 +87,22 @@ describe('@ctbs/payment database config, migrations & seeds', () => {
   it('payment migration exports up/down and defines required constraints & partial unique index', async () => {
     const dir = path.join(serviceRoot, 'src/db/migrations');
     const files = (await fs.readdir(dir)).filter((f) => f.endsWith('.js')).sort();
-    expect(files).toHaveLength(1);
+    expect(files.length).toBeGreaterThanOrEqual(2);
+    for (const file of files) {
+      const mod = await import(pathToFileURL(path.join(dir, file)).href);
+      expect(typeof mod.up).toBe('function');
+      expect(typeof mod.down).toBe('function');
+    }
 
-    const filePath = path.join(dir, files[0]!);
-    const mod = await import(pathToFileURL(filePath).href);
-    expect(typeof mod.up).toBe('function');
-    expect(typeof mod.down).toBe('function');
-
-    const sql = await fs.readFile(filePath, 'utf8');
+    const sql = (
+      await Promise.all(files.map((file) => fs.readFile(path.join(dir, file), 'utf8')))
+    ).join('\n');
     expect(sql).toContain('chk_payment_transactions_provider');
     expect(sql).toContain('uq_payment_transactions_booking_succeeded');
     expect(sql).toContain('chk_webhook_deliveries_event_type');
     expect(sql).toContain('chk_webhook_deliveries_attempt_count');
+    expect(sql).toContain('checkout_token_hash');
+    expect(sql).toContain('payment.cancelled');
   });
 
   it('payment skeleton seed exports seed(knex)', async () => {

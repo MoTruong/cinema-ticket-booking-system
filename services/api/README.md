@@ -20,26 +20,38 @@ Core back-end service for Cinema Ticket Booking System (Node.js 22, Express 5, P
 - [`src/db/README.md`](./src/db/README.md): Knex 3 configuration, migrations (19 tables in `cinema_api`), and idempotent seeds.
 - [`src/auth/README.md`](./src/auth/README.md): JWT 15m (`HS256` via `jose`), fail-fast auth configuration, Knex auth repository, auth service, and refresh token rotation & reuse detection.
 - [`src/middlewares/README.md`](./src/middlewares/README.md): Express 5 `authenticate`, `authorize`, `scopeToCinema`, and `verifyCookieOrigin` middlewares.
-- [`src/routes/README.md`](./src/routes/README.md): Express 5 HTTP routers (`/health`, `/share`, `/api/v1/auth/*`).
+- [`src/repositories/README.md`](./src/repositories/README.md): Parameterized Knex repositories with whitelisted sort columns and N+1 batching.
+- [`src/routes/README.md`](./src/routes/README.md): Express 5 routers for health, SSR share links, `/api/v1/auth/*`, and public catalog/showtime read APIs.
 
 ## Endpoints
 
-| Method  | Path                           | Description                                                                                                          |
-| ------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| `GET`   | `/health`                      | Readiness probe checking process uptime and PostgreSQL `SELECT 1` (`200` / `503`, `Cache-Control: no-store`).        |
-| `GET`   | `/docs`                        | Swagger UI rendering the OpenAPI 3.1 specification (auto-loaded from `@ctbs/shared/openapi.json` if present).        |
-| `GET`   | `/docs/openapi.json`           | Raw OpenAPI 3.1 JSON specification.                                                                                  |
-| `GET`   | `/share/movies/:idOrSlug`      | SSR HTML5 share page with Open Graph tags and strict XSS escaping for link previews.                                 |
-| `POST`  | `/api/v1/auth/register`        | Register customer account and dispatch Ed25519 email verification notification (`201`, `400`, `409`, `429`).         |
-| `POST`  | `/api/v1/auth/verify-email`    | Verify customer email with one-time token (`200`, `400`, `429`).                                                     |
-| `POST`  | `/api/v1/auth/login`           | Authenticate user, return 15m JWT, and set `HttpOnly`/`SameSite=Strict` refresh cookie (`200`, `400`, `401`, `429`). |
-| `POST`  | `/api/v1/auth/refresh`         | Verify `Origin`, rotate refresh token, and revoke family on reuse detection (`200`, `401`, `403`, `429`).            |
-| `POST`  | `/api/v1/auth/logout`          | Verify `Origin`, revoke refresh token, and clear session cookie (`200`, `403`).                                      |
-| `POST`  | `/api/v1/auth/forgot-password` | Queue Ed25519 password reset email without account enumeration (`200`, `400`, `429`).                                |
-| `POST`  | `/api/v1/auth/reset-password`  | Reset password with one-time token and revoke all active refresh tokens (`200`, `400`, `429`).                       |
-| `GET`   | `/api/v1/auth/me`              | Get authenticated user profile DTO (`200`, `401`, `Cache-Control: no-store`).                                        |
-| `PATCH` | `/api/v1/auth/me`              | Update authenticated user `fullName` / `phone` (`200`, `400`, `401`, `Cache-Control: no-store`).                     |
-| `POST`  | `/api/v1/auth/change-password` | Verify current password, update hash, and revoke all active refresh tokens (`200`, `400`, `401`).                    |
+| Method  | Path                                | Description                                                                                                          |
+| ------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `GET`   | `/health`                           | Readiness probe checking process uptime and PostgreSQL `SELECT 1` (`200` / `503`, `Cache-Control: no-store`).        |
+| `GET`   | `/docs`                             | Swagger UI rendering the OpenAPI 3.1 specification (auto-loaded from `@ctbs/shared/openapi.json` if present).        |
+| `GET`   | `/docs/openapi.json`                | Raw OpenAPI 3.1 JSON specification.                                                                                  |
+| `GET`   | `/share/movies/:idOrSlug`           | SSR HTML5 share page with Open Graph tags and strict XSS escaping for link previews.                                 |
+| `POST`  | `/api/v1/auth/register`             | Register customer account and dispatch Ed25519 email verification notification (`201`, `400`, `409`, `429`).         |
+| `POST`  | `/api/v1/auth/verify-email`         | Verify customer email with one-time token (`200`, `400`, `429`).                                                     |
+| `POST`  | `/api/v1/auth/login`                | Authenticate user, return 15m JWT, and set `HttpOnly`/`SameSite=Strict` refresh cookie (`200`, `400`, `401`, `429`). |
+| `POST`  | `/api/v1/auth/refresh`              | Verify `Origin`, rotate refresh token, and revoke family on reuse detection (`200`, `401`, `403`, `429`).            |
+| `POST`  | `/api/v1/auth/logout`               | Verify `Origin`, revoke refresh token, and clear session cookie (`200`, `403`).                                      |
+| `POST`  | `/api/v1/auth/forgot-password`      | Queue Ed25519 password reset email without account enumeration (`200`, `400`, `429`).                                |
+| `POST`  | `/api/v1/auth/reset-password`       | Reset password with one-time token and revoke all active refresh tokens (`200`, `400`, `429`).                       |
+| `GET`   | `/api/v1/auth/me`                   | Get authenticated user profile DTO (`200`, `401`, `Cache-Control: no-store`).                                        |
+| `PATCH` | `/api/v1/auth/me`                   | Update authenticated user `fullName` / `phone` (`200`, `400`, `401`, `Cache-Control: no-store`).                     |
+| `POST`  | `/api/v1/auth/change-password`      | Verify current password, update hash, and revoke all active refresh tokens (`200`, `400`, `401`).                    |
+| `GET`   | `/api/v1/cinemas`                   | Paginated list of cinemas filtered by `city`, `isActive`, or `q`.                                                    |
+| `GET`   | `/api/v1/cinemas/:cinemaId`         | Cinema details by UUID (`404` if not found).                                                                         |
+| `GET`   | `/api/v1/cinemas/:cinemaId/screens` | Screens belonging to a cinema (`404` if cinema not found).                                                           |
+| `GET`   | `/api/v1/genres`                    | List all movie genres.                                                                                               |
+| `GET`   | `/api/v1/movies`                    | Paginated movies filtered by `status`, `genreId`, `q` with whitelisted `sortBy`/`sortOrder`.                         |
+| `GET`   | `/api/v1/movies/autocomplete`       | Lightweight movie suggestions ranked by prefix match and release status (`limit <= 20`).                             |
+| `GET`   | `/api/v1/movies/:movieId`           | Movie details with linked genres (`404` if not found).                                                               |
+| `GET`   | `/api/v1/showtimes`                 | Paginated showtimes filtered by `cinemaId`, `movieId`, `date` (VN), `format`, `timeSlot`, `status`, `minPriceVnd`.   |
+| `GET`   | `/api/v1/showtimes/:showtimeId`     | Showtime details with movie/cinema/screen names and `minPriceVnd` (`404` if not found).                              |
+| `GET`   | `/api/v1/pricing-rules`             | Active pricing rules matrix (optionally filtered by `cinemaId`, including chain-wide defaults).                      |
+| `GET`   | `/api/v1/concessions`               | Active popcorn/drink combos (optionally filtered by `cinemaId`, including chain-wide items).                         |
 
 ## Environment Variables
 
@@ -65,8 +77,11 @@ Core back-end service for Cinema Ticket Booking System (Node.js 22, Express 5, P
 | `AUTH_COOKIE_SECURE`        | `false` (`true` in prod) | Cookie `Secure` attribute (must be `true` in production).                   |
 | `NOTIFICATION_SERVICE_URL`  | _(required at runtime)_  | Base URL for `services/notification` (e.g. `http://notification:3002`).     |
 | `SERVICE_TOKEN_PRIVATE_KEY` | _(required at runtime)_  | Ed25519 PKCS8 private PEM for S2S tokens (`exp <= 60s`).                    |
-| `SERVICE_TOKEN_ISSUER`      | `core-api`               | Issuer claim for Ed25519 S2S tokens.                                        |
-| `SERVICE_TOKEN_AUDIENCE`    | `notification`           | Audience claim for Ed25519 S2S tokens.                                      |
+| `SERVICE_TOKEN_ISSUER`      | `core-api`                   | Issuer claim for Ed25519 S2S tokens.                                        |
+| `SERVICE_TOKEN_AUDIENCE`    | `notification`               | Audience claim for Ed25519 S2S tokens.                                      |
+| `NOTIFICATION_SEND_PATH`    | `/api/v1/notifications/send` | Target path for notification dispatch requests.                             |
+| `NOTIFICATION_TIMEOUT_MS`   | `5000`                       | HTTP request timeout in milliseconds when calling `services/notification`.    |
+| `SERVICE_TOKEN_TTL_SECONDS` | `60`                         | Ed25519 S2S token lifetime in seconds (`1`–`60`).                             |
 
 ## Database (`cinema_api` — 19 tables)
 

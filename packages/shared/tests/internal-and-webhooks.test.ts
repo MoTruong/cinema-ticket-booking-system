@@ -58,6 +58,23 @@ describe('Internal S2S and Payment Webhook schemas', () => {
     expect(parsed.amountVnd).toBe(190000);
   });
 
+  it('accepts the cancelled payment webhook state used by simulated checkout', () => {
+    const parsed = PaymentWebhookPayloadSchema.parse({
+      eventId: VALID_UUID_1,
+      eventType: 'payment.cancelled',
+      transactionId: VALID_UUID_2,
+      bookingId: VALID_UUID_3,
+      bookingCode: 'CNM-8X4K2P9Q',
+      amountVnd: 190000,
+      currency: 'VND',
+      provider: 'mock_gateway',
+      status: 'cancelled',
+      occurredAt: '2026-12-20T12:30:00Z',
+      failureReason: null,
+    });
+    expect(parsed.status).toBe('cancelled');
+  });
+
   it('rejects non-VND currency or unknown webhook eventType', () => {
     const result = PaymentWebhookPayloadSchema.safeParse({
       eventId: VALID_UUID_1,
