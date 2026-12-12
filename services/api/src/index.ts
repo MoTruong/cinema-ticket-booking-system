@@ -51,17 +51,55 @@ export {
   type GlobalRateLimiterOptions,
   type RouteRateLimiterOptions,
 } from './lib/security.js';
+export { resolveMinShowtimePriceVnd, type ResolveMinPriceParams } from './lib/pricing-resolver.js';
+export {
+  buildPaginationMeta,
+  escapeLikePattern,
+  toIsoDate,
+  toIsoDateTime,
+  toNullableIsoDate,
+} from './lib/sql.js';
+export {
+  classifyVnDayType,
+  classifyVnTimeSlot,
+  getVnDateParts,
+  VN_OFFSET_MS,
+  VN_TIMEZONE,
+  vnDateToUtcRange,
+  type UtcDateRange,
+  type VnDateParts,
+} from './lib/time-slot.js';
 export { parseWithSchema } from './lib/validation.js';
+export {
+  createKnexCinemasRepository,
+  createKnexMoviesRepository,
+  createKnexPublicCatalogRepositories,
+  createKnexShowtimesRepository,
+  MOVIE_SORT_COLUMN_MAP,
+  SHOWTIME_SORT_COLUMN_MAP,
+  type CinemasRepository,
+  type MoviesRepository,
+  type PublicCatalogRepositories,
+  type ShowtimesRepository,
+} from './repositories/index.js';
 export {
   createAuthRouter,
   type AuthRateLimitConfig,
   type CreateAuthRouterOptions,
   type RateLimitRuleConfig,
 } from './routes/auth.js';
+export { createCinemasRouter } from './routes/cinemas.js';
 export {
   createHealthRouter,
   type CreateHealthRouterOptions,
   type HealthDatabase,
   type HealthStatusResponse,
 } from './routes/health.js';
+export { createGenresRouter, createMoviesRouter } from './routes/movies.js';
+export { createPublicCatalogRouter } from './routes/public-catalog.js';
+export {
+  createConcessionsRouter,
+  createPricingRulesRouter,
+  createShowtimesRouter,
+} from './routes/showtimes.js';
 export { startServer, type StartedApiServer } from './server.js';

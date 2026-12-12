@@ -8,6 +8,7 @@ import { createLogger, resolveRequestId } from '../src/logger.js';
 const validEnv = {
   INTERNAL_API_KEY: 'a-valid-internal-api-key',
   PAYMENT_WEBHOOK_SECRET: 'a-valid-webhook-secret-of-32-bytes',
+  PAYMENT_CHECKOUT_TOKEN_SECRET: 'independent-checkout-token-secret-32chars',
 };
 
 describe('payment environment configuration', () => {
@@ -18,6 +19,8 @@ describe('payment environment configuration', () => {
       webhookMaxAgeSeconds: 300,
       internalApiKey: validEnv.INTERNAL_API_KEY,
       webhookSecret: validEnv.PAYMENT_WEBHOOK_SECRET,
+      checkoutTokenSecret: validEnv.PAYMENT_CHECKOUT_TOKEN_SECRET,
+      checkoutRateLimit: 20,
     });
   });
 
@@ -28,6 +31,17 @@ describe('payment environment configuration', () => {
     [{ ...validEnv, PAYMENT_WEBHOOK_SECRET: ' '.repeat(32) }, 'PAYMENT_WEBHOOK_SECRET'],
     [{ ...validEnv, PAYMENT_WEBHOOK_SECRET: `${' '.repeat(31)}a` }, 'PAYMENT_WEBHOOK_SECRET'],
     [{ ...validEnv, PAYMENT_WEBHOOK_SECRET: validEnv.INTERNAL_API_KEY }, 'PAYMENT_WEBHOOK_SECRET'],
+    [{ ...validEnv, PAYMENT_CHECKOUT_TOKEN_SECRET: 'short' }, 'PAYMENT_CHECKOUT_TOKEN_SECRET'],
+    [
+      { ...validEnv, PAYMENT_CHECKOUT_TOKEN_SECRET: validEnv.INTERNAL_API_KEY },
+      'PAYMENT_CHECKOUT_TOKEN_SECRET',
+    ],
+    [
+      { ...validEnv, PAYMENT_CHECKOUT_TOKEN_SECRET: validEnv.PAYMENT_WEBHOOK_SECRET },
+      'PAYMENT_CHECKOUT_TOKEN_SECRET',
+    ],
+    [{ ...validEnv, PAYMENT_CHECKOUT_ORIGINS: 'not an origin' }, 'PAYMENT_CHECKOUT_ORIGINS'],
+    [{ ...validEnv, PAYMENT_CHECKOUT_RATE_LIMIT: '0' }, 'PAYMENT_CHECKOUT_RATE_LIMIT'],
     [{ ...validEnv, PAYMENT_PORT: 'not-a-port' }, 'PAYMENT_PORT'],
     [{ ...validEnv, PAYMENT_WEBHOOK_MAX_AGE_SECONDS: '0' }, 'PAYMENT_WEBHOOK_MAX_AGE_SECONDS'],
   ])('fails closed for invalid configuration', (env, field) => {

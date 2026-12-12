@@ -1,0 +1,257 @@
+import { getTimeSlot, nextVnDates, vnDateKey, type TimeSlot } from '@/lib/vn-time';
+
+// shortcut: in-memory catalog shaped like the @ctbs/shared Movie / Cinema / ShowtimeDetail schemas so
+// the S2-12 screens can be built before the public API exists; S2-16 replaces every export here with
+// TanStack Query hooks on GET /movies, /movies/autocomplete, /cinemas and /showtimes.
+
+export type ScreenFormat = '2D' | '3D' | 'IMAX';
+export const SCREEN_FORMATS: ScreenFormat[] = ['2D', '3D', 'IMAX'];
+
+export interface CatalogMovie {
+  id: string;
+  title: string;
+  synopsis: string | null;
+  durationMinutes: number;
+  releaseDate: string;
+  ageRating: 'P' | 'K' | 'T13' | 'T16' | 'T18' | 'C';
+  subtitle: string | null;
+  posterUrl: string | null;
+  status: 'now_showing' | 'coming_soon';
+  genres: { id: string; name: string }[];
+}
+
+export interface CatalogCinema {
+  id: string;
+  name: string;
+  address: string;
+  city: string;
+  imageUrl: string;
+}
+
+export interface CatalogShowtime {
+  id: string;
+  movieId: string;
+  cinemaId: string;
+  cinemaName: string;
+  screenName: string;
+  format: ScreenFormat;
+  startsAt: string;
+  minPriceVnd: number;
+}
+
+const genre = (name: string) => ({ id: name.toLowerCase(), name });
+
+export const CINEMAS: CatalogCinema[] = [
+  {
+    id: 'lang-dai-hoc',
+    name: 'AURA Làng Đại Học',
+    address: 'Khu phố 6, Linh Trung, Thủ Đức',
+    city: 'TP. Hồ Chí Minh',
+    imageUrl: '/theaters/lang-dai-hoc.jpg',
+  },
+  {
+    id: 'tan-phu',
+    name: 'AURA Tân Phú',
+    address: '30 Tân Thắng, Tân Phú',
+    city: 'TP. Hồ Chí Minh',
+    imageUrl: '/theaters/tan-phu.jpg',
+  },
+  {
+    id: 'ben-thanh',
+    name: 'AURA Bến Thành',
+    address: '26 Lê Lợi, Quận 1',
+    city: 'TP. Hồ Chí Minh',
+    imageUrl: '/theaters/ben-thanh.jpg',
+  },
+  {
+    id: 'binh-chanh',
+    name: 'AURA Bình Chánh',
+    address: '1 Nguyễn Văn Linh, Bình Chánh',
+    city: 'TP. Hồ Chí Minh',
+    imageUrl: '/theaters/binh-chanh.jpg',
+  },
+  {
+    id: 'tan-binh',
+    name: 'AURA Tân Bình',
+    address: '20 Cộng Hòa, Tân Bình',
+    city: 'TP. Hồ Chí Minh',
+    imageUrl: '/theaters/tan-binh.jpg',
+  },
+];
+
+export const MOVIES: CatalogMovie[] = [
+  {
+    id: 'trai-giam-hanh-phuc',
+    title: 'Trại Giam Hạnh Phúc',
+    synopsis:
+      'Một nhóm phạm nhân lập ban nhạc để giành suất ân xá, và trại giam bỗng thành nơi vui nhất thành phố.',
+    durationMinutes: 127,
+    releaseDate: '2026-11-28',
+    ageRating: 'T16',
+    subtitle: 'Phụ đề Anh',
+    posterUrl: '/posters/trai-giam-hanh-phuc.jpg',
+    status: 'now_showing',
+    genres: [genre('Hài'), genre('Chính kịch')],
+  },
+  {
+    id: 'me-min',
+    title: 'Mẹ Mìn: Giao Kèo Với Quỷ',
+    synopsis:
+      'Người mẹ trẻ ký giao kèo với thế lực bóng tối để cứu con, rồi phải trả cái giá không ai ngờ.',
+    durationMinutes: 113,
+    releaseDate: '2026-11-21',
+    ageRating: 'T18',
+    subtitle: 'Phụ đề Việt',
+    posterUrl: '/posters/me-min.jpg',
+    status: 'now_showing',
+    genres: [genre('Chính kịch'), genre('Bí ẩn')],
+  },
+  {
+    id: 'con-mat-thu-ba',
+    title: 'Con Mắt Thứ Ba',
+    synopsis:
+      'Sau ca phẫu thuật mắt, cô gái bắt đầu nhìn thấy những thứ không thuộc về thế giới này.',
+    durationMinutes: 124,
+    releaseDate: '2026-12-05',
+    ageRating: 'T18',
+    subtitle: 'Phụ đề Việt',
+    posterUrl: '/posters/con-mat-thu-ba.jpg',
+    status: 'now_showing',
+    genres: [genre('Kinh dị')],
+  },
+  {
+    id: 'bat-ca-ba-tay',
+    title: 'Bắt Cá Ba Tay',
+    synopsis: 'Anh chàng bắt cá ba tay bị cả ba cô bạn gái phát hiện trong cùng một buổi tối.',
+    durationMinutes: 119,
+    releaseDate: '2026-12-05',
+    ageRating: 'T16',
+    subtitle: 'Phụ đề Việt',
+    posterUrl: '/posters/bat-ca-ba-tay.jpg',
+    status: 'now_showing',
+    genres: [genre('Tình cảm'), genre('Chính kịch')],
+  },
+  {
+    id: 'hanh-trinh-ngan-ha',
+    title: 'Hành Trình Ngân Hà',
+    synopsis: 'Phi hành đoàn trẻ dấn thân vào vùng không gian chưa được khám phá.',
+    durationMinutes: 132,
+    releaseDate: '2026-12-25',
+    ageRating: 'T13',
+    subtitle: 'Phụ đề Việt',
+    posterUrl: null,
+    status: 'coming_soon',
+    genres: [genre('Khoa học viễn tưởng'), genre('Phiêu lưu')],
+  },
+  {
+    id: 'meo-may-di-lac',
+    title: 'Mèo Mây Đi Lạc',
+    synopsis: 'Chú mèo nhỏ lạc khỏi nhà và cuộc phiêu lưu xuyên thành phố để tìm đường về.',
+    durationMinutes: 95,
+    releaseDate: '2027-01-01',
+    ageRating: 'P',
+    subtitle: 'Lồng tiếng Việt',
+    posterUrl: null,
+    status: 'coming_soon',
+    genres: [genre('Hoạt hình'), genre('Gia đình')],
+  },
+  {
+    id: 'dem-trang-cuoi',
+    title: 'Đêm Trăng Cuối',
+    synopsis: null,
+    durationMinutes: 108,
+    releaseDate: '2027-01-15',
+    ageRating: 'T16',
+    subtitle: 'Phụ đề Việt',
+    posterUrl: null,
+    status: 'coming_soon',
+    genres: [genre('Tình cảm')],
+  },
+];
+
+const BASE_TIMES: Record<string, { time: string; price: number }[]> = {
+  'trai-giam-hanh-phuc': [
+    { time: '09:30', price: 60000 },
+    { time: '14:30', price: 70000 },
+    { time: '16:30', price: 70000 },
+    { time: '19:00', price: 85000 },
+  ],
+  'me-min': [
+    { time: '10:15', price: 60000 },
+    { time: '15:30', price: 75000 },
+    { time: '18:00', price: 75000 },
+    { time: '22:50', price: 50000 },
+  ],
+  'con-mat-thu-ba': [
+    { time: '13:00', price: 70000 },
+    { time: '19:00', price: 85000 },
+    { time: '21:30', price: 85000 },
+    { time: '23:15', price: 60000 },
+  ],
+  'bat-ca-ba-tay': [
+    { time: '11:00', price: 60000 },
+    { time: '17:45', price: 80000 },
+    { time: '20:30', price: 85000 },
+  ],
+};
+
+const FORMAT_SURCHARGE: Record<ScreenFormat, number> = { '2D': 0, '3D': 30000, IMAX: 80000 };
+
+export const SHOWTIME_DATES = nextVnDates(5);
+
+export const SHOWTIMES: CatalogShowtime[] = CINEMAS.flatMap((cinema, ci) =>
+  SHOWTIME_DATES.flatMap((date) =>
+    Object.entries(BASE_TIMES).flatMap(([movieId, times], mi) =>
+      times.map(({ time, price }, ti) => {
+        const format = SCREEN_FORMATS[(ci + mi + ti) % SCREEN_FORMATS.length]!;
+        return {
+          id: `${cinema.id}-${date}-${movieId}-${time.replace(':', '')}`,
+          movieId,
+          cinemaId: cinema.id,
+          cinemaName: cinema.name,
+          screenName: `Phòng ${String(mi + 1).padStart(2, '0')}`,
+          format,
+          startsAt: `${date}T${time}:00+07:00`,
+          minPriceVnd: price + FORMAT_SURCHARGE[format],
+        };
+      }),
+    ),
+  ),
+);
+
+export interface ShowtimeFilters {
+  cinemaId?: string | null;
+  date?: string | null;
+  format?: string | null;
+  timeSlot?: string | null;
+}
+
+/** Mirrors the GET /showtimes query filters (cinemaId, date, format, timeSlot). */
+export function filterShowtimes(filters: ShowtimeFilters): CatalogShowtime[] {
+  return SHOWTIMES.filter(
+    (s) =>
+      (!filters.cinemaId || s.cinemaId === filters.cinemaId) &&
+      (!filters.date || vnDateKey(s.startsAt) === filters.date) &&
+      (!filters.format || s.format === filters.format) &&
+      (!filters.timeSlot || getTimeSlot(s.startsAt) === (filters.timeSlot as TimeSlot)),
+  );
+}
+
+/** Lowercase without Vietnamese diacritics, so "me min" finds "Mẹ Mìn". */
+export const foldVietnamese = (text: string) =>
+  text
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .replace(/đ/gi, 'd')
+    .toLowerCase()
+    .trim();
+
+/** Mirrors GET /movies/autocomplete?q=&limit=8. */
+export function searchMovies(q: string, limit = 8): CatalogMovie[] {
+  const needle = foldVietnamese(q);
+  if (!needle) return [];
+  return MOVIES.filter((m) => foldVietnamese(m.title).includes(needle)).slice(0, limit);
+}
+
+export const findShowtime = (id: string) => SHOWTIMES.find((s) => s.id === id);
+export const findMovie = (id: string) => MOVIES.find((m) => m.id === id);

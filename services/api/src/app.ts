@@ -12,8 +12,13 @@ import { createErrorHandler, notFoundHandler } from './lib/errors.js';
 import { API_SERVICE_NAME, createHttpLoggerMiddleware, createLogger } from './lib/logger.js';
 import type { NotificationClient } from './lib/notification-client.js';
 import { createGlobalRateLimiter, createSecurityHeadersMiddleware } from './lib/security.js';
+import {
+  createKnexPublicCatalogRepositories,
+  type PublicCatalogRepositories,
+} from './repositories/index.js';
 import { createAuthRouter, type AuthRateLimitConfig } from './routes/auth.js';
 import { createHealthRouter, type HealthDatabase } from './routes/health.js';
+import { createPublicCatalogRouter } from './routes/public-catalog.js';
 import { createShareRouter } from './routes/share.js';
 
 export const API_SERVICE_VERSION = '0.1.0';
@@ -28,6 +33,7 @@ export interface CreateAppOptions {
   authRateLimits?: AuthRateLimitConfig;
   authBcryptRounds?: number;
   authClock?: () => Date;
+  catalogRepositories?: PublicCatalogRepositories;
   openApiDocument?: OpenApiDocument;
   registerRoutes?: (app: Express) => void;
 }
@@ -106,6 +112,16 @@ export function createApp(options: CreateAppOptions): Express {
         now: options.authClock,
       }),
     );
+  }
+
+  const catalogRepositories =
+    options.catalogRepositories ??
+    (options.database && isKnexClient(options.database)
+      ? createKnexPublicCatalogRepositories(options.database)
+      : undefined);
+
+  if (catalogRepositories) {
+    app.use('/api/v1', createPublicCatalogRouter(catalogRepositories));
   }
 
   options.registerRoutes?.(app);
