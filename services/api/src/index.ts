@@ -60,17 +60,20 @@ export {
 } from './lib/time-slot.js';
 export { parseWithSchema } from './lib/validation.js';
 export {
+  createKnexAdminCatalogRepository,
   createKnexCinemasRepository,
   createKnexMoviesRepository,
   createKnexPublicCatalogRepositories,
   createKnexShowtimesRepository,
   MOVIE_SORT_COLUMN_MAP,
   SHOWTIME_SORT_COLUMN_MAP,
+  type AdminCatalogRepository,
   type CinemasRepository,
   type MoviesRepository,
   type PublicCatalogRepositories,
   type ShowtimesRepository,
 } from './repositories/index.js';
+export { createAdminCatalogRouter } from './routes/admin-catalog.js';
 export { createCinemasRouter } from './routes/cinemas.js';
 export {
   createHealthRouter,
