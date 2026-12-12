@@ -1,5 +1,6 @@
 import { Badge, type BadgeProps } from '@/components/ui/badge';
 import type { SeatType } from '@/contexts/booking-reducer';
+import { CINEMAS, MOVIES } from '@/data/catalog.mock';
 
 /** Mirrors BOOKING_STATUSES in @ctbs/shared. */
 export type BookingStatus = 'pending_payment' | 'confirmed' | 'cancelled' | 'expired' | 'refunded';
@@ -59,8 +60,8 @@ const SAMPLE_PRICES: Record<SeatType, number> = { standard: 75000, vip: 95000, c
 function sample(
   bookingCode: string,
   status: BookingStatus,
-  movieTitle: string,
-  cinemaName: string,
+  movieId: string,
+  cinemaId: string,
   startsAt: string,
   seats: [string, SeatType][],
   combos: [string, number, number][] = [],
@@ -82,8 +83,9 @@ function sample(
   return {
     bookingCode,
     status,
-    movieTitle,
-    cinemaName,
+    // names come from the shared web catalog so the account screens match the home/showtimes pages
+    movieTitle: MOVIES.find((m) => m.id === movieId)?.title ?? movieId,
+    cinemaName: CINEMAS.find((c) => c.id === cinemaId)?.name ?? cinemaId,
     roomName: 'Phòng 3',
     startsAt,
     seats: seatRows,
@@ -101,8 +103,8 @@ export const SAMPLE_BOOKINGS: CustomerBooking[] = [
   sample(
     'CS7K2M9Q',
     'confirmed',
-    'Mưa Đỏ',
-    'CineStar Quốc Thanh',
+    'con-mat-thu-ba',
+    'ben-thanh',
     '2026-12-20T19:30:00+07:00',
     [
       ['E5', 'vip'],
@@ -110,19 +112,14 @@ export const SAMPLE_BOOKINGS: CustomerBooking[] = [
     ],
     [['Combo Đôi', 1, 109000]],
   ),
-  sample(
-    'CS3H8P1L',
-    'pending_payment',
-    'Lật Mặt 8',
-    'CineStar Hai Bà Trưng',
-    '2026-12-18T21:00:00+07:00',
-    [['C7', 'standard']],
-  ),
+  sample('CS3H8P1L', 'pending_payment', 'bat-ca-ba-tay', 'tan-phu', '2026-12-18T21:00:00+07:00', [
+    ['C7', 'standard'],
+  ]),
   sample(
     'CS9X4T6R',
     'confirmed',
-    'Địa Đạo',
-    'CineStar Quốc Thanh',
+    'trai-giam-hanh-phuc',
+    'lang-dai-hoc',
     '2026-12-15T17:45:00+07:00',
     [['H3-4', 'couple']],
     [
@@ -130,23 +127,18 @@ export const SAMPLE_BOOKINGS: CustomerBooking[] = [
       ['Nước Ngọt L', 2, 35000],
     ],
   ),
-  sample('CS2B5N8W', 'cancelled', 'Mưa Đỏ', 'CineStar Sinh Viên', '2026-12-08T20:00:00+07:00', [
+  sample('CS2B5N8W', 'cancelled', 'me-min', 'tan-binh', '2026-12-08T20:00:00+07:00', [
     ['A3', 'standard'],
     ['A4', 'standard'],
   ]),
-  sample(
-    'CS6D1F3Z',
-    'expired',
-    'Thám Tử Kiên',
-    'CineStar Hai Bà Trưng',
-    '2026-12-05T18:30:00+07:00',
-    [['F9', 'standard']],
-  ),
+  sample('CS6D1F3Z', 'expired', 'bat-ca-ba-tay', 'binh-chanh', '2026-12-05T18:30:00+07:00', [
+    ['F9', 'standard'],
+  ]),
   sample(
     'CS8J7V2C',
     'refunded',
-    'Lật Mặt 8',
-    'CineStar Quốc Thanh',
+    'trai-giam-hanh-phuc',
+    'ben-thanh',
     '2026-12-01T19:00:00+07:00',
     [['D2', 'vip']],
     [['Combo Solo', 1, 79000]],
