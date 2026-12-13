@@ -8,11 +8,12 @@ Data-access layer built on Knex 3 (`cinema_api` PostgreSQL 17) using parameteriz
 - `movies.ts`: `createKnexMoviesRepository` — genres, paginated movies (`status`, `genreId`, `q`, `MOVIE_SORT_COLUMN_MAP`), `pg_trgm` autocomplete, and movie detail with batched `movie_genres` loading.
 - `showtimes.ts`: `createKnexShowtimesRepository` — paginated showtimes (`cinemaId`, `movieId`, Vietnam `date`, `format`, `timeSlot`, `status`, `SHOWTIME_SORT_COLUMN_MAP`) with batched `minPriceVnd` resolution, showtime detail, active pricing rules, and active concessions.
 - `seat-holds-showtimes.ts`: `createKnexSeatHoldsShowtimesRepository` — real-time seat map (`available`/`held`/`booked`), atomic seat holds (`SELECT ... FOR UPDATE`, `INSERT ... ON CONFLICT`, couple/orphan checks, anti-ghost caps), hold release, non-overlapping showtime scheduling (`23P01`), and lifecycle transitions (`cancelled` clears holds).
+- `bookings.ts`: `createKnexBookingsRepository` — transactional `pending_payment` booking creation from active holds with server-side pricing, batched booking listing, anti-IDOR detail reads, masked guest ticket lookup, policy-enforced cancellation, and atomic `processed_webhook_events` payment webhook handling.
 - `index.ts`: `createKnexPublicCatalogRepositories` aggregate factory.
 
 ## Related Tables
 
-`cinemas`, `screens`, `seats`, `genres`, `movies`, `movie_genres`, `showtimes`, `seat_holds`, `booking_seats`, `pricing_rules`, `holidays`, `concession_items`.
+`cinemas`, `screens`, `seats`, `genres`, `movies`, `movie_genres`, `showtimes`, `seat_holds`, `bookings`, `booking_seats`, `booking_concessions`, `processed_webhook_events`, `pricing_rules`, `holidays`, `concession_items`.
 
 ## Tests
 

@@ -4,12 +4,16 @@ import express, { type Express } from 'express';
 import type { Knex } from 'knex';
 import type { Logger } from 'pino';
 import type { AuthConfig } from './auth/config.js';
-import type { ApiEnv, SeatHoldPolicyConfig } from './config/env.js';
+import type { ApiEnv, BookingPolicyConfig, SeatHoldPolicyConfig } from './config/env.js';
 import { createDocsRouter, loadOpenApiDocument, type OpenApiDocument } from './docs/openapi.js';
 import { createCorsMiddleware } from './lib/cors.js';
 import { createErrorHandler, notFoundHandler } from './lib/errors.js';
 import { API_SERVICE_NAME, createHttpLoggerMiddleware, createLogger } from './lib/logger.js';
+import type { NotificationClient } from './lib/notification-client.js';
+import type { PaymentClient } from './lib/payment-client.js';
+import type { PaymentWebhookConfig } from './lib/payment-webhook.js';
 import { createGlobalRateLimiter, createSecurityHeadersMiddleware } from './lib/security.js';
+import { createKnexBookingsRepository, type BookingsRepository } from './repositories/bookings.js';
 import {
   createKnexPublicCatalogRepositories,
   type PublicCatalogRepositories,
@@ -18,11 +22,13 @@ import {
   createKnexSeatHoldsShowtimesRepository,
   type SeatHoldsShowtimesRepository,
 } from './repositories/seat-holds-showtimes.js';
+import { createBookingsRouter } from './routes/bookings.js';
 import { createHealthRouter, type HealthDatabase } from './routes/health.js';
 import { createPublicCatalogRouter } from './routes/public-catalog.js';
 import { createSeatHoldsRouter } from './routes/seat-holds.js';
 import { createShareRouter } from './routes/share.js';
 import { createShowtimeOpsRouter } from './routes/showtime-ops.js';
+import { createWebhooksRouter } from './routes/webhooks.js';
 
 export const API_SERVICE_VERSION = '0.1.0';
 
@@ -34,6 +40,11 @@ export interface CreateAppOptions {
   catalogRepositories?: PublicCatalogRepositories;
   seatHoldsShowtimesRepo?: SeatHoldsShowtimesRepository;
   seatHoldPolicy?: SeatHoldPolicyConfig;
+  bookingsRepo?: BookingsRepository;
+  bookingPolicy?: BookingPolicyConfig;
+  paymentClient?: PaymentClient;
+  notificationClient?: NotificationClient;
+  paymentWebhookConfig?: PaymentWebhookConfig;
   openApiDocument?: OpenApiDocument;
   registerRoutes?: (app: Express) => void;
 }
@@ -65,7 +76,14 @@ export function createApp(options: CreateAppOptions): Express {
   app.use(compression());
   app.use(createCorsMiddleware(env.corsOrigins));
   app.use(cookieParser());
-  app.use(express.json({ limit: env.jsonBodyLimit }));
+  app.use(
+    express.json({
+      limit: env.jsonBodyLimit,
+      verify: (req, _res, buf) => {
+        (req as express.Request).rawBody = Buffer.from(buf);
+      },
+    }),
+  );
   app.use(express.urlencoded({ extended: false, limit: env.jsonBodyLimit }));
   app.use(
     createGlobalRateLimiter({
@@ -127,6 +145,36 @@ export function createApp(options: CreateAppOptions): Express {
           : {}),
       }),
     );
+  }
+
+  const bookingsRepo =
+    options.bookingsRepo ??
+    (options.database && isKnexClient(options.database)
+      ? createKnexBookingsRepository(options.database, options.bookingPolicy)
+      : undefined);
+
+  if (bookingsRepo) {
+    app.use(
+      '/api/v1/bookings',
+      createBookingsRouter(bookingsRepo, {
+        logger,
+        ...(options.authConfig ? { authConfig: options.authConfig } : {}),
+        ...(options.paymentClient ? { paymentClient: options.paymentClient } : {}),
+        ...(options.notificationClient ? { notificationClient: options.notificationClient } : {}),
+        ...(options.bookingPolicy ? { bookingPolicy: options.bookingPolicy } : {}),
+      }),
+    );
+
+    if (options.paymentWebhookConfig) {
+      app.use(
+        '/api/v1/internal/webhooks',
+        createWebhooksRouter(bookingsRepo, {
+          webhookConfig: options.paymentWebhookConfig,
+          logger,
+          ...(options.notificationClient ? { notificationClient: options.notificationClient } : {}),
+        }),
+      );
+    }
   }
 
   options.registerRoutes?.(app);
