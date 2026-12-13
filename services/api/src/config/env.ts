@@ -213,6 +213,48 @@ const apiEnvSchema = z.object({
   ),
 });
 
+export interface SeatHoldPolicyConfig {
+  holdTtlSeconds: number;
+  rateLimitWindowMs: number;
+  rateLimitMax: number;
+  maxActiveSeatsPerUser: number;
+  maxActiveSeatsPerIp: number;
+}
+
+const seatHoldPolicySchema = z.object({
+  SEAT_HOLD_TTL_SECONDS: parseStrictPositiveInt(undefined, 600, 3600),
+  SEAT_HOLD_RATE_LIMIT_WINDOW_MS: parseStrictPositiveInt(undefined, 60_000),
+  SEAT_HOLD_RATE_LIMIT_MAX: parseStrictPositiveInt(undefined, 20),
+  SEAT_HOLD_MAX_ACTIVE_PER_USER: parseStrictPositiveInt(undefined, 8, 50),
+  SEAT_HOLD_MAX_ACTIVE_PER_IP: parseStrictPositiveInt(undefined, 16, 100),
+});
+
+/**
+ * Parse and validate seat-hold TTL, rate-limit, and anti-ghost-holding thresholds.
+ */
+export function parseSeatHoldPolicy(
+  env: Record<string, string | undefined> = process.env,
+): SeatHoldPolicyConfig {
+  const result = seatHoldPolicySchema.safeParse(env);
+  if (!result.success) {
+    const details = result.error.issues
+      .map((issue) => {
+        const field = issue.path.length > 0 ? issue.path.join('.') : 'env';
+        return `${field}: ${issue.message}`;
+      })
+      .join('; ');
+    throw new Error(`Invalid seat-hold policy configuration: ${details}`);
+  }
+
+  return {
+    holdTtlSeconds: result.data.SEAT_HOLD_TTL_SECONDS,
+    rateLimitWindowMs: result.data.SEAT_HOLD_RATE_LIMIT_WINDOW_MS,
+    rateLimitMax: result.data.SEAT_HOLD_RATE_LIMIT_MAX,
+    maxActiveSeatsPerUser: result.data.SEAT_HOLD_MAX_ACTIVE_PER_USER,
+    maxActiveSeatsPerIp: result.data.SEAT_HOLD_MAX_ACTIVE_PER_IP,
+  };
+}
+
 /**
  * Parse and validate API HTTP server environment variables fail-fast.
  */
