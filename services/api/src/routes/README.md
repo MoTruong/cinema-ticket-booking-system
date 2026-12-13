@@ -4,6 +4,7 @@ Express 5 HTTP route modules validated against `@ctbs/shared` Zod 4 schemas and 
 
 ## Modules
 
+- `admin-catalog.ts`: `createAdminCatalogRouter` — RBAC-guarded (`authenticate` + `authorize('admin')`) endpoints: `POST /api/v1/cinemas`, `PATCH /api/v1/cinemas/:cinemaId`, `POST /api/v1/cinemas/:cinemaId/screens`, `PUT /api/v1/screens/:screenId/seats`, `POST /api/v1/genres`, `POST /api/v1/movies`, `PATCH /api/v1/movies/:movieId`, `POST /api/v1/pricing-rules`, `POST /api/v1/concessions`.
 - `health.ts`: `GET /health` service & PostgreSQL readiness check.
 - `share.ts`: `GET /share/movies/:idOrSlug` SSR Open Graph share page.
 - `auth.ts`: `createAuthRouter` mounting `/api/v1/auth/*` (`register`, `verify-email`, `login`, `refresh`, `logout`, `forgot-password`, `reset-password`, `GET/PATCH /me`, `change-password`) with `Cache-Control: no-store`, `verifyCookieOrigin` CSRF checks, and route-level rate limiting.
