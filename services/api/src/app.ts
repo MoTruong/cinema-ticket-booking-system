@@ -4,11 +4,13 @@ import express, { type Express } from 'express';
 import type { Knex } from 'knex';
 import type { Logger } from 'pino';
 import type { AuthConfig } from './auth/config.js';
+import { createKnexAuthRepository, type AuthRepository } from './auth/repository.js';
 import type { ApiEnv, SeatHoldPolicyConfig } from './config/env.js';
 import { createDocsRouter, loadOpenApiDocument, type OpenApiDocument } from './docs/openapi.js';
 import { createCorsMiddleware } from './lib/cors.js';
 import { createErrorHandler, notFoundHandler } from './lib/errors.js';
 import { API_SERVICE_NAME, createHttpLoggerMiddleware, createLogger } from './lib/logger.js';
+import type { NotificationClient } from './lib/notification-client.js';
 import { createGlobalRateLimiter, createSecurityHeadersMiddleware } from './lib/security.js';
 import {
   createKnexPublicCatalogRepositories,
@@ -18,6 +20,7 @@ import {
   createKnexSeatHoldsShowtimesRepository,
   type SeatHoldsShowtimesRepository,
 } from './repositories/seat-holds-showtimes.js';
+import { createAuthRouter, type AuthRateLimitConfig } from './routes/auth.js';
 import { createHealthRouter, type HealthDatabase } from './routes/health.js';
 import { createPublicCatalogRouter } from './routes/public-catalog.js';
 import { createSeatHoldsRouter } from './routes/seat-holds.js';
@@ -28,9 +31,14 @@ export const API_SERVICE_VERSION = '0.1.0';
 
 export interface CreateAppOptions {
   env: ApiEnv;
-  authConfig?: AuthConfig;
   logger?: Logger;
   database?: Knex | HealthDatabase;
+  authConfig?: AuthConfig;
+  authRepository?: AuthRepository;
+  notificationClient?: NotificationClient;
+  authRateLimits?: AuthRateLimitConfig;
+  authBcryptRounds?: number;
+  authClock?: () => Date;
   catalogRepositories?: PublicCatalogRepositories;
   seatHoldsShowtimesRepo?: SeatHoldsShowtimesRepository;
   seatHoldPolicy?: SeatHoldPolicyConfig;
@@ -91,6 +99,28 @@ export function createApp(options: CreateAppOptions): Express {
       ...(env.corsOrigins[0] ? { spaBaseUrl: env.corsOrigins[0] } : {}),
     }),
   );
+
+  const authRepository =
+    options.authRepository ??
+    (options.database && isKnexClient(options.database)
+      ? createKnexAuthRepository(options.database)
+      : undefined);
+
+  if (options.authConfig && authRepository) {
+    app.use(
+      '/api/v1/auth',
+      createAuthRouter({
+        authConfig: options.authConfig,
+        repository: authRepository,
+        notificationClient: options.notificationClient,
+        logger,
+        spaBaseUrl: env.corsOrigins[0] ?? 'http://localhost:5173',
+        rateLimits: options.authRateLimits,
+        bcryptRounds: options.authBcryptRounds,
+        now: options.authClock,
+      }),
+    );
+  }
 
   const catalogRepositories =
     options.catalogRepositories ??
