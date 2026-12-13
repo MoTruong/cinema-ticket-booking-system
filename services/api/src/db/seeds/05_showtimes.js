@@ -42,69 +42,80 @@ export async function seed(knex) {
   const imaxStart = vnDateTime(1, 20, 0);
   const imaxEnd = new Date(imaxStart.getTime() + 155 * 60 * 1000);
 
-  const hnStart = vnDateTime(2, 19, 30);
-  const hnEnd = new Date(hnStart.getTime() + 150 * 60 * 1000);
+  const tanPhuStart = vnDateTime(2, 19, 30);
+  const tanPhuEnd = new Date(tanPhuStart.getTime() + 150 * 60 * 1000);
 
   const rows = [
     {
-      id: SEED_IDS.showtimes.hcmRoom1Slot1,
-      movie_id: SEED_IDS.movies.galaxyOdyssey,
-      cinema_id: SEED_IDS.cinemas.hcmDongKhoi,
-      screen_id: SEED_IDS.screens.hcmRoom1,
+      id: SEED_IDS.showtimes.langDaiHocRoom1Slot1,
+      movie_id: SEED_IDS.movies.traiGiamHanhPhuc,
+      cinema_id: SEED_IDS.cinemas.langDaiHoc,
+      screen_id: SEED_IDS.screens.langDaiHocRoom1,
       format: '2D',
       starts_at: slot1Start.toISOString(),
       ends_at: slot1End.toISOString(),
       status: 'on_sale',
-      created_by: SEED_IDS.users.managerHcm,
+      created_by: SEED_IDS.users.managerLangDaiHoc,
     },
     {
-      id: SEED_IDS.showtimes.hcmRoom1Slot2,
-      movie_id: SEED_IDS.movies.maiReturn,
-      cinema_id: SEED_IDS.cinemas.hcmDongKhoi,
-      screen_id: SEED_IDS.screens.hcmRoom1,
+      id: SEED_IDS.showtimes.langDaiHocRoom1Slot2,
+      movie_id: SEED_IDS.movies.meMin,
+      cinema_id: SEED_IDS.cinemas.langDaiHoc,
+      screen_id: SEED_IDS.screens.langDaiHocRoom1,
       format: '2D',
       starts_at: slot2Start.toISOString(),
       ends_at: slot2End.toISOString(),
       status: 'on_sale',
-      created_by: SEED_IDS.users.managerHcm,
+      created_by: SEED_IDS.users.managerLangDaiHoc,
     },
     {
-      id: SEED_IDS.showtimes.hcmImaxSlot1,
-      movie_id: SEED_IDS.movies.galaxyOdyssey,
-      cinema_id: SEED_IDS.cinemas.hcmDongKhoi,
-      screen_id: SEED_IDS.screens.hcmImax,
+      id: SEED_IDS.showtimes.langDaiHocImaxSlot1,
+      movie_id: SEED_IDS.movies.conMatThuBa,
+      cinema_id: SEED_IDS.cinemas.langDaiHoc,
+      screen_id: SEED_IDS.screens.langDaiHocImax,
       format: 'IMAX',
       starts_at: imaxStart.toISOString(),
       ends_at: imaxEnd.toISOString(),
       status: 'on_sale',
-      created_by: SEED_IDS.users.managerHcm,
+      created_by: SEED_IDS.users.managerLangDaiHoc,
     },
     {
-      id: SEED_IDS.showtimes.hnRoom1Slot1,
-      movie_id: SEED_IDS.movies.galaxyOdyssey,
-      cinema_id: SEED_IDS.cinemas.hnBaTrieu,
-      screen_id: SEED_IDS.screens.hnRoom1,
+      id: SEED_IDS.showtimes.tanPhuRoom1Slot1,
+      movie_id: SEED_IDS.movies.batCaBaTay,
+      cinema_id: SEED_IDS.cinemas.tanPhu,
+      screen_id: SEED_IDS.screens.tanPhuRoom1,
       format: '3D',
-      starts_at: hnStart.toISOString(),
-      ends_at: hnEnd.toISOString(),
+      starts_at: tanPhuStart.toISOString(),
+      ends_at: tanPhuEnd.toISOString(),
       status: 'on_sale',
-      created_by: SEED_IDS.users.managerHn,
+      created_by: SEED_IDS.users.managerTanPhu,
     },
   ];
 
   for (const row of rows) {
-    const existing = await knex('showtimes')
+    const existingById = await knex('showtimes').select('id').where('id', row.id).first();
+
+    if (existingById) {
+      // Preserve the original time/status so bookings remain stable, but migrate legacy catalog FKs.
+      await knex('showtimes').where('id', row.id).update({
+        movie_id: row.movie_id,
+        cinema_id: row.cinema_id,
+        screen_id: row.screen_id,
+        format: row.format,
+        created_by: row.created_by,
+      });
+      continue;
+    }
+
+    const overlapping = await knex('showtimes')
       .select('id')
-      .where('id', row.id)
-      .orWhere((qb) => {
-        qb.where('screen_id', row.screen_id)
-          .andWhereNot('status', 'cancelled')
-          .andWhere('starts_at', '<', row.ends_at)
-          .andWhere('ends_at', '>', row.starts_at);
-      })
+      .where('screen_id', row.screen_id)
+      .andWhereNot('status', 'cancelled')
+      .andWhere('starts_at', '<', row.ends_at)
+      .andWhere('ends_at', '>', row.starts_at)
       .first();
 
-    if (!existing) {
+    if (!overlapping) {
       await knex('showtimes').insert(row).onConflict('id').ignore();
     }
   }
