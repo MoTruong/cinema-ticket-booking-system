@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app.js';
 import { loadAuthConfig } from './auth/config.js';
-import { parseApiEnv } from './config/env.js';
+import { parseApiEnv, parseSeatHoldPolicy } from './config/env.js';
 import { createDbClient } from './db/client.js';
 import { API_SERVICE_NAME, createLogger } from './lib/logger.js';
 import {
@@ -24,6 +24,7 @@ export async function startServer(
 ): Promise<StartedApiServer> {
   const env = parseApiEnv(envMap);
   const authConfig = loadAuthConfig(envMap);
+  const seatHoldPolicy = parseSeatHoldPolicy(envMap);
   const notificationConfig = loadNotificationClientConfig(envMap);
   const notificationClient = createHttpNotificationClient(notificationConfig);
   const logger = createLogger({ level: env.logLevel });
@@ -38,6 +39,7 @@ export async function startServer(
       database,
       authConfig,
       notificationClient,
+      seatHoldPolicy,
     });
     const server = await new Promise<Server>((resolve, reject) => {
       const listening = app.listen(env.port, '0.0.0.0', () => {
