@@ -35,7 +35,7 @@ export function renderShareMovieHtml(movie: ShareMovieData, options: ShareRender
   const safeTitle = escapeHtml(movie.title);
   const safeAge = escapeHtml(movie.ageRating);
   const safeSynopsis = escapeHtml(
-    movie.synopsis || 'Đặt vé xem phim trực tuyến nhanh chóng tại CineStar Vietnam.',
+    movie.synopsis || 'Đặt vé xem phim trực tuyến nhanh chóng tại AURA Cinema.',
   );
   const safeDirector = escapeHtml(movie.director || 'Đang cập nhật');
   const safeReleaseDate = escapeHtml(formatReleaseDate(movie.releaseDate));
@@ -60,9 +60,9 @@ export function renderShareMovieHtml(movie: ShareMovieData, options: ShareRender
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>${safeTitle} (${safeAge}) — CineStar Vietnam</title>
+    <title>${safeTitle} (${safeAge}) — AURA Cinema</title>
     <meta property="og:type" content="video.movie" />
-    <meta property="og:title" content="${safeTitle} (${safeAge}) — CineStar Vietnam" />
+    <meta property="og:title" content="${safeTitle} (${safeAge}) — AURA Cinema" />
     <meta property="og:description" content="${safeSynopsis}" />${ogImageMeta}
     <meta property="og:url" content="${safeShareUrl}" />
   </head>
@@ -76,7 +76,7 @@ export function renderShareMovieHtml(movie: ShareMovieData, options: ShareRender
           <p style="color:#a1a1aa;margin:0 0 12px;">${safeSynopsis}</p>
           <p style="font-size:14px;margin:0 0 6px;"><strong>Đạo diễn:</strong> ${safeDirector}</p>
           <p style="font-size:14px;margin:0 0 18px;"><strong>Thời lượng:</strong> ${safeDuration} phút · <strong>Khởi chiếu:</strong> ${safeReleaseDate}</p>
-          <a href="${spaMovieUrl}" style="display:inline-block;padding:10px 18px;border-radius:8px;background:#e11d48;color:#fff;text-decoration:none;font-weight:600;">Đặt vé ngay trên CineStar</a>
+          <a href="${spaMovieUrl}" style="display:inline-block;padding:10px 18px;border-radius:8px;background:#6c3784;color:#fff;text-decoration:none;font-weight:600;">Đặt vé ngay trên AURA Cinema</a>
         </div>
       </div>
     </main>
@@ -95,13 +95,13 @@ export function renderShareNotFoundHtml(identifier: string, spaBaseUrl: string):
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Không tìm thấy phim — CineStar Vietnam</title>
+    <title>Không tìm thấy phim — AURA Cinema</title>
   </head>
   <body style="margin:0;background:#0b0b0f;color:#f4f4f5;font-family:system-ui,-apple-system,sans-serif;">
     <main style="max-width:520px;margin:60px auto;padding:24px;background:#131319;border:1px solid #282836;border-radius:14px;text-align:center;">
       <h1 style="margin:0 0 10px;font-size:20px;">Không tìm thấy nội dung chia sẻ</h1>
       <p style="color:#a1a1aa;font-size:14px;">Không tìm thấy phim với mã <code>${safeId}</code>.</p>
-      <a href="${safeHome}" style="display:inline-block;margin-top:12px;padding:9px 16px;border-radius:8px;background:#e11d48;color:#fff;text-decoration:none;font-weight:600;">Về trang chủ CineStar</a>
+      <a href="${safeHome}" style="display:inline-block;margin-top:12px;padding:9px 16px;border-radius:8px;background:#6c3784;color:#fff;text-decoration:none;font-weight:600;">Về trang chủ AURA Cinema</a>
     </main>
   </body>
 </html>`;
