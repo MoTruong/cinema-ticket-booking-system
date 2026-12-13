@@ -1,4 +1,5 @@
-import { createBrowserRouter } from 'react-router';
+import { createBrowserRouter, Navigate } from 'react-router';
+import { AUTH_VIEWS, AuthRedirect } from '@/components/auth/AuthModal';
 import { MainLayout } from '@/layouts/MainLayout';
 import { RootLayout } from '@/layouts/RootLayout';
 import { RouteErrorPage } from '@/pages/RouteErrorPage';
@@ -31,13 +32,22 @@ export const router = createBrowserRouter([
             lazy: () => import('@/pages/TicketLookupPage'),
           },
           {
-            path: 'login',
-            lazy: () => import('@/pages/LoginPage'),
-          },
-          {
             path: 'booking/:showtimeId',
             lazy: () => import('@/layouts/BookingLayout'),
             children: [{ path: 'seats', lazy: () => import('@/pages/SeatSelectionPage') }],
+          },
+          {
+            path: 'account',
+            lazy: () => import('@/layouts/AccountLayout'),
+            children: [
+              { index: true, element: <Navigate to="profile" replace /> },
+              { path: 'profile', lazy: () => import('@/pages/account/ProfilePage') },
+              { path: 'bookings', lazy: () => import('@/pages/account/BookingHistoryPage') },
+              {
+                path: 'bookings/:bookingCode',
+                lazy: () => import('@/pages/account/CustomerBookingDetailPage'),
+              },
+            ],
           },
           {
             path: '*',
@@ -45,6 +55,8 @@ export const router = createBrowserRouter([
           },
         ],
       },
+      // auth screens are a modal (?auth=…); these paths keep /login and email links working
+      ...AUTH_VIEWS.map((view) => ({ path: view, element: <AuthRedirect view={view} /> })),
     ],
   },
 ]);
