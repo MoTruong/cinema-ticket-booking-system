@@ -15,6 +15,9 @@ export interface CatalogMovie {
   releaseDate: string;
   ageRating: 'P' | 'K' | 'T13' | 'T16' | 'T18' | 'C';
   subtitle: string | null;
+  director: string | null;
+  /** Comma-separated, as MovieSchema.castMembers. */
+  castMembers: string | null;
   posterUrl: string | null;
   status: 'now_showing' | 'coming_soon';
   genres: { id: string; name: string }[];
@@ -84,24 +87,31 @@ export const MOVIES: CatalogMovie[] = [
     id: 'trai-giam-hanh-phuc',
     title: 'Trại Giam Hạnh Phúc',
     synopsis:
-      'Một nhóm phạm nhân lập ban nhạc để giành suất ân xá, và trại giam bỗng thành nơi vui nhất thành phố.',
+      'Phúc (Tuấn Trần), từ một giáo viên hiền lành, tốt bụng vì muốn cứu em gái (Sally Hồng Anh) mà trở thành sát nhân, phải vào tù. Cuộc sống sau song sắt vô cùng khắc nghiệt nhưng Phúc cố gắng nhẫn nhịn, mong sớm được trở về với tự do. Nhờ bản tính lương thiện, anh khiến người cán bộ quản giáo vô cùng nguyên tắc tên Tú (Ma Ran Đô) và các phạm nhân khác dần thay đổi theo hướng tích cực, hòa hợp và đồng cảm với nhau hơn.\n\n' +
+      'Trong lúc "giáo án đặc biệt nhất" đang được viết trong nhà tù thì em gái của Phúc cũng phải đối diện với một cuộc sống đầy thử thách khi không còn anh trai bên cạnh. Còn tên tù nhân sừng sỏ Long (Lương Thế Thành) cũng luôn rập rình chực chờ trả thù Phúc.',
     durationMinutes: 127,
-    releaseDate: '2026-11-28',
+    releaseDate: '2026-11-18',
     ageRating: 'T16',
     subtitle: 'Phụ đề Anh',
+    director: 'Trung Lùn',
+    castMembers: 'Tuấn Trần, Ma Ran Đô, Lương Thế Thành, Tiến Luật, Hoàng Phi',
     posterUrl: '/posters/trai-giam-hanh-phuc.jpg',
     status: 'now_showing',
-    genres: [genre('Hài'), genre('Chính kịch')],
+    genres: [genre('Hài'), genre('Tình cảm'), genre('Gia đình')],
   },
   {
     id: 'me-min',
     title: 'Mẹ Mìn: Giao Kèo Với Quỷ',
     synopsis:
-      'Người mẹ trẻ ký giao kèo với thế lực bóng tối để cứu con, rồi phải trả cái giá không ai ngờ.',
+      'Mẹ Mìn – một nhân vật bí ẩn – có khả năng ban phát điều ước cho mọi người, nhưng điều ước nào cũng sẽ đi kèm điều kiện của nó.\n\n' +
+      'Chính vì vậy, hãy cẩn thận với những điều mình ước.\n\n' +
+      'Mẹ Mìn là tác phẩm trở lại điện ảnh của Minh Hằng sau thời gian dài vắng bóng, hợp tác cùng Khương Lê và Rima Thanh Vy.',
     durationMinutes: 113,
-    releaseDate: '2026-11-21',
+    releaseDate: '2026-12-02',
     ageRating: 'T18',
     subtitle: 'Phụ đề Việt',
+    director: null,
+    castMembers: null,
     posterUrl: '/posters/me-min.jpg',
     status: 'now_showing',
     genres: [genre('Chính kịch'), genre('Bí ẩn')],
@@ -110,11 +120,13 @@ export const MOVIES: CatalogMovie[] = [
     id: 'con-mat-thu-ba',
     title: 'Con Mắt Thứ Ba',
     synopsis:
-      'Sau ca phẫu thuật mắt, cô gái bắt đầu nhìn thấy những thứ không thuộc về thế giới này.',
-    durationMinutes: 124,
-    releaseDate: '2026-12-05',
+      'Một người dẫn podcast tâm linh nhận ra cô đang gián tiếp truyền cảm hứng cho tên đồ tể cuồng tín mang dấu ấn “con mắt thứ ba”. Tai ương bắt nguồn từ khi cô kể những câu chuyện của một người bạn có khả năng nhìn thấy và giúp đỡ được hồn ma.',
+    durationMinutes: 125,
+    releaseDate: '2026-12-03',
     ageRating: 'T18',
     subtitle: 'Phụ đề Việt',
+    director: 'Hàm Trần',
+    castMembers: 'Đoàn Minh Anh, Quang Tuấn, Trần Nghĩa, Ngọc Phước, Ba Tây',
     posterUrl: '/posters/con-mat-thu-ba.jpg',
     status: 'now_showing',
     genres: [genre('Kinh dị')],
@@ -122,14 +134,17 @@ export const MOVIES: CatalogMovie[] = [
   {
     id: 'bat-ca-ba-tay',
     title: 'Bắt Cá Ba Tay',
-    synopsis: 'Anh chàng bắt cá ba tay bị cả ba cô bạn gái phát hiện trong cùng một buổi tối.',
+    synopsis:
+      'Trong Bắt Cá Ba Tay, sau một lần cầu duyên, Yên (Thúy Ngân) bất ngờ chứng kiến cả ba người yêu cũ là Tùng (Steven Nguyễn), Phong (Ngô Kiến Huy) và Minh (Otis) đồng loạt muốn nối lại tình xưa. Đứng trước ba chàng trai với ba tính cách và ba màu sắc tình yêu khác biệt, Yên quyết định cho cả ba cơ hội cùng lúc. Nhưng khi những cuộc hẹn chồng chéo và bí mật dần có nguy cơ bị phanh phui, liệu cô nàng có thể tìm được tình yêu đích thực hay sẽ nhận về một cú "nghiệp quật" nhớ đời?',
     durationMinutes: 119,
-    releaseDate: '2026-12-05',
+    releaseDate: '2026-12-03',
     ageRating: 'T16',
     subtitle: 'Phụ đề Việt',
+    director: 'Như Trang',
+    castMembers: 'Thúy Ngân, Steven Nguyễn, Ngô Kiến Huy, Otis',
     posterUrl: '/posters/bat-ca-ba-tay.jpg',
     status: 'now_showing',
-    genres: [genre('Tình cảm'), genre('Chính kịch')],
+    genres: [genre('Tình cảm'), genre('Hài')],
   },
   {
     id: 'hanh-trinh-ngan-ha',
@@ -139,6 +154,8 @@ export const MOVIES: CatalogMovie[] = [
     releaseDate: '2026-12-25',
     ageRating: 'T13',
     subtitle: 'Phụ đề Việt',
+    director: null,
+    castMembers: null,
     posterUrl: null,
     status: 'coming_soon',
     genres: [genre('Khoa học viễn tưởng'), genre('Phiêu lưu')],
@@ -151,6 +168,8 @@ export const MOVIES: CatalogMovie[] = [
     releaseDate: '2027-01-01',
     ageRating: 'P',
     subtitle: 'Lồng tiếng Việt',
+    director: null,
+    castMembers: null,
     posterUrl: null,
     status: 'coming_soon',
     genres: [genre('Hoạt hình'), genre('Gia đình')],
@@ -163,6 +182,8 @@ export const MOVIES: CatalogMovie[] = [
     releaseDate: '2027-01-15',
     ageRating: 'T16',
     subtitle: 'Phụ đề Việt',
+    director: null,
+    castMembers: null,
     posterUrl: null,
     status: 'coming_soon',
     genres: [genre('Tình cảm')],
