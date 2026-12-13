@@ -6,8 +6,10 @@ export {
   LOG_LEVEL_VALUES,
   NODE_ENV_VALUES,
   parseApiEnv,
+  parseBookingPolicy,
   parseSeatHoldPolicy,
   type ApiEnv,
+  type BookingPolicyConfig,
   type LogLevel,
   type NodeEnv,
   type SeatHoldPolicyConfig,
@@ -20,6 +22,21 @@ export {
   type BuildDefaultOpenApiOptions,
   type OpenApiDocument,
 } from './docs/openapi.js';
+export {
+  buildTicketQrCode,
+  DEFAULT_CANCEL_MIN_HOURS_BEFORE_SHOWTIME,
+  evaluateBookingCancellationPolicy,
+  generateBookingCode,
+  generateGuestManageToken,
+  hashGuestManageToken,
+  maskCustomerEmail,
+  maskCustomerName,
+  maskCustomerPhone,
+  verifyGuestManageToken,
+  type BookingCancellationDecision,
+  type EvaluateBookingCancellationInput,
+  type GeneratedGuestManageToken,
+} from './lib/booking-helpers.js';
 export { createCorsMiddleware } from './lib/cors.js';
 export {
   AppError,
@@ -38,10 +55,49 @@ export {
   type CreateLoggerOptions,
 } from './lib/logger.js';
 export {
+  createHttpNotificationClient,
+  DEFAULT_NOTIFICATION_SCOPE,
+  DEFAULT_NOTIFICATION_SEND_PATH,
+  DEFAULT_NOTIFICATION_TIMEOUT_MS,
+  DEFAULT_SERVICE_TOKEN_AUDIENCE,
+  DEFAULT_SERVICE_TOKEN_ISSUER,
+  DEFAULT_SERVICE_TOKEN_TTL_SECONDS,
+  loadNotificationClientConfig,
+  loadServicePrivateKey,
+  MAX_SERVICE_TOKEN_TTL_SECONDS,
+  signServiceToken,
+  type NotificationClient,
+  type NotificationClientConfig,
+  type NotificationSendOptions,
+} from './lib/notification-client.js';
+export {
   validateSeatSelection,
   type SeatLayoutNode,
   type SeatSelectionViolation,
 } from './lib/orphan-seat.js';
+export {
+  createHttpPaymentClient,
+  DEFAULT_PAYMENT_HTTP_TIMEOUT_MS,
+  loadPaymentClientConfig,
+  MAX_PAYMENT_HTTP_TIMEOUT_MS,
+  type CreatedPaymentSessionResult,
+  type CreatePaymentSessionInput,
+  type PaymentClient,
+  type PaymentClientConfig,
+} from './lib/payment-client.js';
+export {
+  DEFAULT_WEBHOOK_MAX_AGE_SECONDS,
+  loadPaymentWebhookConfig,
+  MAX_WEBHOOK_AGE_SECONDS,
+  signPaymentWebhook,
+  verifyPaymentWebhookSignature,
+  WEBHOOK_HEADERS,
+  WEBHOOK_SIGNATURE_VERSION,
+  type PaymentWebhookConfig,
+  type WebhookSigningInput,
+  type WebhookVerificationErrorCode,
+  type WebhookVerificationResult,
+} from './lib/payment-webhook.js';
 export {
   resolveMinShowtimePriceVnd,
   resolveSeatPriceVnd,
@@ -91,12 +147,26 @@ export {
   type ShowtimesRepository,
 } from './repositories/index.js';
 export {
+  createKnexBookingsRepository,
+  DEFAULT_BOOKING_POLICY,
+  type BookingAccessContext,
+  type BookingNotificationContext,
+  type BookingsRepository,
+  type CancelBookingInput,
+  type CancelBookingResult,
+  type CreatePendingBookingInput,
+  type CreatePendingBookingResult,
+  type ListBookingsInput,
+  type ProcessPaymentWebhookResult,
+} from './repositories/bookings.js';
+export {
   createKnexSeatHoldsShowtimesRepository,
   DEFAULT_SEAT_HOLD_POLICY,
   type CreateShowtimeInput,
   type HoldSeatsInput,
   type SeatHoldsShowtimesRepository,
 } from './repositories/seat-holds-showtimes.js';
+export { createBookingsRouter, type BookingsRouterOptions } from './routes/bookings.js';
 export { createCinemasRouter } from './routes/cinemas.js';
 export {
   createHealthRouter,
@@ -107,10 +177,12 @@ export {
 export { createGenresRouter, createMoviesRouter } from './routes/movies.js';
 export { createPublicCatalogRouter } from './routes/public-catalog.js';
 export { createSeatHoldsRouter, type SeatHoldsRouterOptions } from './routes/seat-holds.js';
+export { createShareRouter } from './routes/share.js';
 export { createShowtimeOpsRouter, type ShowtimeOpsRouterOptions } from './routes/showtime-ops.js';
 export {
   createConcessionsRouter,
   createPricingRulesRouter,
   createShowtimesRouter,
 } from './routes/showtimes.js';
+export { createWebhooksRouter, type WebhooksRouterOptions } from './routes/webhooks.js';
 export { startServer, type StartedApiServer } from './server.js';
