@@ -18,54 +18,89 @@ Core back-end service for Cinema Ticket Booking System (Node.js 22, Express 5, P
 ## Modules
 
 - [`src/db/README.md`](./src/db/README.md): Knex 3 configuration, migrations (19 tables in `cinema_api`), and idempotent seeds.
-- [`src/auth/README.md`](./src/auth/README.md): JWT 15m (`HS256` via `jose`), fail-fast auth configuration, refresh token rotation & reuse detection primitives.
+- [`src/auth/README.md`](./src/auth/README.md): JWT 15m (`HS256` via `jose`), fail-fast auth configuration, Knex auth repository, auth service, and refresh token rotation & reuse detection.
 - [`src/middlewares/README.md`](./src/middlewares/README.md): Express 5 `authenticate`, `authorize`, `scopeToCinema`, and `verifyCookieOrigin` middlewares.
-- [`src/repositories/README.md`](./src/repositories/README.md): Parameterized Knex repositories with whitelisted sort columns, N+1 batching, and transactional admin CRUD writes.
-- [`src/routes/README.md`](./src/routes/README.md): Express 5 routers for health, SSR share links, public catalog/showtime read APIs, and RBAC-protected admin catalog CRUD APIs.
+- [`src/repositories/README.md`](./src/repositories/README.md): Parameterized Knex repositories for public catalog/showtime queries, transactional admin CRUD writes, seat maps, atomic seat holds, and showtime lifecycle operations.
+- [`src/routes/README.md`](./src/routes/README.md): Express 5 routers for health, SSR share links, `/api/v1/auth/*`, public catalog/showtime read APIs, RBAC-protected admin catalog CRUD APIs, seat holds, and showtime operations.
 
 ## Endpoints
 
-| Method  | Path                                | Description                                                                                                           |
-| ------- | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `GET`   | `/health`                           | Readiness probe checking process uptime and PostgreSQL `SELECT 1` (`200` / `503`, `Cache-Control: no-store`).         |
-| `GET`   | `/docs`                             | Swagger UI rendering the OpenAPI 3.1 specification (auto-loaded from `@ctbs/shared/openapi.json` if present).         |
-| `GET`   | `/docs/openapi.json`                | Raw OpenAPI 3.1 JSON specification.                                                                                   |
-| `GET`   | `/share/movies/:idOrSlug`           | SSR HTML5 share page with Open Graph tags and strict XSS escaping for link previews.                                  |
-| `GET`   | `/api/v1/cinemas`                   | Paginated list of cinemas filtered by `city`, `isActive`, or `q`.                                                     |
-| `POST`  | `/api/v1/cinemas`                   | `[admin]` Create a cinema (`201`, `409` on duplicate slug).                                                           |
-| `GET`   | `/api/v1/cinemas/:cinemaId`         | Cinema details by UUID (`404` if not found).                                                                          |
-| `PATCH` | `/api/v1/cinemas/:cinemaId`         | `[admin]` Update cinema attributes (`200`, `404` if not found, `409` on duplicate slug).                              |
-| `GET`   | `/api/v1/cinemas/:cinemaId/screens` | Screens belonging to a cinema (`404` if cinema not found).                                                            |
-| `POST`  | `/api/v1/cinemas/:cinemaId/screens` | `[admin]` Add a screen to a cinema (`201`, `404` if cinema not found, `409` on duplicate screen name).                |
-| `PUT`   | `/api/v1/screens/:screenId/seats`   | `[admin]` Replace a screen seat layout (`standard`, `vip`, `couple`) inside a transaction (`200`, `400`/`404`/`409`). |
-| `GET`   | `/api/v1/genres`                    | List all movie genres.                                                                                                |
-| `POST`  | `/api/v1/genres`                    | `[admin]` Create a movie genre (`201`, `409` on duplicate name/slug).                                                 |
-| `GET`   | `/api/v1/movies`                    | Paginated movies filtered by `status`, `genreId`, `q` with whitelisted `sortBy`/`sortOrder`.                          |
-| `GET`   | `/api/v1/movies/autocomplete`       | Lightweight movie suggestions ranked by prefix match and release status (`limit <= 20`).                              |
-| `GET`   | `/api/v1/movies/:movieId`           | Movie details with linked genres (`404` if not found).                                                                |
-| `POST`  | `/api/v1/movies`                    | `[admin]` Create a movie and assign genre relations in a transaction (`201`, `400` unknown genre, `409` slug).        |
-| `PATCH` | `/api/v1/movies/:movieId`           | `[admin]` Update a movie and optionally replace its genres (`200`, `400`/`404`/`409`).                                |
-| `GET`   | `/api/v1/showtimes`                 | Paginated showtimes filtered by `cinemaId`, `movieId`, `date` (VN), `format`, `timeSlot`, `status`, `minPriceVnd`.    |
-| `GET`   | `/api/v1/showtimes/:showtimeId`     | Showtime details with movie/cinema/screen names and `minPriceVnd` (`404` if not found).                               |
-| `GET`   | `/api/v1/pricing-rules`             | Active pricing rules matrix (optionally filtered by `cinemaId`, including chain-wide defaults).                       |
-| `POST`  | `/api/v1/pricing-rules`             | `[admin]` Create a pricing rule (`201`, `404` if specified `cinemaId` does not exist).                                |
-| `GET`   | `/api/v1/concessions`               | Active popcorn/drink combos (optionally filtered by `cinemaId`, including chain-wide items).                          |
-| `POST`  | `/api/v1/concessions`               | `[admin]` Create a concession combo (`201`, `404` if specified `cinemaId` does not exist).                            |
+| Method   | Path                                   | Description                                                                                                           |
+| -------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `GET`    | `/health`                              | Readiness probe checking process uptime and PostgreSQL `SELECT 1` (`200` / `503`, `Cache-Control: no-store`).         |
+| `GET`    | `/docs`                                | Swagger UI rendering the OpenAPI 3.1 specification (auto-loaded from `@ctbs/shared/openapi.json` if present).         |
+| `GET`    | `/docs/openapi.json`                   | Raw OpenAPI 3.1 JSON specification.                                                                                   |
+| `GET`    | `/share/movies/:idOrSlug`              | SSR HTML5 share page with Open Graph tags and strict XSS escaping for link previews.                                  |
+| `POST`   | `/api/v1/auth/register`                | Register customer account and dispatch Ed25519 email verification notification (`201`, `400`, `409`, `429`).          |
+| `POST`   | `/api/v1/auth/verify-email`            | Verify customer email with one-time token (`200`, `400`, `429`).                                                      |
+| `POST`   | `/api/v1/auth/login`                   | Authenticate user, return 15m JWT, and set `HttpOnly`/`SameSite=Strict` refresh cookie (`200`, `400`, `401`, `429`).  |
+| `POST`   | `/api/v1/auth/refresh`                 | Verify `Origin`, rotate refresh token, and revoke family on reuse detection (`200`, `401`, `403`, `429`).             |
+| `POST`   | `/api/v1/auth/logout`                  | Verify `Origin`, revoke refresh token, and clear session cookie (`200`, `403`).                                       |
+| `POST`   | `/api/v1/auth/forgot-password`         | Queue Ed25519 password reset email without account enumeration (`200`, `400`, `429`).                                 |
+| `POST`   | `/api/v1/auth/reset-password`          | Reset password with one-time token and revoke all active refresh tokens (`200`, `400`, `429`).                        |
+| `GET`    | `/api/v1/auth/me`                      | Get authenticated user profile DTO (`200`, `401`, `Cache-Control: no-store`).                                         |
+| `PATCH`  | `/api/v1/auth/me`                      | Update authenticated user `fullName` / `phone` (`200`, `400`, `401`, `Cache-Control: no-store`).                      |
+| `POST`   | `/api/v1/auth/change-password`         | Verify current password, update hash, and revoke all active refresh tokens (`200`, `400`, `401`).                     |
+| `GET`    | `/api/v1/cinemas`                      | Paginated list of cinemas filtered by `city`, `isActive`, or `q`.                                                     |
+| `POST`   | `/api/v1/cinemas`                      | `[admin]` Create a cinema (`201`, `409` on duplicate slug).                                                           |
+| `GET`    | `/api/v1/cinemas/:cinemaId`            | Cinema details by UUID (`404` if not found).                                                                          |
+| `PATCH`  | `/api/v1/cinemas/:cinemaId`            | `[admin]` Update cinema attributes (`200`, `404` if not found, `409` on duplicate slug).                              |
+| `GET`    | `/api/v1/cinemas/:cinemaId/screens`    | Screens belonging to a cinema (`404` if cinema not found).                                                            |
+| `POST`   | `/api/v1/cinemas/:cinemaId/screens`    | `[admin]` Add a screen to a cinema (`201`, `404` if cinema not found, `409` on duplicate screen name).                |
+| `PUT`    | `/api/v1/screens/:screenId/seats`      | `[admin]` Replace a screen seat layout (`standard`, `vip`, `couple`) inside a transaction (`200`, `400`/`404`/`409`). |
+| `GET`    | `/api/v1/genres`                       | List all movie genres.                                                                                                |
+| `POST`   | `/api/v1/genres`                       | `[admin]` Create a movie genre (`201`, `409` on duplicate name/slug).                                                 |
+| `GET`    | `/api/v1/movies`                       | Paginated movies filtered by `status`, `genreId`, `q` with whitelisted `sortBy`/`sortOrder`.                          |
+| `GET`    | `/api/v1/movies/autocomplete`          | Lightweight movie suggestions ranked by prefix match and release status (`limit <= 20`).                              |
+| `GET`    | `/api/v1/movies/:movieId`              | Movie details with linked genres (`404` if not found).                                                                |
+| `POST`   | `/api/v1/movies`                       | `[admin]` Create a movie and assign genre relations in a transaction (`201`, `400` unknown genre, `409` slug).        |
+| `PATCH`  | `/api/v1/movies/:movieId`              | `[admin]` Update a movie and optionally replace its genres (`200`, `400`/`404`/`409`).                                |
+| `GET`    | `/api/v1/showtimes`                    | Paginated showtimes filtered by `cinemaId`, `movieId`, `date` (VN), `format`, `timeSlot`, `status`, `minPriceVnd`.    |
+| `GET`    | `/api/v1/showtimes/:showtimeId`        | Showtime details with movie/cinema/screen names and `minPriceVnd` (`404` if not found).                               |
+| `GET`    | `/api/v1/showtimes/:showtimeId/seats`  | Real-time seat map, availability (`available`/`held`/`booked`), and VND prices (`Cache-Control: no-store`).           |
+| `POST`   | `/api/v1/showtimes`                    | Schedule non-overlapping showtime (`manager`/`admin` + `scopeToCinema`, `409` on overlap).                            |
+| `PATCH`  | `/api/v1/showtimes/:showtimeId/status` | Transition showtime lifecycle status (`manager`/`admin` + `scopeToCinema`).                                           |
+| `POST`   | `/api/v1/seat-holds`                   | Atomically hold 1–8 seats (`409` conflict, `422` orphan/couple violation, `429` rate/anti-ghost limit).               |
+| `DELETE` | `/api/v1/seat-holds/:holdToken`        | Release active held seats for a hold session token.                                                                   |
+| `GET`    | `/api/v1/pricing-rules`                | Active pricing rules matrix (optionally filtered by `cinemaId`, including chain-wide defaults).                       |
+| `POST`   | `/api/v1/pricing-rules`                | `[admin]` Create a pricing rule (`201`, `404` if specified `cinemaId` does not exist).                                |
+| `GET`    | `/api/v1/concessions`                  | Active popcorn/drink combos (optionally filtered by `cinemaId`, including chain-wide items).                          |
+| `POST`   | `/api/v1/concessions`                  | `[admin]` Create a concession combo (`201`, `404` if specified `cinemaId` does not exist).                            |
 
 ## Environment Variables
 
-| Variable               | Default                 | Description                                                                 |
-| ---------------------- | ----------------------- | --------------------------------------------------------------------------- |
-| `NODE_ENV`             | `development`           | Runtime mode (`development`, `test`, `production`).                         |
-| `API_PORT`             | `3000`                  | HTTP listen port (`1`–`65535`).                                             |
-| `LOG_LEVEL`            | `info`                  | Pino log level (`fatal`..`silent`).                                         |
-| `CORS_ORIGIN`          | _(required)_            | Comma-separated allowed origins (no `*` allowed).                           |
-| `JSON_BODY_LIMIT`      | `100kb`                 | Maximum JSON/urlencoded request body size.                                  |
-| `RATE_LIMIT_WINDOW_MS` | `900000`                | Global rate-limit window in milliseconds.                                   |
-| `RATE_LIMIT_MAX`       | `300`                   | Maximum requests per window per IP.                                         |
-| `TRUST_PROXY`          | `false`                 | Express `trust proxy` setting (`false`, `true`, or hop count).              |
-| `OPENAPI_SPEC_PATH`    | _(optional)_            | Custom path to an OpenAPI 3.1 JSON file.                                    |
-| `API_DATABASE_URL`     | _(required at runtime)_ | PostgreSQL 17 connection string (see [`.env.example`](../../.env.example)). |
+| Variable                         | Default                      | Description                                                                 |
+| -------------------------------- | ---------------------------- | --------------------------------------------------------------------------- |
+| `NODE_ENV`                       | `development`                | Runtime mode (`development`, `test`, `production`).                         |
+| `API_PORT`                       | `3000`                       | HTTP listen port (`1`–`65535`).                                             |
+| `LOG_LEVEL`                      | `info`                       | Pino log level (`fatal`..`silent`).                                         |
+| `CORS_ORIGIN`                    | _(required)_                 | Comma-separated allowed origins (no `*` allowed).                           |
+| `JSON_BODY_LIMIT`                | `100kb`                      | Maximum JSON/urlencoded request body size.                                  |
+| `RATE_LIMIT_WINDOW_MS`           | `900000`                     | Global rate-limit window in milliseconds.                                   |
+| `RATE_LIMIT_MAX`                 | `300`                        | Maximum requests per window per IP.                                         |
+| `TRUST_PROXY`                    | `false`                      | Express `trust proxy` setting (`false`, `true`, or hop count).              |
+| `OPENAPI_SPEC_PATH`              | _(optional)_                 | Custom path to an OpenAPI 3.1 JSON file.                                    |
+| `API_DATABASE_URL`               | _(required at runtime)_      | PostgreSQL 17 connection string (see [`.env.example`](../../.env.example)). |
+| `JWT_SECRET`                     | _(required at runtime)_      | HS256 signing key (at least 32 UTF-8 bytes).                                |
+| `JWT_ISSUER`                     | _(required at runtime)_      | Expected JWT `iss` claim (e.g. `cinema-ticket-booking-system`).             |
+| `JWT_AUDIENCE`                   | _(required at runtime)_      | Expected JWT `aud` claim (e.g. `cinema-ticket-booking-web`).                |
+| `JWT_ACCESS_TTL_SECONDS`         | `900`                        | Access token lifetime in seconds (`1`–`900`).                               |
+| `REFRESH_TOKEN_TTL_DAYS`         | `7`                          | Refresh token lifetime in days.                                             |
+| `AUTH_COOKIE_NAME`               | `ctbs_refresh_token`         | Name of the `HttpOnly` refresh token cookie.                                |
+| `AUTH_COOKIE_PATH`               | `/api/v1/auth`               | Cookie `Path` restriction.                                                  |
+| `AUTH_COOKIE_SECURE`             | `false` (`true` in prod)     | Cookie `Secure` attribute (must be `true` in production).                   |
+| `NOTIFICATION_SERVICE_URL`       | _(required at runtime)_      | Base URL for `services/notification` (e.g. `http://notification:3002`).     |
+| `SERVICE_TOKEN_PRIVATE_KEY`      | _(required at runtime)_      | Ed25519 PKCS8 private PEM for S2S tokens (`exp <= 60s`).                    |
+| `SERVICE_TOKEN_ISSUER`           | `core-api`                   | Issuer claim for Ed25519 S2S tokens.                                        |
+| `SERVICE_TOKEN_AUDIENCE`         | `notification`               | Audience claim for Ed25519 S2S tokens.                                      |
+| `NOTIFICATION_SEND_PATH`         | `/api/v1/notifications/send` | Target path for notification dispatch requests.                             |
+| `NOTIFICATION_TIMEOUT_MS`        | `5000`                       | HTTP request timeout in milliseconds when calling `services/notification`.  |
+| `SERVICE_TOKEN_TTL_SECONDS`      | `60`                         | Ed25519 S2S token lifetime in seconds (`1`–`60`).                           |
+| `SEAT_HOLD_TTL_SECONDS`          | `600`                        | Temporary seat hold TTL in seconds (10 minutes default).                    |
+| `SEAT_HOLD_RATE_LIMIT_WINDOW_MS` | `60000`                      | Seat-hold route rate-limit window in milliseconds.                          |
+| `SEAT_HOLD_RATE_LIMIT_MAX`       | `20`                         | Maximum `POST /api/v1/seat-holds` requests per window per IP.               |
+| `SEAT_HOLD_MAX_ACTIVE_PER_USER`  | `8`                          | Maximum active held seats across shows per authenticated user.              |
+| `SEAT_HOLD_MAX_ACTIVE_PER_IP`    | `16`                         | Maximum active held seats across shows per guest IP address.                |
 
 ## Database (`cinema_api` — 19 tables)
 

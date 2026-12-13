@@ -1,6 +1,7 @@
 import { Menu } from 'lucide-react';
 import { useState } from 'react';
 import { Link, NavLink, Outlet } from 'react-router';
+import { AuthModal } from '@/components/auth/AuthModal';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Sheet } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
@@ -54,7 +55,7 @@ export function MainLayout() {
 
           <div className="flex items-center gap-2">
             <Link
-              to="/login"
+              to="?auth=login"
               className={cn(buttonVariants({ size: 'lg' }), 'hidden text-base md:inline-flex')}
             >
               Đăng nhập
@@ -98,7 +99,7 @@ export function MainLayout() {
 
         <div className="mt-4 border-t pt-4">
           <Link
-            to="/login"
+            to="?auth=login"
             onClick={() => setMobileNavOpen(false)}
             className={cn(buttonVariants(), 'w-full')}
           >
@@ -110,6 +111,8 @@ export function MainLayout() {
       <main className="mx-auto w-full flex-1 px-4 py-6 md:max-w-[90%] md:px-6">
         <Outlet />
       </main>
+
+      <AuthModal />
     </div>
   );
 }

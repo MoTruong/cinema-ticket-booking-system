@@ -1,6 +1,6 @@
 # `@ctbs/api` Repositories
 
-Data-access layer built on Knex 3 (`cinema_api` PostgreSQL 17) using parameterized queries, whitelisted sort column mappings, and batched relation loading to avoid N+1 queries.
+Data-access layer built on Knex 3 (`cinema_api` PostgreSQL 17) using parameterized queries, whitelisted sort column mappings, batched relation loading to avoid N+1 queries, and transactional row-locked writes.
 
 ## Modules
 
@@ -8,11 +8,12 @@ Data-access layer built on Knex 3 (`cinema_api` PostgreSQL 17) using parameteriz
 - `cinemas.ts`: `createKnexCinemasRepository` — paginated cinemas (`city`, `isActive`, `q`), single cinema lookup, and cinema screens.
 - `movies.ts`: `createKnexMoviesRepository` — genres, paginated movies (`status`, `genreId`, `q`, `MOVIE_SORT_COLUMN_MAP`), `pg_trgm` autocomplete, and movie detail with batched `movie_genres` loading.
 - `showtimes.ts`: `createKnexShowtimesRepository` — paginated showtimes (`cinemaId`, `movieId`, Vietnam `date`, `format`, `timeSlot`, `status`, `SHOWTIME_SORT_COLUMN_MAP`) with batched `minPriceVnd` resolution, showtime detail, active pricing rules, and active concessions.
+- `seat-holds-showtimes.ts`: `createKnexSeatHoldsShowtimesRepository` — real-time seat map (`available`/`held`/`booked`), atomic seat holds (`SELECT ... FOR UPDATE`, `INSERT ... ON CONFLICT`, couple/orphan checks, anti-ghost caps), hold release, non-overlapping showtime scheduling (`23P01`), and lifecycle transitions (`cancelled` clears holds).
 - `index.ts`: `createKnexPublicCatalogRepositories` aggregate factory and `createKnexAdminCatalogRepository` export.
 
 ## Related Tables
 
-`cinemas`, `screens`, `seats`, `genres`, `movies`, `movie_genres`, `showtimes`, `pricing_rules`, `holidays`, `concession_items`.
+`cinemas`, `screens`, `seats`, `genres`, `movies`, `movie_genres`, `showtimes`, `seat_holds`, `booking_seats`, `pricing_rules`, `holidays`, `concession_items`.
 
 ## Tests
 

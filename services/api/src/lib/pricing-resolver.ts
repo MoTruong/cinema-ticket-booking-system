@@ -1,13 +1,19 @@
-import { SEAT_TYPES, type PricingRule, type ScreenFormat } from '@ctbs/shared';
+import { SEAT_TYPES, type PricingRule, type ScreenFormat, type SeatType } from '@ctbs/shared';
 import { classifyVnDayType, classifyVnTimeSlot, getVnDateParts } from './time-slot.js';
 
-export interface ResolveMinPriceParams {
+export interface ResolveShowtimePricesParams {
   cinemaId: string;
   format: ScreenFormat;
   startsAt: Date | string;
   pricingRules: readonly PricingRule[];
   holidayDates: ReadonlySet<string>;
 }
+
+export interface ResolveSeatPriceParams extends ResolveShowtimePricesParams {
+  seatType: SeatType;
+}
+
+export type ResolveMinPriceParams = ResolveShowtimePricesParams;
 
 function compareRulePrecedence(
   a: PricingRule,
@@ -34,10 +40,12 @@ function compareRulePrecedence(
 }
 
 /**
- * Resolve the minimum active ticket price (VND) across all seat types for a showtime
- * using Vietnam local date/dayType/timeSlot and pricing rule precedence.
+ * Resolve ticket prices (VND) for all seat types of a showtime using Vietnam local
+ * date/dayType/timeSlot and pricing rule precedence (cinema > global, exact slot > all_day, priority).
  */
-export function resolveMinShowtimePriceVnd(params: ResolveMinPriceParams): number | undefined {
+export function resolveShowtimeSeatPricesVnd(
+  params: ResolveShowtimePricesParams,
+): Partial<Record<SeatType, number>> {
   const { cinemaId, format, startsAt, pricingRules, holidayDates } = params;
   const { date } = getVnDateParts(startsAt);
   const dayType = classifyVnDayType(startsAt, holidayDates);
@@ -54,7 +62,7 @@ export function resolveMinShowtimePriceVnd(params: ResolveMinPriceParams): numbe
       (rule.cinemaId === cinemaId || rule.cinemaId === null),
   );
 
-  let minPriceVnd: number | undefined;
+  const resolved: Partial<Record<SeatType, number>> = {};
 
   for (const seatType of SEAT_TYPES) {
     const candidates = eligibleRules
@@ -62,10 +70,30 @@ export function resolveMinShowtimePriceVnd(params: ResolveMinPriceParams): numbe
       .sort((a, b) => compareRulePrecedence(a, b, timeSlot));
 
     const winner = candidates[0];
-    if (winner && (minPriceVnd === undefined || winner.priceVnd < minPriceVnd)) {
-      minPriceVnd = winner.priceVnd;
+    if (winner) {
+      resolved[seatType] = winner.priceVnd;
     }
   }
 
-  return minPriceVnd;
+  return resolved;
+}
+
+/**
+ * Resolve the ticket price (VND) for a specific seat type in a showtime.
+ */
+export function resolveSeatPriceVnd(params: ResolveSeatPriceParams): number | undefined {
+  const { seatType, ...baseParams } = params;
+  return resolveShowtimeSeatPricesVnd(baseParams)[seatType];
+}
+
+/**
+ * Resolve the minimum active ticket price (VND) across all seat types for a showtime
+ * using Vietnam local date/dayType/timeSlot and pricing rule precedence.
+ */
+export function resolveMinShowtimePriceVnd(params: ResolveMinPriceParams): number | undefined {
+  const prices = Object.values(resolveShowtimeSeatPricesVnd(params));
+  if (prices.length === 0) {
+    return undefined;
+  }
+  return Math.min(...prices);
 }
