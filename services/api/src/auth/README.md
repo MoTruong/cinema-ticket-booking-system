@@ -10,15 +10,19 @@ Cung cấp các thành phần lõi cho xác thực JWT (tối đa 15 phút, thu�
 - `config.ts`: Nạp & kiểm chứng fail-fast `JWT_SECRET` (≥ 32 byte), `JWT_ISSUER`, `JWT_AUDIENCE`, `JWT_ACCESS_TTL_SECONDS` (≤ 900s), `CORS_ORIGIN` (cấm `*`) và cấu hình cookie refresh.
 - `jwt.ts`: `extractBearerToken`, `signAccessToken`, `verifyAccessToken` (từ chối `alg: none` và thuật toán ngoài whitelist).
 - `refresh-token.ts`: `generateRefreshToken`, `hashRefreshToken` (SHA-256 hex), `evaluateRefreshTokenState`, `rotateRefreshToken` (thu hồi cả `family_id` khi tái sử dụng).
+- `repository.ts`: `createKnexAuthRepository` quản lý `users`, token xác thực email/đặt lại mật khẩu và xoay vòng `refresh_tokens` trong transaction (`SELECT ... FOR UPDATE`).
+- `service.ts`: `createAuthService` và `toAuthUserDto` điều phối đăng ký, xác thực email, đăng nhập, xoay vòng/thu hồi token (logout, đổi mật khẩu, khóa tài khoản), hồ sơ cá nhân và gửi email qua `services/notification` (ký Ed25519).
 
 ## Bảng dữ liệu liên quan (`cinema_api`)
 
 - `users`, `refresh_tokens`, `email_verification_tokens`, `password_reset_tokens`
 
-## Endpoint liên quan (dự kiến ở bước triển khai Auth API)
+## Endpoint (`/api/v1/auth`)
 
 - `POST /api/v1/auth/register`, `POST /api/v1/auth/verify-email`, `POST /api/v1/auth/login`
-- `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout`, `POST /api/v1/auth/forgot-password`, `POST /api/v1/auth/reset-password`
+- `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout` (kiểm tra `Origin` chống CSRF)
+- `POST /api/v1/auth/forgot-password`, `POST /api/v1/auth/reset-password`
+- `GET /api/v1/auth/me`, `PATCH /api/v1/auth/me`, `POST /api/v1/auth/change-password` (Bearer JWT, `Cache-Control: no-store`)
 
 ## Cách chạy kiểm thử
 

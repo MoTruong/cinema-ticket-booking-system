@@ -6,6 +6,10 @@ import { loadAuthConfig } from './auth/config.js';
 import { parseApiEnv, parseSeatHoldPolicy } from './config/env.js';
 import { createDbClient } from './db/client.js';
 import { API_SERVICE_NAME, createLogger } from './lib/logger.js';
+import {
+  createHttpNotificationClient,
+  loadNotificationClientConfig,
+} from './lib/notification-client.js';
 
 export interface StartedApiServer {
   server: Server;
@@ -21,13 +25,22 @@ export async function startServer(
   const env = parseApiEnv(envMap);
   const authConfig = loadAuthConfig(envMap);
   const seatHoldPolicy = parseSeatHoldPolicy(envMap);
+  const notificationConfig = loadNotificationClientConfig(envMap);
+  const notificationClient = createHttpNotificationClient(notificationConfig);
   const logger = createLogger({ level: env.logLevel });
   const database = createDbClient(env.nodeEnv, envMap);
 
   try {
     await database.raw('SELECT 1');
 
-    const app = createApp({ env, authConfig, seatHoldPolicy, logger, database });
+    const app = createApp({
+      env,
+      logger,
+      database,
+      authConfig,
+      notificationClient,
+      seatHoldPolicy,
+    });
     const server = await new Promise<Server>((resolve, reject) => {
       const listening = app.listen(env.port, '0.0.0.0', () => {
         resolve(listening);

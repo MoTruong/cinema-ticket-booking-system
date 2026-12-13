@@ -8,6 +8,14 @@ export interface GlobalRateLimiterOptions {
   max: number;
 }
 
+export interface RouteRateLimiterOptions {
+  windowMs: number;
+  max: number;
+  code?: string;
+  message?: string;
+  noStore?: boolean;
+}
+
 /**
  * Apply Helmet security headers, using a Swagger-UI-compatible CSP under /docs
  * and strict API CSP everywhere else.
@@ -76,6 +84,32 @@ export function createGlobalRateLimiter(options: GlobalRateLimiterOptions): Requ
           code: 'RATE_LIMIT_EXCEEDED',
           message: 'Too many requests, please try again later',
         },
+        ...(requestId !== undefined ? { requestId } : {}),
+      });
+    },
+  });
+}
+
+/**
+ * Create a route-level rate-limiter middleware for sensitive endpoints (login, forgot-password, etc.).
+ */
+export function createRouteRateLimiter(options: RouteRateLimiterOptions): RequestHandler {
+  const code = options.code ?? 'RATE_LIMIT_EXCEEDED';
+  const message = options.message ?? 'Too many requests, please try again later';
+  const shouldSetNoStore = options.noStore !== false;
+
+  return rateLimit({
+    windowMs: options.windowMs,
+    limit: options.max,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    handler: (req, res) => {
+      if (shouldSetNoStore) {
+        res.setHeader('Cache-Control', 'no-store');
+      }
+      const requestId = getRequestId(req, res);
+      res.status(429).json({
+        error: { code, message },
         ...(requestId !== undefined ? { requestId } : {}),
       });
     },
