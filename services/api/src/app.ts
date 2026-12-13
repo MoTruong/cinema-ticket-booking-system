@@ -13,13 +13,16 @@ import { API_SERVICE_NAME, createHttpLoggerMiddleware, createLogger } from './li
 import type { NotificationClient } from './lib/notification-client.js';
 import { createGlobalRateLimiter, createSecurityHeadersMiddleware } from './lib/security.js';
 import {
+  createKnexAdminCatalogRepository,
   createKnexPublicCatalogRepositories,
+  type AdminCatalogRepository,
   type PublicCatalogRepositories,
 } from './repositories/index.js';
 import {
   createKnexSeatHoldsShowtimesRepository,
   type SeatHoldsShowtimesRepository,
 } from './repositories/seat-holds-showtimes.js';
+import { createAdminCatalogRouter } from './routes/admin-catalog.js';
 import { createAuthRouter, type AuthRateLimitConfig } from './routes/auth.js';
 import { createHealthRouter, type HealthDatabase } from './routes/health.js';
 import { createPublicCatalogRouter } from './routes/public-catalog.js';
@@ -40,6 +43,7 @@ export interface CreateAppOptions {
   authBcryptRounds?: number;
   authClock?: () => Date;
   catalogRepositories?: PublicCatalogRepositories;
+  adminCatalogRepository?: AdminCatalogRepository;
   seatHoldsShowtimesRepo?: SeatHoldsShowtimesRepository;
   seatHoldPolicy?: SeatHoldPolicyConfig;
   openApiDocument?: OpenApiDocument;
@@ -130,6 +134,16 @@ export function createApp(options: CreateAppOptions): Express {
 
   if (catalogRepositories) {
     app.use('/api/v1', createPublicCatalogRouter(catalogRepositories));
+  }
+
+  const adminCatalogRepository =
+    options.adminCatalogRepository ??
+    (options.database && isKnexClient(options.database)
+      ? createKnexAdminCatalogRepository(options.database)
+      : undefined);
+
+  if (adminCatalogRepository && options.authConfig) {
+    app.use('/api/v1', createAdminCatalogRouter(adminCatalogRepository, options.authConfig));
   }
 
   const seatHoldsShowtimesRepo =
