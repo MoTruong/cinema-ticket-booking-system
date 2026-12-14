@@ -1,4 +1,4 @@
-﻿import type { Express } from 'express';
+import type { Express } from 'express';
 import type { Knex } from 'knex';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -71,7 +71,7 @@ describe.skipIf(!hasTestDatabase)(
         .where('screen_id', SEED_IDS.screens.langDaiHocRoom1);
       seatIdsByCode = new Map(seatRows.map((row) => [row.seat_code, row.id]));
 
-      // Future weekday morning showtime in HCM Room 1 (2027-06-14 is a Monday)
+      // Future weekday morning showtime in AURA Làng Đại Học Room 1 (2027-06-14 is a Monday)
       await db('showtimes').insert([
         {
           id: TEST_IDS.showtime,
@@ -110,7 +110,7 @@ describe.skipIf(!hasTestDatabase)(
 
       await db('pricing_rules').insert({
         id: TEST_IDS.pricingOverride,
-        name: 'HCM Morning 2D Standard Promo',
+        name: 'AURA Làng Đại Học Morning 2D Standard Promo',
         cinema_id: SEED_IDS.cinemas.langDaiHoc,
         format: '2D',
         seat_type: 'standard',
