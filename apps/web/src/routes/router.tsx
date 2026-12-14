@@ -44,7 +44,13 @@ export const router = createBrowserRouter([
               { path: 'seats', lazy: () => import('@/pages/SeatSelectionPage') },
               { path: 'combos', lazy: () => import('@/pages/booking/ComboSelectionPage') },
               { path: 'checkout', lazy: () => import('@/pages/booking/CheckoutPage') },
+              { path: 'payment', lazy: () => import('@/pages/booking/PaymentPage') },
             ],
+          },
+          {
+            path: 'bookings/result/:bookingCode',
+            lazy: () => import('@/pages/booking/BookingResultPage'),
+            handle: { fullBleed: true } satisfies FullBleedHandle,
           },
           {
             path: 'account',
