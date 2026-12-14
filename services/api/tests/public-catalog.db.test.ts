@@ -1,4 +1,4 @@
-﻿import type { Express } from 'express';
+import type { Express } from 'express';
 import type { Knex } from 'knex';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -58,8 +58,8 @@ describe.skipIf(!hasTestDatabase)(
 
       await db('cinemas').insert({
         id: TEST_IDS.inactiveCinema,
-        name: 'CineStar Đã Đóng Cửa',
-        slug: 'cinestar-da-dong-cua',
+        name: 'AURA Đã Đóng Cửa',
+        slug: 'aura-da-dong-cua',
         address: '99 Nguyễn Huệ, Quận 1, TP. Hồ Chí Minh',
         city: 'TP. Hồ Chí Minh',
         phone: '02838229999',
@@ -117,7 +117,7 @@ describe.skipIf(!hasTestDatabase)(
       await db('pricing_rules').insert([
         {
           id: TEST_IDS.cinemaPricingOverride,
-          name: 'HCM Morning 2D Promo',
+          name: 'AURA Làng Đại Học Morning 2D Promo',
           cinema_id: SEED_IDS.cinemas.langDaiHoc,
           format: '2D',
           seat_type: 'standard',
@@ -149,9 +149,9 @@ describe.skipIf(!hasTestDatabase)(
         {
           id: TEST_IDS.cinemaConcession,
           cinema_id: SEED_IDS.cinemas.langDaiHoc,
-          name: 'Combo Riêng HCM',
-          description: 'Chỉ bán tại HCM',
-          image_url: '/images/concessions/hcm.webp',
+          name: 'Combo Riêng Làng Đại Học',
+          description: 'Chỉ bán tại AURA Làng Đại Học',
+          image_url: '/images/concessions/lang-dai-hoc.webp',
           price_vnd: 99000,
           is_active: true,
         },
@@ -317,22 +317,22 @@ describe.skipIf(!hasTestDatabase)(
     });
 
     it('lists active pricing rules and concessions scoped by optional cinemaId', async () => {
-      const hcmRules = await request(app).get(
+      const langDaiHocRules = await request(app).get(
         `/api/v1/pricing-rules?cinemaId=${SEED_IDS.cinemas.langDaiHoc}`,
       );
-      expect(hcmRules.status).toBe(200);
-      const hcmRuleIds = hcmRules.body.data.map((r: { id: string }) => r.id);
-      expect(hcmRuleIds).toContain(TEST_IDS.cinemaPricingOverride);
-      expect(hcmRuleIds).not.toContain(TEST_IDS.inactivePricingRule);
+      expect(langDaiHocRules.status).toBe(200);
+      const langDaiHocRuleIds = langDaiHocRules.body.data.map((r: { id: string }) => r.id);
+      expect(langDaiHocRuleIds).toContain(TEST_IDS.cinemaPricingOverride);
+      expect(langDaiHocRuleIds).not.toContain(TEST_IDS.inactivePricingRule);
 
-      const hnConcessions = await request(app).get(
+      const tanPhuConcessions = await request(app).get(
         `/api/v1/concessions?cinemaId=${SEED_IDS.cinemas.tanPhu}`,
       );
-      expect(hnConcessions.status).toBe(200);
-      const hnConcessionIds = hnConcessions.body.data.map((c: { id: string }) => c.id);
-      expect(hnConcessionIds).toContain(SEED_IDS.concessions.comboSolo);
-      expect(hnConcessionIds).not.toContain(TEST_IDS.cinemaConcession);
-      expect(hnConcessionIds).not.toContain(TEST_IDS.inactiveConcession);
+      expect(tanPhuConcessions.status).toBe(200);
+      const tanPhuConcessionIds = tanPhuConcessions.body.data.map((c: { id: string }) => c.id);
+      expect(tanPhuConcessionIds).toContain(SEED_IDS.concessions.comboSolo);
+      expect(tanPhuConcessionIds).not.toContain(TEST_IDS.cinemaConcession);
+      expect(tanPhuConcessionIds).not.toContain(TEST_IDS.inactiveConcession);
     });
   },
 );
