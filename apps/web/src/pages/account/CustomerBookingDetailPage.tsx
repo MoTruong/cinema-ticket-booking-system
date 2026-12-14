@@ -1,15 +1,17 @@
 import { ArrowLeft, QrCode } from 'lucide-react';
 import { useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { Link, useParams } from 'react-router';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
 import { FormError, TextField } from '@/components/ui/form-field';
+import { useCancelMyBookingMutation, useMyBookingDetailQuery } from '@/hooks/use-account';
+import { getApiErrorMessage } from '@/lib/form-errors';
 import { formatVnd, formatVnShowtime } from '@/lib/format';
 import {
   BookingStatusBadge,
-  SAMPLE_BOOKINGS,
   SEAT_TYPE_LABELS,
+  toCustomerBooking,
   type CustomerBooking,
 } from '@/pages/account/booking-shared';
 
@@ -232,29 +234,27 @@ export function CustomerBookingDetailView({
 }
 
 export function Component() {
-  const { bookingCode } = useParams();
-  const [params] = useSearchParams();
-  // shortcut: sample data + ?demo=loading|error preview and a fake 800ms cancel;
-  // S2-15 swaps in useQuery(GET /bookings/:code) and useMutation(POST /bookings/:code/cancel)
-  const demo = params.get('demo');
-  const [cancelled, setCancelled] = useState(false);
-  const [isCancelling, setCancelling] = useState(false);
-  const found = SAMPLE_BOOKINGS.find((b) => b.bookingCode === bookingCode);
-  const booking = found && cancelled ? { ...found, status: 'cancelled' as const } : found;
+  const { bookingCode = '' } = useParams();
+  const detailQuery = useMyBookingDetailQuery(bookingCode);
+  const cancelMutation = useCancelMyBookingMutation(bookingCode);
+  const [cancelError, setCancelError] = useState<string | undefined>();
+
+  const booking = detailQuery.data ? toCustomerBooking(detailQuery.data) : undefined;
 
   return (
     <CustomerBookingDetailView
       booking={booking}
-      isLoading={demo === 'loading'}
-      isError={demo === 'error'}
-      onCancel={() => {
-        setCancelling(true);
-        setTimeout(() => {
-          setCancelling(false);
-          setCancelled(true);
-        }, 800);
+      isLoading={detailQuery.isLoading}
+      isError={detailQuery.isError}
+      onRetry={() => void detailQuery.refetch()}
+      onCancel={(reason) => {
+        setCancelError(undefined);
+        cancelMutation
+          .mutateAsync(reason ? { reason } : undefined)
+          .catch((err) => setCancelError(getApiErrorMessage(err, 'Không thể hủy vé lúc này.')));
       }}
-      isCancelling={isCancelling}
+      isCancelling={cancelMutation.isPending}
+      cancelError={cancelError}
     />
   );
 }

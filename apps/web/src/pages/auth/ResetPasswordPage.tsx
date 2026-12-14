@@ -1,10 +1,12 @@
 import { CircleCheck, CircleX } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
+import { z } from 'zod';
 import { AUTH_SUBMIT_CLASS } from '@/components/auth/auth-styles';
 import { buttonVariants } from '@/components/ui/button';
 import { FormError, SubmitButton, TextField, type FormProps } from '@/components/ui/form-field';
-import { useDemoSubmit } from '@/pages/demo-submit';
+import { useResetPasswordMutation } from '@/hooks/use-auth-mutations';
+import { useFormMutation } from '@/hooks/use-form-mutation';
 
 /** ResetPasswordRequestSchema minus `token` (read from ?token=), plus the UI-only confirmPassword. */
 export interface ResetPasswordValues {
@@ -84,20 +86,40 @@ export function ResetPasswordResult({ ok }: { ok: boolean }) {
   );
 }
 
+const resetValuesSchema = z
+  .object({
+    newPassword: z
+      .string()
+      .min(8, 'Mật khẩu mới phải có ít nhất 8 ký tự')
+      .max(128, 'Mật khẩu tối đa 128 ký tự'),
+    confirmPassword: z.string().min(1, 'Vui lòng nhập lại mật khẩu mới'),
+  })
+  .refine((d) => d.newPassword === d.confirmPassword, {
+    path: ['confirmPassword'],
+    message: 'Mật khẩu xác nhận không khớp',
+  });
+
 export function ResetPasswordPanel() {
   const [params] = useSearchParams();
-  const token = params.get('token');
+  const token = params.get('token')?.trim() ?? '';
   const [done, setDone] = useState(false);
-  const demo = useDemoSubmit<ResetPasswordValues>(() => setDone(true));
+  const resetMutation = useResetPasswordMutation();
+
+  const form = useFormMutation<ResetPasswordValues>({
+    schema: resetValuesSchema,
+    allowedFields: ['newPassword'],
+    mutateAsync: (values) => resetMutation.mutateAsync({ token, newPassword: values.newPassword }),
+    onSuccess: () => setDone(true),
+  });
 
   if (!token) return <ResetPasswordResult ok={false} />;
   if (done) return <ResetPasswordResult ok />;
   return (
     <ResetPasswordForm
-      onSubmit={demo.submit}
-      isPending={demo.isPending}
-      errors={demo.errors}
-      formError={demo.formError}
+      onSubmit={(values) => void form.submit(values)}
+      isPending={form.isPending}
+      errors={form.errors}
+      formError={form.formError}
     />
   );
 }

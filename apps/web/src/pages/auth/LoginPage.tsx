@@ -1,8 +1,11 @@
-import { Link } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
+import { z } from 'zod';
 import { AUTH_LINK_CLASS, AUTH_SUBMIT_CLASS } from '@/components/auth/auth-styles';
 import { buttonVariants } from '@/components/ui/button';
 import { FormError, SubmitButton, TextField, type FormProps } from '@/components/ui/form-field';
-import { useDemoSubmit } from '@/pages/demo-submit';
+import { useAuth } from '@/contexts/auth-context';
+import { useFormMutation } from '@/hooks/use-form-mutation';
+import { getDefaultHomeByRole, getSafeRedirectTarget } from '@/routes/loaders';
 
 /**
  * identifier = email or phone number, by product decision.
@@ -69,14 +72,50 @@ export function LoginForm({ onSubmit, isPending, errors, formError }: FormProps<
   );
 }
 
+const loginValuesSchema = z.object({
+  identifier: z.string().trim().email('Vui lòng nhập email hợp lệ'),
+  password: z.string().min(1, 'Vui lòng nhập mật khẩu').max(128, 'Mật khẩu tối đa 128 ký tự'),
+});
+
 export function LoginPanel() {
-  const demo = useDemoSubmit<LoginValues>();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { login } = useAuth();
+
+  const form = useFormMutation<LoginValues, Awaited<ReturnType<typeof login>>>({
+    schema: loginValuesSchema,
+    allowedFields: ['identifier', 'password'],
+    mutateAsync: (values) => login({ email: values.identifier, password: values.password }),
+    onSuccess: (user) => {
+      const redirectTo = searchParams.get('redirectTo');
+      if (redirectTo) {
+        navigate(getSafeRedirectTarget(redirectTo, getDefaultHomeByRole(user.role)), {
+          replace: true,
+        });
+        return;
+      }
+      if (user.role !== 'customer') {
+        navigate(getDefaultHomeByRole(user.role), { replace: true });
+        return;
+      }
+      setSearchParams(
+        (prev) => {
+          prev.delete('auth');
+          prev.delete('token');
+          prev.delete('passwordChanged');
+          return prev;
+        },
+        { replace: true },
+      );
+    },
+  });
+
   return (
     <LoginForm
-      onSubmit={demo.submit}
-      isPending={demo.isPending}
-      errors={demo.errors}
-      formError={demo.formError}
+      onSubmit={(values) => void form.submit(values)}
+      isPending={form.isPending}
+      errors={form.errors}
+      formError={form.formError}
     />
   );
 }

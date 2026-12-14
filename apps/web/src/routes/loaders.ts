@@ -1,8 +1,8 @@
 import { redirect, type LoaderFunctionArgs } from 'react-router';
-import { apiClient, ApiClientError } from '@/lib/api-client';
-import { bootstrapAuthSession } from '@/lib/auth-session';
-import type { AuthenticatedRole, AuthUser } from '@/lib/auth-types';
-import { queryClient } from '@/lib/query-client';
+import { apiClient, ApiClientError } from '../lib/api-client';
+import { bootstrapAuthSession } from '../lib/auth-session';
+import type { AuthenticatedRole, AuthUser } from '../lib/auth-types';
+import { queryClient } from '../lib/query-client';
 
 export interface ShowtimeSummary {
   id: string;
