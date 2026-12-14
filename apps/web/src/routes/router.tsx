@@ -42,6 +42,8 @@ export const router = createBrowserRouter([
             children: [
               { index: true, element: <Navigate to="seats" replace /> },
               { path: 'seats', lazy: () => import('@/pages/SeatSelectionPage') },
+              { path: 'combos', lazy: () => import('@/pages/booking/ComboSelectionPage') },
+              { path: 'checkout', lazy: () => import('@/pages/booking/CheckoutPage') },
             ],
           },
           {
