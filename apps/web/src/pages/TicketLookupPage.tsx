@@ -1,15 +1,21 @@
 import { ShieldCheck } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
 import { FormError, SubmitButton, TextField } from '@/components/ui/form-field';
+import {
+  useCancelGuestBookingMutation,
+  useGuestBookingLookupMutation,
+} from '@/hooks/use-ticket-lookup';
+import { ApiClientError } from '@/lib/api-client';
+import type { GuestBookingResponse } from '@/lib/catalog-api';
 import { formatVnd, formatVnShowtime } from '@/lib/format';
 import {
   BookingStatusBadge,
-  SAMPLE_BOOKINGS,
   SEAT_TYPE_LABELS,
+  type BookingStatus,
   type CustomerBooking,
 } from '@/pages/account/booking-shared';
 
@@ -191,63 +197,110 @@ export function TicketLookupView(props: TicketLookupViewProps) {
   );
 }
 
-// shortcut: guest samples (contact already masked, as the API will return it) + the account samples,
-// ?demo=error preview and fake 800ms requests; S2-15 swaps in the guest lookup / cancel mutations
-const GUEST_BOOKINGS: GuestBooking[] = [
-  {
-    ...SAMPLE_BOOKINGS[0]!,
-    bookingCode: 'GS1A2B3C',
-    contactEmail: 'ng****@gmail.com',
-    contactPhone: '090****678',
-  },
-  {
-    ...SAMPLE_BOOKINGS[3]!,
-    bookingCode: 'GS4D5E6F',
-    contactEmail: 'tr****@yahoo.com',
-    contactPhone: '038****215',
-  },
-];
-const LOOKUP_BOOKINGS: GuestBooking[] = [...GUEST_BOOKINGS, ...SAMPLE_BOOKINGS];
+function mapGuestBookingResponse(raw: GuestBookingResponse): GuestBooking {
+  const seats = (raw.seats ?? []).map((s) => ({
+    seatCode: s.seatCode ?? `${s.rowLabel ?? ''}${s.seatNumber ?? ''}`,
+    seatType: s.seatType,
+    unitPriceVnd: s.unitPriceVnd ?? s.priceVnd ?? 0,
+    ticketQrCode: s.ticketQrCode ?? null,
+  }));
+  const concessions = (raw.concessions ?? []).map((c) => ({
+    itemName: c.itemName ?? c.name ?? 'Combo',
+    quantity: c.quantity,
+    unitPriceVnd: c.unitPriceVnd,
+    lineTotalVnd: c.lineTotalVnd ?? c.totalPriceVnd ?? c.quantity * c.unitPriceVnd,
+  }));
+  const seatsTotalVnd = raw.seatsTotalVnd ?? seats.reduce((sum, s) => sum + s.unitPriceVnd, 0);
+  const concessionsTotalVnd =
+    raw.concessionsTotalVnd ?? concessions.reduce((sum, c) => sum + c.lineTotalVnd, 0);
+
+  return {
+    bookingCode: raw.bookingCode,
+    status: raw.status as BookingStatus,
+    movieTitle: raw.movieTitle ?? raw.showtime?.movieTitle ?? `Đơn ${raw.bookingCode}`,
+    cinemaName: raw.cinemaName ?? raw.showtime?.cinemaName ?? 'Aura Cinema',
+    roomName: raw.roomName ?? raw.screenName ?? raw.showtime?.screenName ?? 'Phòng chiếu',
+    startsAt: raw.startsAt ?? raw.showtime?.startsAt ?? raw.createdAt,
+    seats,
+    concessions,
+    seatsTotalVnd,
+    concessionsTotalVnd,
+    totalAmountVnd: raw.totalAmountVnd,
+    createdAt: raw.createdAt,
+    contactEmail: raw.contactEmail,
+    contactPhone: raw.contactPhone,
+  };
+}
 
 export function Component() {
-  const [params] = useSearchParams();
-  const demo = params.get('demo');
+  const [params, setParams] = useSearchParams();
+  const codeFromUrl = params.get('code')?.trim().toUpperCase() ?? '';
+  const lookupMutation = useGuestBookingLookupMutation();
+  const cancelMutation = useCancelGuestBookingMutation();
+
   const [booking, setBooking] = useState<GuestBooking | null>();
   const [codeError, setCodeError] = useState<string>();
   const [lookupError, setLookupError] = useState<string>();
-  const [isLooking, setLooking] = useState(false);
-  const [isCancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState<string>();
+  const autoLookedUpRef = useRef<string | null>(null);
+
+  const performLookup = async (rawCode: string, syncUrl: boolean) => {
+    const code = rawCode.trim().toUpperCase();
+    setCodeError(code ? undefined : 'Vui lòng nhập mã đặt chỗ.');
+    setLookupError(undefined);
+    if (!code) return;
+
+    if (syncUrl) {
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set('code', code);
+          return next;
+        },
+        { replace: false },
+      );
+    }
+
+    try {
+      const res = await lookupMutation.mutateAsync({ bookingCode: code });
+      setBooking(mapGuestBookingResponse(res));
+    } catch (err) {
+      if (err instanceof ApiClientError && err.status === 404) {
+        setBooking(null);
+      } else {
+        setLookupError(
+          err instanceof Error ? err.message : 'Không thể tra cứu lúc này. Vui lòng thử lại sau.',
+        );
+        setBooking(undefined);
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (!codeFromUrl || autoLookedUpRef.current === codeFromUrl) return;
+    autoLookedUpRef.current = codeFromUrl;
+    void performLookup(codeFromUrl, false);
+  }, [codeFromUrl]);
 
   return (
     <TicketLookupView
       booking={booking}
       codeError={codeError}
       lookupError={lookupError}
-      isLooking={isLooking || demo === 'loading'}
-      onLookup={(raw) => {
-        const code = raw.trim().toUpperCase();
-        setCodeError(code ? undefined : 'Vui lòng nhập mã đặt chỗ.');
-        setLookupError(undefined);
-        if (!code) return;
-        setLooking(true);
-        setTimeout(() => {
-          setLooking(false);
-          if (demo === 'error') {
-            setLookupError('Không thể tra cứu lúc này. Vui lòng thử lại sau.');
-            setBooking(undefined);
-          } else {
-            setBooking(LOOKUP_BOOKINGS.find((b) => b.bookingCode === code) ?? null);
-          }
-        }, 800);
+      isLooking={lookupMutation.isPending}
+      onLookup={(raw) => void performLookup(raw, true)}
+      onCancel={(reason) => {
+        if (!booking) return;
+        setCancelError(undefined);
+        cancelMutation
+          .mutateAsync({ bookingCode: booking.bookingCode, reason })
+          .then((updated) => setBooking(mapGuestBookingResponse(updated)))
+          .catch((err) => {
+            setCancelError(err instanceof Error ? err.message : 'Không thể hủy vé lúc này.');
+          });
       }}
-      onCancel={() => {
-        setCancelling(true);
-        setTimeout(() => {
-          setCancelling(false);
-          setBooking((b) => b && { ...b, status: 'cancelled' });
-        }, 800);
-      }}
-      isCancelling={isCancelling}
+      isCancelling={cancelMutation.isPending}
+      cancelError={cancelError}
     />
   );
 }

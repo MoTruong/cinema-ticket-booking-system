@@ -4,15 +4,8 @@ import { Link, useParams, useSearchParams } from 'react-router';
 import { AgeRatingBadge, MoviePoster } from '@/components/movie/MovieCard';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import {
-  CINEMAS,
-  MOVIES,
-  SHOWTIME_DATES,
-  SHOWTIMES,
-  findMovie,
-  type CatalogMovie,
-  type CatalogShowtime,
-} from '@/data/catalog.mock';
+import { CINEMAS, type CatalogMovie, type CatalogShowtime } from '@/data/catalog.mock';
+import { useMovieDetailQuery, useMoviesQuery, useShowtimesQuery } from '@/hooks/use-catalog';
 import {
   formatVnDate,
   formatVnDayMonth,
@@ -21,7 +14,7 @@ import {
   formatVnd,
 } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { vnDateKey } from '@/lib/vn-time';
+import { nextVnDates } from '@/lib/vn-time';
 
 interface MovieDetailViewProps {
   /** undefined once loaded means not found. */
@@ -377,32 +370,43 @@ const API_ORIGIN = (metaEnv?.['VITE_API_BASE_URL'] || 'http://localhost:3000/api
 
 export function Component() {
   const { movieId = '' } = useParams();
-  const [params] = useSearchParams();
-  // shortcut: mock catalog + ?demo=loading|error preview; S2-16 swaps in useQuery(GET /movies/:id, GET /showtimes?movieId=)
-  const demo = params.get('demo');
-  const [date, setDate] = useState(SHOWTIME_DATES[0]!);
-  const [cinemaId, setCinemaId] = useState('');
-  const movie = findMovie(movieId);
+  const [params, setParams] = useSearchParams();
+  const dates = nextVnDates(7);
+  const date = params.get('date') ?? dates[0]!;
+  const cinemaId = params.get('cinemaId') ?? '';
+
+  const movieQuery = useMovieDetailQuery(movieId);
+  const showtimesQuery = useShowtimesQuery(
+    { movieId, date, cinemaId: cinemaId || undefined },
+    movieId.length > 0,
+  );
+  const nowShowingQuery = useMoviesQuery({ status: 'now_showing', limit: 12 });
+
+  const updateParam = (key: string, value: string) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (value) next.set(key, value);
+        else next.delete(key);
+        return next;
+      },
+      { replace: false },
+    );
 
   return (
     <MovieDetailView
-      movie={movie}
-      isLoading={demo === 'loading'}
-      isError={demo === 'error'}
-      onRetry={() => window.location.reload()}
+      movie={movieQuery.data}
+      isLoading={movieQuery.isLoading}
+      isError={movieQuery.isError}
+      onRetry={() => void movieQuery.refetch()}
       shareUrl={`${API_ORIGIN}/share/movies/${encodeURIComponent(movieId)}`}
-      dates={SHOWTIME_DATES}
+      dates={dates}
       date={date}
-      onDateChange={setDate}
+      onDateChange={(d) => updateParam('date', d)}
       cinemaId={cinemaId}
-      onCinemaChange={setCinemaId}
-      showtimes={SHOWTIMES.filter(
-        (s) =>
-          s.movieId === movieId &&
-          vnDateKey(s.startsAt) === date &&
-          (!cinemaId || s.cinemaId === cinemaId),
-      )}
-      nowShowing={MOVIES.filter((m) => m.status === 'now_showing' && m.id !== movieId)}
+      onCinemaChange={(c) => updateParam('cinemaId', c)}
+      showtimes={showtimesQuery.data ?? []}
+      nowShowing={(nowShowingQuery.data?.items ?? []).filter((m) => m.id !== movieId)}
       now={Date.now()}
     />
   );
