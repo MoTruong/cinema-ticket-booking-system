@@ -1,0 +1,918 @@
+import type { Booking, PaginatedBookingsResponse, PublicBookingLookupResponse } from '@ctbs/shared';
+import knex from 'knex';
+import request from 'supertest';
+import { describe, expect, it, vi } from 'vitest';
+import { createApp } from '../src/app.js';
+import { loadAuthConfig, signAccessToken, type AuthConfig } from '../src/auth/index.js';
+import { parseApiEnv } from '../src/config/env.js';
+import { hashGuestManageToken } from '../src/lib/booking-helpers.js';
+import { AppError } from '../src/lib/errors.js';
+import { createLogger } from '../src/lib/logger.js';
+import type { NotificationClient } from '../src/lib/notification-client.js';
+import type { PaymentClient } from '../src/lib/payment-client.js';
+import { signPaymentWebhook, type PaymentWebhookConfig } from '../src/lib/payment-webhook.js';
+import {
+  createKnexBookingsRepository,
+  type BookingsRepository,
+} from '../src/repositories/bookings.js';
+
+const TEST_SECRET = '0123456789abcdef0123456789abcdef-cinema-secret';
+const WEBHOOK_SECRET = 'fedcba9876543210fedcba9876543210';
+const CINEMA_HCM = '11111111-1111-4111-8111-111111111101';
+const CINEMA_HN = '11111111-1111-4111-8111-111111111102';
+const SHOWTIME_ID = '77777777-7777-4777-8777-777777777701';
+const HOLD_TOKEN = '99999999-9999-4999-8999-999999999901';
+const BOOKING_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
+const PAYMENT_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1';
+const EVENT_ID = 'cccccccc-cccc-4ccc-8ccc-ccccccccccc1';
+const SEAT_1 = '88888888-8888-4888-8888-888888888801';
+const CUSTOMER_ID = '33333333-3333-4333-8333-333333333301';
+
+function makeAuthConfig(): AuthConfig {
+  return loadAuthConfig({
+    NODE_ENV: 'test',
+    JWT_SECRET: TEST_SECRET,
+    JWT_ISSUER: 'cinema-ticket-booking-system',
+    JWT_AUDIENCE: 'cinema-ticket-booking-web',
+    CORS_ORIGIN: 'http://localhost:5173',
+  });
+}
+
+function makeSampleBooking(overrides: Partial<Booking> = {}): Booking {
+  return {
+    id: BOOKING_ID,
+    bookingCode: 'CNM-8X4K2P9Q',
+    showtimeId: SHOWTIME_ID,
+    cinemaId: CINEMA_HCM,
+    userId: CUSTOMER_ID,
+    customerName: 'Nguyen Van A',
+    customerEmail: 'customer@example.com',
+    customerPhone: '0901234567',
+    status: 'pending_payment',
+    seatsTotalVnd: 75000,
+    concessionsTotalVnd: 0,
+    totalAmountVnd: 75000,
+    paymentTransactionId: PAYMENT_ID,
+    paymentExpiresAt: '2026-12-20T10:15:00.000Z',
+    confirmedAt: null,
+    cancelledAt: null,
+    cancellationReason: null,
+    seats: [
+      {
+        id: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1',
+        seatId: SEAT_1,
+        seatCode: 'A1',
+        seatType: 'standard',
+        unitPriceVnd: 75000,
+        status: 'pending_payment',
+        ticketQrCode: null,
+        checkedInAt: null,
+      },
+    ],
+    concessions: [],
+    createdAt: '2026-12-20T10:00:00.000Z',
+    updatedAt: '2026-12-20T10:00:00.000Z',
+    ...overrides,
+  };
+}
+
+function makeStubRepo(overrides: Partial<BookingsRepository> = {}): BookingsRepository {
+  const sampleBooking = makeSampleBooking();
+  const paginated: PaginatedBookingsResponse = {
+    data: [sampleBooking],
+    pagination: { page: 1, pageSize: 20, totalItems: 1, totalPages: 1 },
+  };
+  const lookupSummary: PublicBookingLookupResponse = {
+    bookingCode: sampleBooking.bookingCode,
+    showtimeId: sampleBooking.showtimeId,
+    cinemaId: sampleBooking.cinemaId,
+    status: 'confirmed',
+    maskedCustomerName: 'N***** V** *',
+    maskedCustomerEmail: 'cu***@example.com',
+    maskedCustomerPhone: '090***4567',
+    seatsTotalVnd: 75000,
+    concessionsTotalVnd: 0,
+    totalAmountVnd: 75000,
+    confirmedAt: '2026-12-20T10:01:00.000Z',
+    seats: sampleBooking.seats,
+    concessions: [],
+  };
+
+  return {
+    createPendingBooking: vi.fn(async (input) => ({
+      booking: makeSampleBooking({
+        userId: input.userId ?? null,
+        paymentTransactionId: null,
+      }),
+      guestManageToken: input.userId ? null : 'gst_0123456789abcdef0123456789abcdef',
+    })),
+    attachPaymentSession: vi.fn(async () => sampleBooking),
+    markBookingPaymentInitFailed: vi.fn(async () => undefined),
+    listBookings: vi.fn(async () => paginated),
+    getBookingByCode: vi.fn(async () => sampleBooking),
+    lookupPublicBooking: vi.fn(async () => lookupSummary),
+    cancelBooking: vi.fn(async () => ({
+      booking: makeSampleBooking({
+        status: 'cancelled',
+        cancelledAt: '2026-12-20T10:02:00.000Z',
+        cancellationReason: 'Schedule conflict',
+      }),
+      notificationContext: {
+        bookingCode: sampleBooking.bookingCode,
+        customerName: sampleBooking.customerName,
+        customerEmail: sampleBooking.customerEmail,
+        movieTitle: 'Galaxy Odyssey',
+        cinemaName: 'Aura Dong Khoi',
+        screenName: 'Phong 01',
+        startsAt: '2026-12-20T19:30:00.000Z',
+        totalAmountVnd: 75000,
+        seats: [{ seatCode: 'A1', seatType: 'standard', unitPriceVnd: 75000, ticketQrCode: null }],
+        cancellationReason: 'Schedule conflict',
+      },
+    })),
+    processPaymentWebhook: vi.fn(async () => ({
+      status: 'processed' as const,
+      eventId: EVENT_ID,
+      transition: 'confirmed' as const,
+      booking: makeSampleBooking({ status: 'confirmed' }),
+      notificationContext: {
+        bookingCode: sampleBooking.bookingCode,
+        customerName: sampleBooking.customerName,
+        customerEmail: sampleBooking.customerEmail,
+        movieTitle: 'Galaxy Odyssey',
+        cinemaName: 'Aura Dong Khoi',
+        screenName: 'Phong 01',
+        startsAt: '2026-12-20T19:30:00.000Z',
+        totalAmountVnd: 75000,
+        seats: [
+          {
+            seatCode: 'A1',
+            seatType: 'standard',
+            unitPriceVnd: 75000,
+            ticketQrCode: 'QR-CNM-8X4K2P9Q-A1',
+          },
+        ],
+        cancellationReason: null,
+      },
+    })),
+    ...overrides,
+  };
+}
+
+function makeStubPaymentClient(overrides: Partial<PaymentClient> = {}): PaymentClient {
+  return {
+    createSession: vi.fn(async () => ({
+      paymentId: PAYMENT_ID,
+      status: 'PENDING',
+      expiresAt: '2026-12-20T10:15:00.000Z',
+      checkoutToken: 'chk_0123456789abcdef0123456789abcdef',
+      paymentUrl: `http://localhost:3001/payments/sessions/${PAYMENT_ID}/checkout`,
+    })),
+    ...overrides,
+  };
+}
+
+function makeStubNotificationClient(
+  overrides: Partial<NotificationClient> = {},
+): NotificationClient {
+  return {
+    sendNotification: vi.fn(async () => ({
+      notificationId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1',
+      status: 'sent' as const,
+    })),
+    ...overrides,
+  };
+}
+
+function buildTestApp(
+  options: {
+    repo?: BookingsRepository;
+    paymentClient?: PaymentClient;
+    notificationClient?: NotificationClient;
+    webhookConfig?: PaymentWebhookConfig;
+    createRateLimitMax?: number;
+    lookupRateLimitMax?: number;
+  } = {},
+) {
+  const env = parseApiEnv({
+    NODE_ENV: 'test',
+    LOG_LEVEL: 'silent',
+    CORS_ORIGIN: 'http://localhost:5173',
+    RATE_LIMIT_MAX: '500',
+  });
+  return createApp({
+    env,
+    authConfig: makeAuthConfig(),
+    logger: createLogger({ level: 'silent' }),
+    bookingsRepo: options.repo ?? makeStubRepo(),
+    bookingPolicy: {
+      cancelMinHoursBeforeShowtime: 2,
+      createRateLimitWindowMs: 60_000,
+      createRateLimitMax: options.createRateLimitMax ?? 50,
+      lookupRateLimitWindowMs: 60_000,
+      lookupRateLimitMax: options.lookupRateLimitMax ?? 50,
+    },
+    paymentClient: options.paymentClient ?? makeStubPaymentClient(),
+    notificationClient: options.notificationClient ?? makeStubNotificationClient(),
+    paymentWebhookConfig: options.webhookConfig ?? {
+      secret: WEBHOOK_SECRET,
+      maxAgeSeconds: 300,
+    },
+  });
+}
+
+describe('Bookings & Payment Webhook Routes (Supertest)', () => {
+  describe('POST /api/v1/bookings', () => {
+    it('creates a guest booking, calls Payment Service, and returns paymentUrl, checkoutToken, and guestManageToken', async () => {
+      const repo = makeStubRepo();
+      const paymentClient = makeStubPaymentClient();
+      const app = buildTestApp({ repo, paymentClient });
+
+      const res = await request(app).post('/api/v1/bookings').set('X-Request-Id', 'req-bk-1').send({
+        showtimeId: SHOWTIME_ID,
+        holdToken: HOLD_TOKEN,
+        customerName: 'Guest User',
+        customerEmail: 'guest@example.com',
+        customerPhone: '0901234567',
+      });
+
+      expect(res.status).toBe(201);
+      expect(res.headers['cache-control']).toBe('no-store');
+      expect(res.body.paymentUrl).toContain(PAYMENT_ID);
+      expect(res.body.paymentCheckoutToken).toBe('chk_0123456789abcdef0123456789abcdef');
+      expect(res.body.guestManageToken).toBe('gst_0123456789abcdef0123456789abcdef');
+      expect(paymentClient.createSession).toHaveBeenCalledWith(
+        expect.objectContaining({
+          bookingId: BOOKING_ID,
+          bookingCode: 'CNM-8X4K2P9Q',
+          amountVnd: 75000,
+          idempotencyKey: `booking-${BOOKING_ID}`,
+          requestId: 'req-bk-1',
+        }),
+      );
+    });
+
+    it('creates a customer booking when authenticated and sets guestManageToken to null', async () => {
+      const authConfig = makeAuthConfig();
+      const { token } = await signAccessToken(
+        { userId: CUSTOMER_ID, role: 'customer', cinemaId: null },
+        authConfig,
+      );
+      const repo = makeStubRepo();
+      const app = buildTestApp({ repo });
+
+      const res = await request(app)
+        .post('/api/v1/bookings')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          showtimeId: SHOWTIME_ID,
+          holdToken: HOLD_TOKEN,
+          customerName: 'Customer A',
+          customerEmail: 'customer@example.com',
+          customerPhone: '0901234567',
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.guestManageToken).toBeNull();
+      expect(repo.createPendingBooking).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: CUSTOMER_ID }),
+      );
+    });
+
+    it('marks pending booking cancelled if Payment Service times out (504)', async () => {
+      const repo = makeStubRepo();
+      const paymentClient = makeStubPaymentClient({
+        createSession: vi.fn(async () => {
+          throw new AppError(504, 'PAYMENT_SERVICE_TIMEOUT', 'Payment service timed out');
+        }),
+      });
+      const app = buildTestApp({ repo, paymentClient });
+
+      const res = await request(app).post('/api/v1/bookings').send({
+        showtimeId: SHOWTIME_ID,
+        holdToken: HOLD_TOKEN,
+        customerName: 'Guest User',
+        customerEmail: 'guest@example.com',
+        customerPhone: '0901234567',
+      });
+
+      expect(res.status).toBe(504);
+      expect(res.body.error.code).toBe('PAYMENT_SERVICE_TIMEOUT');
+      expect(repo.markBookingPaymentInitFailed).toHaveBeenCalledWith(
+        BOOKING_ID,
+        'Payment session initialization failed',
+      );
+    });
+
+    it('returns 400 for invalid payload and 429 when booking rate limit is exceeded', async () => {
+      const app = buildTestApp({ createRateLimitMax: 1 });
+
+      const badRes = await request(app).post('/api/v1/bookings').send({
+        showtimeId: 'not-a-uuid',
+      });
+      expect(badRes.status).toBe(400);
+
+      const limitedRes = await request(app).post('/api/v1/bookings').send({
+        showtimeId: SHOWTIME_ID,
+        holdToken: HOLD_TOKEN,
+        customerName: 'Guest User',
+        customerEmail: 'guest@example.com',
+        customerPhone: '0901234567',
+      });
+      expect(limitedRes.status).toBe(429);
+      expect(limitedRes.body.error.code).toBe('RATE_LIMIT_EXCEEDED');
+    });
+  });
+
+  describe('GET /api/v1/bookings & GET /api/v1/bookings/:bookingCode', () => {
+    it('enforces authentication and cinema scope on GET /api/v1/bookings', async () => {
+      const authConfig = makeAuthConfig();
+      const { token: managerHcmToken } = await signAccessToken(
+        { userId: CUSTOMER_ID, role: 'manager', cinemaId: CINEMA_HCM },
+        authConfig,
+      );
+      const repo = makeStubRepo();
+      const app = buildTestApp({ repo });
+
+      const unauthRes = await request(app).get('/api/v1/bookings');
+      expect(unauthRes.status).toBe(401);
+
+      const crossCinemaRes = await request(app)
+        .get(`/api/v1/bookings?cinemaId=${CINEMA_HN}`)
+        .set('Authorization', `Bearer ${managerHcmToken}`);
+      expect(crossCinemaRes.status).toBe(403);
+
+      const okRes = await request(app)
+        .get('/api/v1/bookings')
+        .set('Authorization', `Bearer ${managerHcmToken}`);
+      expect(okRes.status).toBe(200);
+      expect(okRes.headers['cache-control']).toBe('no-store');
+      expect(repo.listBookings).toHaveBeenCalledWith(
+        expect.objectContaining({ actorRole: 'manager', scopedCinemaId: CINEMA_HCM }),
+      );
+    });
+
+    it('returns 404 anti-IDOR when GET /api/v1/bookings/:bookingCode does not belong to caller', async () => {
+      const authConfig = makeAuthConfig();
+      const { token: customerToken } = await signAccessToken(
+        { userId: CUSTOMER_ID, role: 'customer', cinemaId: null },
+        authConfig,
+      );
+      const repo = makeStubRepo({
+        getBookingByCode: vi.fn(async () => null),
+      });
+      const app = buildTestApp({ repo });
+
+      const res = await request(app)
+        .get('/api/v1/bookings/CNM-OTHER999')
+        .set('Authorization', `Bearer ${customerToken}`);
+
+      expect(res.status).toBe(404);
+      expect(res.body.error.code).toBe('BOOKING_NOT_FOUND');
+    });
+  });
+
+  describe('POST /api/v1/bookings/lookup & POST /api/v1/bookings/:bookingCode/cancel', () => {
+    it('returns masked PII on public lookup and enforces rate limit 429', async () => {
+      const app = buildTestApp({ lookupRateLimitMax: 1 });
+
+      const okRes = await request(app)
+        .post('/api/v1/bookings/lookup')
+        .send({ bookingCode: 'CNM-8X4K2P9Q' });
+
+      expect(okRes.status).toBe(200);
+      expect(okRes.headers['cache-control']).toBe('no-store');
+      expect(okRes.body.maskedCustomerEmail).toBe('cu***@example.com');
+
+      const limitedRes = await request(app)
+        .post('/api/v1/bookings/lookup')
+        .send({ bookingCode: 'CNM-8X4K2P9Q' });
+      expect(limitedRes.status).toBe(429);
+    });
+
+    it('cancels a booking and dispatches booking_cancelled notification without failing on notification error', async () => {
+      const notificationClient = makeStubNotificationClient({
+        sendNotification: vi.fn(async () => {
+          throw new Error('SMTP offline');
+        }),
+      });
+      const app = buildTestApp({ notificationClient });
+
+      const res = await request(app)
+        .post('/api/v1/bookings/CNM-8X4K2P9Q/cancel')
+        .set('X-Request-Id', 'req-cancel-1')
+        .send({
+          guestManageToken: 'gst_0123456789abcdef0123456789abcdef',
+          reason: 'Schedule conflict',
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.status).toBe('cancelled');
+      expect(notificationClient.sendNotification).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'booking_cancelled',
+          bookingCode: 'CNM-8X4K2P9Q',
+        }),
+        { requestId: 'req-cancel-1' },
+      );
+    });
+
+    it('propagates 409 cancellation policy violation', async () => {
+      const repo = makeStubRepo({
+        cancelBooking: vi.fn(async () => {
+          throw new AppError(409, 'CANCELLATION_CUTOFF_PASSED', 'Cutoff passed');
+        }),
+      });
+      const app = buildTestApp({ repo });
+
+      const res = await request(app).post('/api/v1/bookings/CNM-8X4K2P9Q/cancel').send({
+        guestManageToken: 'gst_0123456789abcdef0123456789abcdef',
+      });
+
+      expect(res.status).toBe(409);
+      expect(res.body.error.code).toBe('CANCELLATION_CUTOFF_PASSED');
+    });
+  });
+
+  describe('POST /api/v1/internal/webhooks/payment', () => {
+    function buildSignedWebhookPayload(
+      overrides: Record<string, unknown> = {},
+      timestampOffsetSeconds = 0,
+    ) {
+      const timestamp = Math.floor(Date.now() / 1000) + timestampOffsetSeconds;
+      const bodyObj = {
+        eventId: EVENT_ID,
+        eventType: 'payment.succeeded',
+        transactionId: PAYMENT_ID,
+        bookingId: BOOKING_ID,
+        bookingCode: 'CNM-8X4K2P9Q',
+        amountVnd: 75000,
+        currency: 'VND',
+        provider: 'mock_gateway',
+        status: 'succeeded',
+        occurredAt: '2026-12-20T10:01:00.000Z',
+        failureReason: null,
+        ...overrides,
+      };
+      const rawBody = Buffer.from(JSON.stringify(bodyObj), 'utf8');
+      const signature = signPaymentWebhook(
+        { timestamp, eventId: EVENT_ID, rawBody },
+        WEBHOOK_SECRET,
+      );
+      return { timestamp, rawBody, signature };
+    }
+
+    it('accepts valid HMAC webhook, processes booking, and dispatches QR e-ticket notification', async () => {
+      const repo = makeStubRepo();
+      const notificationClient = makeStubNotificationClient();
+      const app = buildTestApp({ repo, notificationClient });
+      const { timestamp, rawBody, signature } = buildSignedWebhookPayload();
+
+      const res = await request(app)
+        .post('/api/v1/internal/webhooks/payment')
+        .set('Content-Type', 'application/json')
+        .set('X-Webhook-Timestamp', String(timestamp))
+        .set('X-Webhook-Event-Id', EVENT_ID)
+        .set('X-Webhook-Signature', signature)
+        .set('X-Request-Id', 'req-wh-1')
+        .send(rawBody.toString('utf8'));
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
+        received: true,
+        eventId: EVENT_ID,
+        status: 'processed',
+      });
+      expect(notificationClient.sendNotification).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'booking_ticket',
+          bookingCode: 'CNM-8X4K2P9Q',
+          payload: expect.objectContaining({
+            ticketQrCodes: ['QR-CNM-8X4K2P9Q-A1'],
+          }),
+        }),
+        { requestId: 'req-wh-1' },
+      );
+    });
+
+    it('acknowledges duplicate webhook events without sending duplicate notification', async () => {
+      const repo = makeStubRepo({
+        processPaymentWebhook: vi.fn(async () => ({
+          status: 'duplicate' as const,
+          eventId: EVENT_ID,
+        })),
+      });
+      const notificationClient = makeStubNotificationClient();
+      const app = buildTestApp({ repo, notificationClient });
+      const { timestamp, rawBody, signature } = buildSignedWebhookPayload();
+
+      const res = await request(app)
+        .post('/api/v1/internal/webhooks/payment')
+        .set('Content-Type', 'application/json')
+        .set('X-Webhook-Timestamp', String(timestamp))
+        .set('X-Webhook-Event-Id', EVENT_ID)
+        .set('X-Webhook-Signature', signature)
+        .send(rawBody.toString('utf8'));
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
+        received: true,
+        eventId: EVENT_ID,
+        status: 'duplicate',
+      });
+      expect(notificationClient.sendNotification).not.toHaveBeenCalled();
+    });
+
+    it('rejects invalid HMAC signatures and expired timestamps with 401', async () => {
+      const app = buildTestApp();
+      const valid = buildSignedWebhookPayload();
+
+      const badSigRes = await request(app)
+        .post('/api/v1/internal/webhooks/payment')
+        .set('Content-Type', 'application/json')
+        .set('X-Webhook-Timestamp', String(valid.timestamp))
+        .set('X-Webhook-Event-Id', EVENT_ID)
+        .set('X-Webhook-Signature', 'a'.repeat(64))
+        .send(valid.rawBody.toString('utf8'));
+      expect(badSigRes.status).toBe(401);
+      expect(badSigRes.body.error.code).toBe('INVALID_WEBHOOK_SIGNATURE');
+
+      const expired = buildSignedWebhookPayload({}, -360);
+      const expiredRes = await request(app)
+        .post('/api/v1/internal/webhooks/payment')
+        .set('Content-Type', 'application/json')
+        .set('X-Webhook-Timestamp', String(expired.timestamp))
+        .set('X-Webhook-Event-Id', EVENT_ID)
+        .set('X-Webhook-Signature', expired.signature)
+        .send(expired.rawBody.toString('utf8'));
+      expect(expiredRes.status).toBe(401);
+      expect(expiredRes.body.error.code).toBe('EXPIRED_WEBHOOK_TIMESTAMP');
+    });
+
+    it('rejects eventId header/payload mismatch with 401 and returns 404 when booking is missing', async () => {
+      const repo = makeStubRepo({
+        processPaymentWebhook: vi.fn(async () => {
+          throw new AppError(404, 'BOOKING_NOT_FOUND', 'Referenced booking not found');
+        }),
+      });
+      const app = buildTestApp({ repo });
+
+      const mismatch = buildSignedWebhookPayload({
+        eventId: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc9',
+      });
+      const mismatchRes = await request(app)
+        .post('/api/v1/internal/webhooks/payment')
+        .set('Content-Type', 'application/json')
+        .set('X-Webhook-Timestamp', String(mismatch.timestamp))
+        .set('X-Webhook-Event-Id', EVENT_ID)
+        .set('X-Webhook-Signature', mismatch.signature)
+        .send(mismatch.rawBody.toString('utf8'));
+      expect(mismatchRes.status).toBe(401);
+      expect(mismatchRes.body.error.code).toBe('WEBHOOK_EVENT_ID_MISMATCH');
+
+      const missing = buildSignedWebhookPayload();
+      const missingRes = await request(app)
+        .post('/api/v1/internal/webhooks/payment')
+        .set('Content-Type', 'application/json')
+        .set('X-Webhook-Timestamp', String(missing.timestamp))
+        .set('X-Webhook-Event-Id', EVENT_ID)
+        .set('X-Webhook-Signature', missing.signature)
+        .send(missing.rawBody.toString('utf8'));
+      expect(missingRes.status).toBe(404);
+    });
+  });
+
+  describe('createKnexBookingsRepository (mocked Knex pg client)', () => {
+    function makeMockKnex(
+      handler: (sql: string, values: unknown[]) => { rows: unknown[]; command?: string },
+    ) {
+      const queries: Array<{ text: string; values: unknown[] }> = [];
+      const db = knex({ client: 'pg', connection: {} });
+      const client = db.client as {
+        acquireConnection: () => Promise<unknown>;
+        releaseConnection: () => Promise<void>;
+      };
+      client.acquireConnection = async () => ({
+        query(
+          queryObj: string | { text: string; values?: unknown[] },
+          cb: (err: Error | null, res?: unknown) => void,
+        ) {
+          const text = typeof queryObj === 'string' ? queryObj : queryObj.text;
+          const values = typeof queryObj === 'string' ? [] : (queryObj.values ?? []);
+          const normalized = text.trim().toLowerCase();
+          queries.push({ text: normalized, values });
+          if (normalized === 'begin;' || normalized === 'commit;' || normalized === 'rollback;') {
+            cb(null, { command: normalized, rows: [], rowCount: 0 });
+            return;
+          }
+          const result = handler(normalized, values);
+          cb(null, {
+            command: result.command ?? 'SELECT',
+            rows: result.rows,
+            rowCount: result.rows.length,
+          });
+        },
+      });
+      client.releaseConnection = async () => {};
+      return { db, queries };
+    }
+
+    const sampleBookingRow = {
+      id: BOOKING_ID,
+      booking_code: 'CNM-8X4K2P9Q',
+      showtime_id: SHOWTIME_ID,
+      cinema_id: CINEMA_HCM,
+      user_id: null,
+      customer_name: 'Nguyen Van A',
+      customer_email: 'guest@example.com',
+      customer_phone: '0901234567',
+      guest_manage_token_hash: hashGuestManageToken('gst_0123456789abcdef0123456789abcdef'),
+      status: 'pending_payment',
+      seats_total_vnd: 75000,
+      concessions_total_vnd: 50000,
+      total_amount_vnd: 125000,
+      payment_transaction_id: null,
+      payment_expires_at: '2099-01-01T12:10:00.000Z',
+      confirmed_at: null,
+      cancelled_at: null,
+      cancellation_reason: null,
+      created_at: '2099-01-01T12:00:00.000Z',
+      updated_at: '2099-01-01T12:00:00.000Z',
+    };
+
+    const sampleBookingSeatRow = {
+      id: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1',
+      booking_id: BOOKING_ID,
+      showtime_id: SHOWTIME_ID,
+      seat_id: SEAT_1,
+      seat_code_snapshot: 'A1',
+      seat_type_snapshot: 'standard',
+      unit_price_vnd: 75000,
+      status: 'pending_payment',
+      ticket_qr_code: null,
+      checked_in_at: null,
+      checked_in_by: null,
+      created_at: '2099-01-01T12:00:00.000Z',
+    };
+
+    const sampleBookingConcessionRow = {
+      id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2',
+      booking_id: BOOKING_ID,
+      concession_item_id: 'ffffffff-ffff-4fff-8fff-fffffffffff1',
+      item_name_snapshot: 'Combo Solo',
+      quantity: 1,
+      unit_price_vnd: 50000,
+      line_total_vnd: 50000,
+    };
+
+    it('createPendingBooking computes server prices, inserts booking/seats/concessions, and deletes holds', async () => {
+      const { db, queries } = makeMockKnex((sql) => {
+        if (sql.includes('from "showtimes"')) {
+          return {
+            rows: [
+              {
+                id: SHOWTIME_ID,
+                cinema_id: CINEMA_HCM,
+                format: '2D',
+                starts_at: '2027-06-14T12:30:00.000Z',
+                status: 'on_sale',
+              },
+            ],
+          };
+        }
+        if (sql.includes('from "seat_holds"')) {
+          return {
+            rows: [
+              {
+                seat_id: SEAT_1,
+                seat_code: 'A1',
+                seat_type: 'standard',
+                user_id: null,
+                expires_at: '2027-06-14T12:10:00.000Z',
+              },
+            ],
+          };
+        }
+        if (sql.includes('from "pricing_rules"')) {
+          return {
+            rows: [
+              {
+                id: '11111111-1111-4111-8111-111111111199',
+                name: 'Standard',
+                cinema_id: null,
+                format: '2D',
+                seat_type: 'standard',
+                day_type: 'weekday',
+                time_slot: 'all_day',
+                price_vnd: 75000,
+                effective_from: '2026-01-01',
+                effective_to: null,
+                priority: 1,
+                is_active: true,
+                created_at: '2026-01-01T00:00:00.000Z',
+                updated_at: '2026-01-01T00:00:00.000Z',
+              },
+            ],
+          };
+        }
+        if (sql.includes('from "concession_items"')) {
+          return {
+            rows: [
+              {
+                id: 'ffffffff-ffff-4fff-8fff-fffffffffff1',
+                name: 'Combo Solo',
+                price_vnd: 50000,
+              },
+            ],
+          };
+        }
+        if (sql.startsWith('insert into "bookings"')) {
+          return { command: 'INSERT', rows: [sampleBookingRow] };
+        }
+        if (sql.startsWith('insert into "booking_seats"')) {
+          return { command: 'INSERT', rows: [sampleBookingSeatRow] };
+        }
+        if (sql.startsWith('insert into "booking_concessions"')) {
+          return { command: 'INSERT', rows: [sampleBookingConcessionRow] };
+        }
+        return { rows: [] };
+      });
+
+      try {
+        const repo = createKnexBookingsRepository(db);
+        const result = await repo.createPendingBooking({
+          showtimeId: SHOWTIME_ID,
+          holdToken: HOLD_TOKEN,
+          customerName: 'Nguyen Van A',
+          customerEmail: 'guest@example.com',
+          customerPhone: '0901234567',
+          concessions: [{ concessionItemId: 'ffffffff-ffff-4fff-8fff-fffffffffff1', quantity: 1 }],
+        });
+
+        expect(result.booking.totalAmountVnd).toBe(125000);
+        expect(result.guestManageToken).toMatch(/^gst_/);
+        expect(queries.some((q) => q.text.startsWith('delete from "seat_holds"'))).toBe(true);
+      } finally {
+        await db.destroy();
+      }
+    });
+
+    it('listBookings, getBookingByCode, lookupPublicBooking, attachPaymentSession, and markBookingPaymentInitFailed query cleanly', async () => {
+      const { db, queries } = makeMockKnex((sql) => {
+        if (sql.includes('count(*)') && sql.includes('from "bookings"')) {
+          return { rows: [{ count: '1' }] };
+        }
+        if (sql.startsWith('update "bookings"')) {
+          return {
+            command: 'UPDATE',
+            rows: [{ ...sampleBookingRow, payment_transaction_id: PAYMENT_ID }],
+          };
+        }
+        if (sql.includes('from "bookings"')) {
+          return { rows: [sampleBookingRow] };
+        }
+        if (sql.includes('from "booking_seats"')) {
+          return { rows: [sampleBookingSeatRow] };
+        }
+        if (sql.includes('from "booking_concessions"')) {
+          return { rows: [sampleBookingConcessionRow] };
+        }
+        return { rows: [] };
+      });
+
+      try {
+        const repo = createKnexBookingsRepository(db);
+        const listed = await repo.listBookings({
+          actorRole: 'manager',
+          actorUserId: CUSTOMER_ID,
+          scopedCinemaId: CINEMA_HCM,
+          query: { page: 1, pageSize: 20 },
+        });
+        expect(listed.data).toHaveLength(1);
+        expect(listed.pagination.totalItems).toBe(1);
+
+        const attached = await repo.attachPaymentSession(
+          BOOKING_ID,
+          PAYMENT_ID,
+          '2099-01-01T12:10:00.000Z',
+        );
+        expect(attached.paymentTransactionId).toBe(PAYMENT_ID);
+
+        await repo.markBookingPaymentInitFailed(BOOKING_ID, 'Timeout');
+        expect(queries.some((q) => q.text.startsWith('update "booking_seats"'))).toBe(true);
+
+        const lookupOk = await repo.lookupPublicBooking(
+          'CNM-8X4K2P9Q',
+          'gst_0123456789abcdef0123456789abcdef',
+        );
+        expect(lookupOk?.maskedCustomerEmail).toBe('gu***@example.com');
+
+        const lookupBadToken = await repo.lookupPublicBooking(
+          'CNM-8X4K2P9Q',
+          'gst_wrong_token_123456',
+        );
+        expect(lookupBadToken).toBeNull();
+
+        const forbiddenNull = await repo.getBookingByCode('CNM-8X4K2P9Q', {
+          role: 'staff',
+          userId: CUSTOMER_ID,
+          cinemaId: null,
+        });
+        expect(forbiddenNull).toBeNull();
+      } finally {
+        await db.destroy();
+      }
+    });
+
+    it('cancelBooking enforces guest token & policy and processPaymentWebhook handles confirmed and duplicate events', async () => {
+      let claimRows: Array<{ event_id: string }> = [{ event_id: EVENT_ID }];
+      const { db } = makeMockKnex((sql) => {
+        if (sql.includes('from "bookings"')) {
+          return { rows: [sampleBookingRow] };
+        }
+        if (sql.includes('from "showtimes" as "st"')) {
+          return {
+            rows: [
+              {
+                id: SHOWTIME_ID,
+                starts_at: '2099-06-14T12:30:00.000Z',
+                status: 'on_sale',
+                movie_title: 'Galaxy Odyssey',
+                cinema_name: 'Aura Dong Khoi',
+                screen_name: 'Phong 01',
+              },
+            ],
+          };
+        }
+        if (sql.includes('from "booking_seats"')) {
+          return { rows: [sampleBookingSeatRow] };
+        }
+        if (sql.includes('from "booking_concessions"')) {
+          return { rows: [] };
+        }
+        if (sql.startsWith('update "bookings"')) {
+          return {
+            command: 'UPDATE',
+            rows: [
+              {
+                ...sampleBookingRow,
+                status: 'confirmed',
+                confirmed_at: '2026-12-20T10:01:00.000Z',
+              },
+            ],
+          };
+        }
+        if (sql.includes('insert into processed_webhook_events')) {
+          return { command: 'INSERT', rows: claimRows };
+        }
+        return { rows: [] };
+      });
+
+      try {
+        const repo = createKnexBookingsRepository(db);
+        const cancelled = await repo.cancelBooking({
+          bookingCode: 'CNM-8X4K2P9Q',
+          guestManageToken: 'gst_0123456789abcdef0123456789abcdef',
+          reason: 'Schedule conflict',
+        });
+        expect(cancelled.notificationContext.movieTitle).toBe('Galaxy Odyssey');
+
+        const confirmed = await repo.processPaymentWebhook({
+          eventId: EVENT_ID,
+          eventType: 'payment.succeeded',
+          transactionId: PAYMENT_ID,
+          bookingId: BOOKING_ID,
+          bookingCode: 'CNM-8X4K2P9Q',
+          amountVnd: 125000,
+          currency: 'VND',
+          provider: 'mock_gateway',
+          status: 'succeeded',
+          occurredAt: '2026-12-20T10:01:00.000Z',
+          failureReason: null,
+        });
+        expect(confirmed.status).toBe('processed');
+        if (confirmed.status === 'processed') {
+          expect(confirmed.transition).toBe('confirmed');
+        }
+
+        claimRows = [];
+        const dup = await repo.processPaymentWebhook({
+          eventId: EVENT_ID,
+          eventType: 'payment.succeeded',
+          transactionId: PAYMENT_ID,
+          bookingId: BOOKING_ID,
+          bookingCode: 'CNM-8X4K2P9Q',
+          amountVnd: 125000,
+          currency: 'VND',
+          provider: 'mock_gateway',
+          status: 'succeeded',
+          occurredAt: '2026-12-20T10:01:00.000Z',
+          failureReason: null,
+        });
+        expect(dup).toEqual({ status: 'duplicate', eventId: EVENT_ID });
+      } finally {
+        await db.destroy();
+      }
+    });
+  });
+});

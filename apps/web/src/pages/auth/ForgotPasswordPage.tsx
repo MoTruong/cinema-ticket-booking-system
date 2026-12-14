@@ -3,7 +3,9 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { AUTH_LINK_CLASS, AUTH_SUBMIT_CLASS } from '@/components/auth/auth-styles';
 import { FormError, SubmitButton, TextField, type FormProps } from '@/components/ui/form-field';
-import { useDemoSubmit } from '@/pages/demo-submit';
+import { useForgotPasswordMutation } from '@/hooks/use-auth-mutations';
+import { useFormMutation } from '@/hooks/use-form-mutation';
+import { forgotPasswordFormSchema } from '@/lib/auth-types';
 
 /** Mirrors ForgotPasswordRequestSchema in @ctbs/shared. */
 export interface ForgotPasswordValues {
@@ -72,14 +74,22 @@ export function ForgotPasswordSent({ email }: { email: string }) {
 
 export function ForgotPasswordPanel() {
   const [sentTo, setSentTo] = useState<string>();
-  const demo = useDemoSubmit<ForgotPasswordValues>((values) => setSentTo(values.email));
+  const forgotMutation = useForgotPasswordMutation();
+
+  const form = useFormMutation<ForgotPasswordValues>({
+    schema: forgotPasswordFormSchema,
+    allowedFields: ['email'],
+    mutateAsync: (values) => forgotMutation.mutateAsync(values),
+    onSuccess: (_res, values) => setSentTo(values.email),
+  });
+
   if (sentTo) return <ForgotPasswordSent email={sentTo} />;
   return (
     <ForgotPasswordForm
-      onSubmit={demo.submit}
-      isPending={demo.isPending}
-      errors={demo.errors}
-      formError={demo.formError}
+      onSubmit={(values) => void form.submit(values)}
+      isPending={form.isPending}
+      errors={form.errors}
+      formError={form.formError}
     />
   );
 }

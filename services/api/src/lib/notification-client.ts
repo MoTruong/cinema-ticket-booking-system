@@ -200,6 +200,7 @@ export function createHttpNotificationClient(
       }
 
       if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined);
         throw new Error(`Notification service returned status ${response.status}`);
       }
 

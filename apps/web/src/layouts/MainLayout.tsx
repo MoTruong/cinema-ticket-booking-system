@@ -1,9 +1,10 @@
 import { Menu } from 'lucide-react';
 import { useState } from 'react';
-import { Link, NavLink, Outlet, useMatches } from 'react-router';
+import { Link, NavLink, Outlet, useMatches, useNavigate } from 'react-router';
 import { AuthModal } from '@/components/auth/AuthModal';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Sheet } from '@/components/ui/sheet';
+import { useAuth } from '@/contexts/auth-context';
 import { cn } from '@/lib/utils';
 
 const NAV_ITEMS = [
@@ -20,8 +21,19 @@ export interface FullBleedHandle {
 /** Responsive main storefront layout with sticky header and mobile drawer nav. */
 export function MainLayout() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const { user, isAuthenticated, logout } = useAuth();
+  const navigate = useNavigate();
   // routes with handle { fullBleed: true } (booking flow) draw their own edge-to-edge bars and padding
   const fullBleed = useMatches().some((m) => (m.handle as FullBleedHandle | undefined)?.fullBleed);
+
+  const accountHref =
+    user?.role === 'staff'
+      ? '/staff'
+      : user?.role === 'manager'
+        ? '/manager'
+        : user?.role === 'admin'
+          ? '/admin'
+          : '/account/profile';
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -60,12 +72,30 @@ export function MainLayout() {
           </div>
 
           <div className="flex items-center gap-2">
-            <Link
-              to="?auth=login"
-              className={cn(buttonVariants({ size: 'lg' }), 'hidden text-base md:inline-flex')}
-            >
-              Đăng nhập
-            </Link>
+            {isAuthenticated && user ? (
+              <div className="hidden items-center gap-2 md:flex">
+                <Link
+                  to={accountHref}
+                  className={cn(buttonVariants({ variant: 'outline', size: 'lg' }), 'text-sm')}
+                >
+                  {user.fullName}
+                </Link>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => void logout().then(() => navigate('/'))}
+                >
+                  Đăng xuất
+                </Button>
+              </div>
+            ) : (
+              <Link
+                to="?auth=login"
+                className={cn(buttonVariants({ size: 'lg' }), 'hidden text-base md:inline-flex')}
+              >
+                Đăng nhập
+              </Link>
+            )}
 
             <Button
               variant="outline"
@@ -104,13 +134,35 @@ export function MainLayout() {
         </nav>
 
         <div className="mt-4 border-t pt-4">
-          <Link
-            to="?auth=login"
-            onClick={() => setMobileNavOpen(false)}
-            className={cn(buttonVariants(), 'w-full')}
-          >
-            Đăng nhập
-          </Link>
+          {isAuthenticated && user ? (
+            <div className="flex flex-col gap-2">
+              <Link
+                to={accountHref}
+                onClick={() => setMobileNavOpen(false)}
+                className={cn(buttonVariants({ variant: 'outline' }), 'w-full')}
+              >
+                {user.fullName}
+              </Link>
+              <Button
+                variant="ghost"
+                className="w-full"
+                onClick={() => {
+                  setMobileNavOpen(false);
+                  void logout().then(() => navigate('/'));
+                }}
+              >
+                Đăng xuất
+              </Button>
+            </div>
+          ) : (
+            <Link
+              to="?auth=login"
+              onClick={() => setMobileNavOpen(false)}
+              className={cn(buttonVariants(), 'w-full')}
+            >
+              Đăng nhập
+            </Link>
+          )}
         </div>
       </Sheet>
 

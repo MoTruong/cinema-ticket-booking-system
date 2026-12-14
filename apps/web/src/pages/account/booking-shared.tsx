@@ -1,6 +1,45 @@
 import { Badge, type BadgeProps } from '@/components/ui/badge';
 import type { SeatType } from '@/contexts/booking-reducer';
 import { CINEMAS, MOVIES } from '@/data/catalog.mock';
+import type { AccountBooking } from '@/lib/auth-types';
+
+/** Map API AccountBooking payload to CustomerBooking UI shape. */
+export function toCustomerBooking(b: AccountBooking): CustomerBooking {
+  const seats = (b.seats ?? []).map((s) => ({
+    seatCode: `${s.rowLabel}${s.seatNumber}`,
+    seatType: s.seatType,
+    unitPriceVnd: s.priceVnd,
+    ticketQrCode:
+      b.status === 'confirmed'
+        ? (b.qrToken ?? `CTBS-${b.bookingCode}-${s.rowLabel}${s.seatNumber}`)
+        : null,
+  }));
+  const concessions = (b.concessions ?? []).map((c) => ({
+    itemName: c.name,
+    quantity: c.quantity,
+    unitPriceVnd: c.unitPriceVnd,
+    lineTotalVnd: c.totalPriceVnd,
+  }));
+  const seatsTotalVnd = seats.reduce((sum, s) => sum + s.unitPriceVnd, 0);
+  const concessionsTotalVnd = concessions.reduce((sum, c) => sum + c.lineTotalVnd, 0);
+  const status: BookingStatus =
+    b.status === 'checked_in' ? 'confirmed' : (b.status as BookingStatus);
+
+  return {
+    bookingCode: b.bookingCode,
+    status,
+    movieTitle: b.showtime?.movieTitle ?? `Đơn ${b.bookingCode}`,
+    cinemaName: b.showtime?.cinemaName ?? 'Aura Cinema',
+    roomName: b.showtime?.screenName ?? 'Phòng chiếu',
+    startsAt: b.showtime?.startsAt ?? b.createdAt,
+    seats,
+    concessions,
+    seatsTotalVnd,
+    concessionsTotalVnd,
+    totalAmountVnd: b.totalAmountVnd,
+    createdAt: b.createdAt,
+  };
+}
 
 /** Mirrors BOOKING_STATUSES in @ctbs/shared. */
 export type BookingStatus = 'pending_payment' | 'confirmed' | 'cancelled' | 'expired' | 'refunded';

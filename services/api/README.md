@@ -20,8 +20,8 @@ Core back-end service for Cinema Ticket Booking System (Node.js 22, Express 5, P
 - [`src/db/README.md`](./src/db/README.md): Knex 3 configuration, migrations (19 tables in `cinema_api`), and idempotent seeds.
 - [`src/auth/README.md`](./src/auth/README.md): JWT 15m (`HS256` via `jose`), fail-fast auth configuration, Knex auth repository, auth service, and refresh token rotation & reuse detection.
 - [`src/middlewares/README.md`](./src/middlewares/README.md): Express 5 `authenticate`, `authorize`, `scopeToCinema`, and `verifyCookieOrigin` middlewares.
-- [`src/repositories/README.md`](./src/repositories/README.md): Parameterized Knex repositories for public catalog/showtime queries, transactional admin CRUD writes, seat maps, atomic seat holds, and showtime lifecycle operations.
-- [`src/routes/README.md`](./src/routes/README.md): Express 5 routers for health, SSR share links, `/api/v1/auth/*`, public catalog/showtime read APIs, RBAC-protected admin catalog CRUD APIs, seat holds, and showtime operations.
+- [`src/repositories/README.md`](./src/repositories/README.md): Parameterized Knex repositories for public catalog/showtime queries, transactional admin CRUD writes, seat maps, atomic seat holds, showtime lifecycle operations, bookings, and payment webhooks.
+- [`src/routes/README.md`](./src/routes/README.md): Express 5 routers for health, SSR share links, `/api/v1/auth/*`, public catalog/showtime read APIs, RBAC-protected admin catalog CRUD APIs, seat holds, showtime operations, bookings, and internal S2S webhooks.
 
 ## Endpoints
 
@@ -62,6 +62,12 @@ Core back-end service for Cinema Ticket Booking System (Node.js 22, Express 5, P
 | `PATCH`  | `/api/v1/showtimes/:showtimeId/status` | Transition showtime lifecycle status (`manager`/`admin` + `scopeToCinema`).                                           |
 | `POST`   | `/api/v1/seat-holds`                   | Atomically hold 1–8 seats (`409` conflict, `422` orphan/couple violation, `429` rate/anti-ghost limit).               |
 | `DELETE` | `/api/v1/seat-holds/:holdToken`        | Release active held seats for a hold session token.                                                                   |
+| `POST`   | `/api/v1/bookings`                     | Convert active seat holds into `pending_payment` booking and create Payment Service session (`201`, rate-limited).    |
+| `GET`    | `/api/v1/bookings`                     | List bookings (`customer` own history, `staff`/`manager` scoped to cinema, `admin` all, paginated).                   |
+| `POST`   | `/api/v1/bookings/lookup`              | Public guest ticket lookup by `bookingCode` with masked PII (`404` if not found, rate-limited).                       |
+| `GET`    | `/api/v1/bookings/:bookingCode`        | Full booking detail with anti-IDOR ownership/cinema-scope check (`404` for non-owners).                               |
+| `POST`   | `/api/v1/bookings/:bookingCode/cancel` | Cancel eligible booking (`customer`/`manager`/`admin` or guest with `guestManageToken`) and release seats.            |
+| `POST`   | `/api/v1/internal/webhooks/payment`    | Verify HMAC-SHA256 + 5m timestamp + `processed_webhook_events` replay store, confirm/cancel booking & send QR mail.   |
 | `GET`    | `/api/v1/pricing-rules`                | Active pricing rules matrix (optionally filtered by `cinemaId`, including chain-wide defaults).                       |
 | `POST`   | `/api/v1/pricing-rules`                | `[admin]` Create a pricing rule (`201`, `404` if specified `cinemaId` does not exist).                                |
 | `GET`    | `/api/v1/concessions`                  | Active popcorn/drink combos (optionally filtered by `cinemaId`, including chain-wide items).                          |
@@ -69,38 +75,44 @@ Core back-end service for Cinema Ticket Booking System (Node.js 22, Express 5, P
 
 ## Environment Variables
 
-| Variable                         | Default                      | Description                                                                 |
-| -------------------------------- | ---------------------------- | --------------------------------------------------------------------------- |
-| `NODE_ENV`                       | `development`                | Runtime mode (`development`, `test`, `production`).                         |
-| `API_PORT`                       | `3000`                       | HTTP listen port (`1`–`65535`).                                             |
-| `LOG_LEVEL`                      | `info`                       | Pino log level (`fatal`..`silent`).                                         |
-| `CORS_ORIGIN`                    | _(required)_                 | Comma-separated allowed origins (no `*` allowed).                           |
-| `JSON_BODY_LIMIT`                | `100kb`                      | Maximum JSON/urlencoded request body size.                                  |
-| `RATE_LIMIT_WINDOW_MS`           | `900000`                     | Global rate-limit window in milliseconds.                                   |
-| `RATE_LIMIT_MAX`                 | `300`                        | Maximum requests per window per IP.                                         |
-| `TRUST_PROXY`                    | `false`                      | Express `trust proxy` setting (`false`, `true`, or hop count).              |
-| `OPENAPI_SPEC_PATH`              | _(optional)_                 | Custom path to an OpenAPI 3.1 JSON file.                                    |
-| `API_DATABASE_URL`               | _(required at runtime)_      | PostgreSQL 17 connection string (see [`.env.example`](../../.env.example)). |
-| `JWT_SECRET`                     | _(required at runtime)_      | HS256 signing key (at least 32 UTF-8 bytes).                                |
-| `JWT_ISSUER`                     | _(required at runtime)_      | Expected JWT `iss` claim (e.g. `cinema-ticket-booking-system`).             |
-| `JWT_AUDIENCE`                   | _(required at runtime)_      | Expected JWT `aud` claim (e.g. `cinema-ticket-booking-web`).                |
-| `JWT_ACCESS_TTL_SECONDS`         | `900`                        | Access token lifetime in seconds (`1`–`900`).                               |
-| `REFRESH_TOKEN_TTL_DAYS`         | `7`                          | Refresh token lifetime in days.                                             |
-| `AUTH_COOKIE_NAME`               | `ctbs_refresh_token`         | Name of the `HttpOnly` refresh token cookie.                                |
-| `AUTH_COOKIE_PATH`               | `/api/v1/auth`               | Cookie `Path` restriction.                                                  |
-| `AUTH_COOKIE_SECURE`             | `false` (`true` in prod)     | Cookie `Secure` attribute (must be `true` in production).                   |
-| `NOTIFICATION_SERVICE_URL`       | _(required at runtime)_      | Base URL for `services/notification` (e.g. `http://notification:3002`).     |
-| `SERVICE_TOKEN_PRIVATE_KEY`      | _(required at runtime)_      | Ed25519 PKCS8 private PEM for S2S tokens (`exp <= 60s`).                    |
-| `SERVICE_TOKEN_ISSUER`           | `core-api`                   | Issuer claim for Ed25519 S2S tokens.                                        |
-| `SERVICE_TOKEN_AUDIENCE`         | `notification`               | Audience claim for Ed25519 S2S tokens.                                      |
-| `NOTIFICATION_SEND_PATH`         | `/api/v1/notifications/send` | Target path for notification dispatch requests.                             |
-| `NOTIFICATION_TIMEOUT_MS`        | `5000`                       | HTTP request timeout in milliseconds when calling `services/notification`.  |
-| `SERVICE_TOKEN_TTL_SECONDS`      | `60`                         | Ed25519 S2S token lifetime in seconds (`1`–`60`).                           |
-| `SEAT_HOLD_TTL_SECONDS`          | `600`                        | Temporary seat hold TTL in seconds (10 minutes default).                    |
-| `SEAT_HOLD_RATE_LIMIT_WINDOW_MS` | `60000`                      | Seat-hold route rate-limit window in milliseconds.                          |
-| `SEAT_HOLD_RATE_LIMIT_MAX`       | `20`                         | Maximum `POST /api/v1/seat-holds` requests per window per IP.               |
-| `SEAT_HOLD_MAX_ACTIVE_PER_USER`  | `8`                          | Maximum active held seats across shows per authenticated user.              |
-| `SEAT_HOLD_MAX_ACTIVE_PER_IP`    | `16`                         | Maximum active held seats across shows per guest IP address.                |
+| Variable                          | Default                      | Description                                                                 |
+| --------------------------------- | ---------------------------- | --------------------------------------------------------------------------- |
+| `NODE_ENV`                        | `development`                | Runtime mode (`development`, `test`, `production`).                         |
+| `API_PORT`                        | `3000`                       | HTTP listen port (`1`–`65535`).                                             |
+| `LOG_LEVEL`                       | `info`                       | Pino log level (`fatal`..`silent`).                                         |
+| `CORS_ORIGIN`                     | _(required)_                 | Comma-separated allowed origins (no `*` allowed).                           |
+| `JSON_BODY_LIMIT`                 | `100kb`                      | Maximum JSON/urlencoded request body size.                                  |
+| `RATE_LIMIT_WINDOW_MS`            | `900000`                     | Global rate-limit window in milliseconds.                                   |
+| `RATE_LIMIT_MAX`                  | `300`                        | Maximum requests per window per IP.                                         |
+| `TRUST_PROXY`                     | `false`                      | Express `trust proxy` setting (`false`, `true`, or hop count).              |
+| `OPENAPI_SPEC_PATH`               | _(optional)_                 | Custom path to an OpenAPI 3.1 JSON file.                                    |
+| `API_DATABASE_URL`                | _(required at runtime)_      | PostgreSQL 17 connection string (see [`.env.example`](../../.env.example)). |
+| `JWT_SECRET`                      | _(required at runtime)_      | HS256 signing key (at least 32 UTF-8 bytes).                                |
+| `JWT_ISSUER`                      | _(required at runtime)_      | Expected JWT `iss` claim (e.g. `cinema-ticket-booking-system`).             |
+| `JWT_AUDIENCE`                    | _(required at runtime)_      | Expected JWT `aud` claim (e.g. `cinema-ticket-booking-web`).                |
+| `JWT_ACCESS_TTL_SECONDS`          | `900`                        | Access token lifetime in seconds (`1`–`900`).                               |
+| `REFRESH_TOKEN_TTL_DAYS`          | `7`                          | Refresh token lifetime in days.                                             |
+| `AUTH_COOKIE_NAME`                | `ctbs_refresh_token`         | Name of the `HttpOnly` refresh token cookie.                                |
+| `AUTH_COOKIE_PATH`                | `/api/v1/auth`               | Cookie `Path` restriction.                                                  |
+| `AUTH_COOKIE_SECURE`              | `false` (`true` in prod)     | Cookie `Secure` attribute (must be `true` in production).                   |
+| `NOTIFICATION_SERVICE_URL`        | _(required at runtime)_      | Base URL for `services/notification` (e.g. `http://notification:3002`).     |
+| `SERVICE_TOKEN_PRIVATE_KEY`       | _(required at runtime)_      | Ed25519 PKCS8 private PEM for S2S tokens (`exp <= 60s`).                    |
+| `SERVICE_TOKEN_ISSUER`            | `core-api`                   | Issuer claim for Ed25519 S2S tokens.                                        |
+| `SERVICE_TOKEN_AUDIENCE`          | `notification`               | Audience claim for Ed25519 S2S tokens.                                      |
+| `NOTIFICATION_SEND_PATH`          | `/api/v1/notifications/send` | Target path for notification dispatch requests.                             |
+| `NOTIFICATION_TIMEOUT_MS`         | `5000`                       | HTTP request timeout in milliseconds when calling `services/notification`.  |
+| `SERVICE_TOKEN_TTL_SECONDS`       | `60`                         | Ed25519 S2S token lifetime in seconds (`1`–`60`).                           |
+| `SEAT_HOLD_TTL_SECONDS`           | `600`                        | Temporary seat hold TTL in seconds (10 minutes default).                    |
+| `SEAT_HOLD_RATE_LIMIT_WINDOW_MS`  | `60000`                      | Seat-hold route rate-limit window in milliseconds.                          |
+| `SEAT_HOLD_RATE_LIMIT_MAX`        | `20`                         | Maximum `POST /api/v1/seat-holds` requests per window per IP.               |
+| `SEAT_HOLD_MAX_ACTIVE_PER_USER`   | `8`                          | Maximum active held seats across shows per authenticated user.              |
+| `SEAT_HOLD_MAX_ACTIVE_PER_IP`     | `16`                         | Maximum active held seats across shows per guest IP address.                |
+| `BOOKING_CANCEL_MIN_HOURS`        | `2`                          | Minimum hours before showtime to allow cancelling a `confirmed` booking.    |
+| `PAYMENT_SERVICE_URL`             | _(required at runtime)_      | Internal base URL for `@ctbs/payment` (e.g. `http://payment:3001`).         |
+| `PAYMENT_PUBLIC_URL`              | `PAYMENT_SERVICE_URL`        | Browser-reachable base URL used to construct returned `paymentUrl`.         |
+| `INTERNAL_API_KEY`                | _(required at runtime)_      | S2S API key sent to `@ctbs/payment` (`X-API-Key`).                          |
+| `PAYMENT_WEBHOOK_SECRET`          | _(required at runtime)_      | HMAC-SHA256 secret (>= 32 chars) verifying incoming payment webhooks.       |
+| `PAYMENT_WEBHOOK_MAX_AGE_SECONDS` | `300`                        | Maximum allowed webhook timestamp skew in seconds.                          |
 
 ## Database (`cinema_api` — 19 tables)
 
