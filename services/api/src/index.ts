@@ -108,8 +108,10 @@ export {
 } from './lib/pricing-resolver.js';
 export {
   createGlobalRateLimiter,
+  createRouteRateLimiter,
   createSecurityHeadersMiddleware,
   type GlobalRateLimiterOptions,
+  type RouteRateLimiterOptions,
 } from './lib/security.js';
 export {
   assertValidShowtimeStatusTransition,
@@ -135,12 +137,14 @@ export {
 } from './lib/time-slot.js';
 export { parseWithSchema } from './lib/validation.js';
 export {
+  createKnexAdminCatalogRepository,
   createKnexCinemasRepository,
   createKnexMoviesRepository,
   createKnexPublicCatalogRepositories,
   createKnexShowtimesRepository,
   MOVIE_SORT_COLUMN_MAP,
   SHOWTIME_SORT_COLUMN_MAP,
+  type AdminCatalogRepository,
   type CinemasRepository,
   type MoviesRepository,
   type PublicCatalogRepositories,
@@ -166,6 +170,13 @@ export {
   type HoldSeatsInput,
   type SeatHoldsShowtimesRepository,
 } from './repositories/seat-holds-showtimes.js';
+export { createAdminCatalogRouter } from './routes/admin-catalog.js';
+export {
+  createAuthRouter,
+  type AuthRateLimitConfig,
+  type CreateAuthRouterOptions,
+  type RateLimitRuleConfig,
+} from './routes/auth.js';
 export { createBookingsRouter, type BookingsRouterOptions } from './routes/bookings.js';
 export { createCinemasRouter } from './routes/cinemas.js';
 export {

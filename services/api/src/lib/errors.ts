@@ -116,9 +116,18 @@ function isMalformedJsonError(err: unknown): boolean {
   );
 }
 
-function buildErrorBody(code: string, message: string, requestId?: string): ApiErrorResponse {
+function buildErrorBody(
+  code: string,
+  message: string,
+  requestId?: string,
+  details?: ValidationIssue[],
+): ApiErrorResponse {
   return {
-    error: { code, message },
+    error: {
+      code,
+      message,
+      ...(details !== undefined ? { details } : {}),
+    },
     ...(requestId !== undefined ? { requestId } : {}),
   };
 }
@@ -148,7 +157,10 @@ export function createErrorHandler(logger: Logger): ErrorRequestHandler {
     }
 
     if (isDuckTypedClientError(err)) {
-      res.status(err.statusCode).json(buildErrorBody(err.code, err.publicMessage, requestId));
+      const details = Array.isArray(err.details) ? err.details : undefined;
+      res
+        .status(err.statusCode)
+        .json(buildErrorBody(err.code, err.publicMessage, requestId, details));
       return;
     }
 
