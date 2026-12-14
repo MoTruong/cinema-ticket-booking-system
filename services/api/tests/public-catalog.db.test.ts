@@ -58,8 +58,8 @@ describe.skipIf(!hasTestDatabase)(
 
       await db('cinemas').insert({
         id: TEST_IDS.inactiveCinema,
-        name: 'CineStar Đã Đóng Cửa',
-        slug: 'cinestar-da-dong-cua',
+        name: 'AURA Đã Đóng Cửa',
+        slug: 'aura-da-dong-cua',
         address: '99 Nguyễn Huệ, Quận 1, TP. Hồ Chí Minh',
         city: 'TP. Hồ Chí Minh',
         phone: '02838229999',
@@ -70,55 +70,55 @@ describe.skipIf(!hasTestDatabase)(
       await db('showtimes').insert([
         {
           id: TEST_IDS.morningShowtime,
-          movie_id: SEED_IDS.movies.galaxyOdyssey,
-          cinema_id: SEED_IDS.cinemas.hcmDongKhoi,
-          screen_id: SEED_IDS.screens.hcmRoom1,
+          movie_id: SEED_IDS.movies.traiGiamHanhPhuc,
+          cinema_id: SEED_IDS.cinemas.langDaiHoc,
+          screen_id: SEED_IDS.screens.langDaiHocRoom1,
           format: '2D',
           starts_at: '2026-12-21T09:00:00+07:00',
           ends_at: '2026-12-21T11:20:00+07:00',
           status: 'on_sale',
-          created_by: SEED_IDS.users.managerHcm,
+          created_by: SEED_IDS.users.managerLangDaiHoc,
         },
         {
           id: TEST_IDS.lateNightSameDayShowtime,
-          movie_id: SEED_IDS.movies.maiReturn,
-          cinema_id: SEED_IDS.cinemas.hcmDongKhoi,
-          screen_id: SEED_IDS.screens.hcmRoom1,
+          movie_id: SEED_IDS.movies.meMin,
+          cinema_id: SEED_IDS.cinemas.langDaiHoc,
+          screen_id: SEED_IDS.screens.langDaiHocRoom1,
           format: '2D',
           starts_at: '2026-12-21T23:30:00+07:00', // 16:30Z on 2026-12-21
           ends_at: '2026-12-22T01:30:00+07:00',
           status: 'on_sale',
-          created_by: SEED_IDS.users.managerHcm,
+          created_by: SEED_IDS.users.managerLangDaiHoc,
         },
         {
           id: TEST_IDS.earlyMorningNextVnDayShowtime,
-          movie_id: SEED_IDS.movies.maiReturn,
-          cinema_id: SEED_IDS.cinemas.hnBaTrieu,
-          screen_id: SEED_IDS.screens.hnRoom1,
+          movie_id: SEED_IDS.movies.meMin,
+          cinema_id: SEED_IDS.cinemas.tanPhu,
+          screen_id: SEED_IDS.screens.tanPhuRoom1,
           format: '3D',
           starts_at: '2026-12-22T00:30:00+07:00', // 17:30Z on 2026-12-21 (next day in VN!)
           ends_at: '2026-12-22T02:30:00+07:00',
           status: 'on_sale',
-          created_by: SEED_IDS.users.managerHn,
+          created_by: SEED_IDS.users.managerTanPhu,
         },
         {
           id: TEST_IDS.draftShowtime,
-          movie_id: SEED_IDS.movies.galaxyOdyssey,
-          cinema_id: SEED_IDS.cinemas.hcmDongKhoi,
-          screen_id: SEED_IDS.screens.hcmImax,
+          movie_id: SEED_IDS.movies.traiGiamHanhPhuc,
+          cinema_id: SEED_IDS.cinemas.langDaiHoc,
+          screen_id: SEED_IDS.screens.langDaiHocImax,
           format: 'IMAX',
           starts_at: '2026-12-21T15:00:00+07:00',
           ends_at: '2026-12-21T17:30:00+07:00',
           status: 'draft',
-          created_by: SEED_IDS.users.managerHcm,
+          created_by: SEED_IDS.users.managerLangDaiHoc,
         },
       ]);
 
       await db('pricing_rules').insert([
         {
           id: TEST_IDS.cinemaPricingOverride,
-          name: 'HCM Morning 2D Promo',
-          cinema_id: SEED_IDS.cinemas.hcmDongKhoi,
+          name: 'AURA Làng Đại Học Morning 2D Promo',
+          cinema_id: SEED_IDS.cinemas.langDaiHoc,
           format: '2D',
           seat_type: 'standard',
           day_type: 'weekday',
@@ -132,7 +132,7 @@ describe.skipIf(!hasTestDatabase)(
         {
           id: TEST_IDS.inactivePricingRule,
           name: 'Inactive Cheap Rule',
-          cinema_id: SEED_IDS.cinemas.hcmDongKhoi,
+          cinema_id: SEED_IDS.cinemas.langDaiHoc,
           format: '2D',
           seat_type: 'standard',
           day_type: 'weekday',
@@ -148,10 +148,10 @@ describe.skipIf(!hasTestDatabase)(
       await db('concession_items').insert([
         {
           id: TEST_IDS.cinemaConcession,
-          cinema_id: SEED_IDS.cinemas.hcmDongKhoi,
-          name: 'Combo Riêng HCM',
-          description: 'Chỉ bán tại HCM',
-          image_url: '/images/concessions/hcm.webp',
+          cinema_id: SEED_IDS.cinemas.langDaiHoc,
+          name: 'Combo Riêng Làng Đại Học',
+          description: 'Chỉ bán tại AURA Làng Đại Học',
+          image_url: '/images/concessions/lang-dai-hoc.webp',
           price_vnd: 99000,
           is_active: true,
         },
@@ -199,11 +199,11 @@ describe.skipIf(!hasTestDatabase)(
 
     it('lists cinemas with pagination, city/isActive/q filters, and retrieves cinema + screens', async () => {
       const listRes = await request(app).get(
-        '/api/v1/cinemas?city=TP.%20H%E1%BB%93%20Ch%C3%AD%20Minh&isActive=true&q=Vincom&page=1&pageSize=10',
+        '/api/v1/cinemas?city=TP.%20H%E1%BB%93%20Ch%C3%AD%20Minh&isActive=true&q=L%C3%A0ng&page=1&pageSize=10',
       );
       expect(listRes.status).toBe(200);
       expect(listRes.body.data).toHaveLength(1);
-      expect(listRes.body.data[0].id).toBe(SEED_IDS.cinemas.hcmDongKhoi);
+      expect(listRes.body.data[0].id).toBe(SEED_IDS.cinemas.langDaiHoc);
 
       const inactiveRes = await request(app).get('/api/v1/cinemas?isActive=false');
       expect(inactiveRes.status).toBe(200);
@@ -211,12 +211,12 @@ describe.skipIf(!hasTestDatabase)(
         TEST_IDS.inactiveCinema,
       );
 
-      const detailRes = await request(app).get(`/api/v1/cinemas/${SEED_IDS.cinemas.hcmDongKhoi}`);
+      const detailRes = await request(app).get(`/api/v1/cinemas/${SEED_IDS.cinemas.langDaiHoc}`);
       expect(detailRes.status).toBe(200);
-      expect(detailRes.body.slug).toBe('cinestar-vincom-dong-khoi');
+      expect(detailRes.body.slug).toBe('lang-dai-hoc');
 
       const screensRes = await request(app).get(
-        `/api/v1/cinemas/${SEED_IDS.cinemas.hcmDongKhoi}/screens`,
+        `/api/v1/cinemas/${SEED_IDS.cinemas.langDaiHoc}/screens`,
       );
       expect(screensRes.status).toBe(200);
       expect(screensRes.body.data).toHaveLength(2);
@@ -241,20 +241,20 @@ describe.skipIf(!hasTestDatabase)(
       );
 
       const genreFiltered = await request(app).get(
-        `/api/v1/movies?status=now_showing&genreId=${SEED_IDS.genres.sciFi}`,
+        `/api/v1/movies?status=coming_soon&genreId=${SEED_IDS.genres.sciFi}`,
       );
       expect(genreFiltered.status).toBe(200);
       expect(genreFiltered.body.data.map((m: { id: string }) => m.id)).toContain(
-        SEED_IDS.movies.galaxyOdyssey,
+        SEED_IDS.movies.hanhTrinhNganHa,
       );
 
       const autocompleteRes = await request(app).get(
         '/api/v1/movies/autocomplete?q=H%C3%A0nh&limit=5',
       );
       expect(autocompleteRes.status).toBe(200);
-      expect(autocompleteRes.body.data[0].id).toBe(SEED_IDS.movies.galaxyOdyssey);
+      expect(autocompleteRes.body.data[0].id).toBe(SEED_IDS.movies.hanhTrinhNganHa);
 
-      const detailRes = await request(app).get(`/api/v1/movies/${SEED_IDS.movies.galaxyOdyssey}`);
+      const detailRes = await request(app).get(`/api/v1/movies/${SEED_IDS.movies.hanhTrinhNganHa}`);
       expect(detailRes.status).toBe(200);
       expect(detailRes.body.genres.length).toBeGreaterThanOrEqual(2);
 
@@ -302,7 +302,7 @@ describe.skipIf(!hasTestDatabase)(
       expect(returnedIds).not.toContain(TEST_IDS.draftShowtime);
 
       const morningOnly = await request(app).get(
-        `/api/v1/showtimes?cinemaId=${SEED_IDS.cinemas.hcmDongKhoi}&date=2026-12-21&format=2D&timeSlot=morning`,
+        `/api/v1/showtimes?cinemaId=${SEED_IDS.cinemas.langDaiHoc}&date=2026-12-21&format=2D&timeSlot=morning`,
       );
       expect(morningOnly.status).toBe(200);
       expect(morningOnly.body.data).toHaveLength(1);
@@ -313,26 +313,26 @@ describe.skipIf(!hasTestDatabase)(
       const detailRes = await request(app).get(`/api/v1/showtimes/${TEST_IDS.morningShowtime}`);
       expect(detailRes.status).toBe(200);
       expect(detailRes.body.minPriceVnd).toBe(55000);
-      expect(detailRes.body.movieTitle).toBe('Hành Trình Ngân Hà');
+      expect(detailRes.body.movieTitle).toBe('Trại Giam Hạnh Phúc');
     });
 
     it('lists active pricing rules and concessions scoped by optional cinemaId', async () => {
-      const hcmRules = await request(app).get(
-        `/api/v1/pricing-rules?cinemaId=${SEED_IDS.cinemas.hcmDongKhoi}`,
+      const langDaiHocRules = await request(app).get(
+        `/api/v1/pricing-rules?cinemaId=${SEED_IDS.cinemas.langDaiHoc}`,
       );
-      expect(hcmRules.status).toBe(200);
-      const hcmRuleIds = hcmRules.body.data.map((r: { id: string }) => r.id);
-      expect(hcmRuleIds).toContain(TEST_IDS.cinemaPricingOverride);
-      expect(hcmRuleIds).not.toContain(TEST_IDS.inactivePricingRule);
+      expect(langDaiHocRules.status).toBe(200);
+      const langDaiHocRuleIds = langDaiHocRules.body.data.map((r: { id: string }) => r.id);
+      expect(langDaiHocRuleIds).toContain(TEST_IDS.cinemaPricingOverride);
+      expect(langDaiHocRuleIds).not.toContain(TEST_IDS.inactivePricingRule);
 
-      const hnConcessions = await request(app).get(
-        `/api/v1/concessions?cinemaId=${SEED_IDS.cinemas.hnBaTrieu}`,
+      const tanPhuConcessions = await request(app).get(
+        `/api/v1/concessions?cinemaId=${SEED_IDS.cinemas.tanPhu}`,
       );
-      expect(hnConcessions.status).toBe(200);
-      const hnConcessionIds = hnConcessions.body.data.map((c: { id: string }) => c.id);
-      expect(hnConcessionIds).toContain(SEED_IDS.concessions.comboSolo);
-      expect(hnConcessionIds).not.toContain(TEST_IDS.cinemaConcession);
-      expect(hnConcessionIds).not.toContain(TEST_IDS.inactiveConcession);
+      expect(tanPhuConcessions.status).toBe(200);
+      const tanPhuConcessionIds = tanPhuConcessions.body.data.map((c: { id: string }) => c.id);
+      expect(tanPhuConcessionIds).toContain(SEED_IDS.concessions.comboSolo);
+      expect(tanPhuConcessionIds).not.toContain(TEST_IDS.cinemaConcession);
+      expect(tanPhuConcessionIds).not.toContain(TEST_IDS.inactiveConcession);
     });
   },
 );

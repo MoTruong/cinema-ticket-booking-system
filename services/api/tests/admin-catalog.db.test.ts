@@ -248,8 +248,8 @@ describe.skipIf(!hasTestDatabase)('Admin Catalog CRUD API (PostgreSQL 17 integra
     const [booking] = await db('bookings')
       .insert({
         booking_code: `ADM${String(suffix).slice(-6)}`,
-        showtime_id: SEED_IDS.showtimes.hcmRoom1Slot1,
-        cinema_id: SEED_IDS.cinemas.hcmDongKhoi,
+        showtime_id: SEED_IDS.showtimes.langDaiHocRoom1Slot1,
+        cinema_id: SEED_IDS.cinemas.langDaiHoc,
         user_id: SEED_IDS.users.customer,
         customer_name: 'Test Book',
         customer_email: 'book@example.com',
@@ -264,7 +264,7 @@ describe.skipIf(!hasTestDatabase)('Admin Catalog CRUD API (PostgreSQL 17 integra
       createdBookingIds.push(booking.id);
       await db('booking_seats').insert({
         booking_id: booking.id,
-        showtime_id: SEED_IDS.showtimes.hcmRoom1Slot1,
+        showtime_id: SEED_IDS.showtimes.langDaiHocRoom1Slot1,
         seat_id: firstSeat.id,
         seat_code_snapshot: firstSeat.seatCode,
         seat_type_snapshot: firstSeat.seatType,
@@ -361,7 +361,7 @@ describe.skipIf(!hasTestDatabase)('Admin Catalog CRUD API (PostgreSQL 17 integra
       .set('Authorization', `Bearer ${adminToken}`)
       .send({
         name: `Rule ${suffix}`,
-        cinemaId: SEED_IDS.cinemas.hcmDongKhoi,
+        cinemaId: SEED_IDS.cinemas.langDaiHoc,
         format: '2D',
         seatType: 'standard',
         dayType: 'weekday',
@@ -392,7 +392,7 @@ describe.skipIf(!hasTestDatabase)('Admin Catalog CRUD API (PostgreSQL 17 integra
       .post('/api/v1/concessions')
       .set('Authorization', `Bearer ${adminToken}`)
       .send({
-        cinemaId: SEED_IDS.cinemas.hcmDongKhoi,
+        cinemaId: SEED_IDS.cinemas.langDaiHoc,
         name: `Admin Combo ${suffix}`,
         priceVnd: 99000,
       });

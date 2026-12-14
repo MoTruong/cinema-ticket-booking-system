@@ -11,9 +11,12 @@ import {
 import { SEED_IDS } from '../src/db/seed-ids.js';
 import {
   AISLE_COL,
+  AURA_CINEMAS,
+  AURA_SCREENS,
   buildSeatGrid,
   SEAT_GRID_COLS,
 } from '../src/db/seeds/01_cinemas_screens_seats.js';
+import { CATALOG_MOVIES } from '../src/db/seeds/03_genres_and_movies.js';
 import { vnDateTime } from '../src/db/seeds/05_showtimes.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -111,7 +114,7 @@ describe('@ctbs/api database config, migrations & seeds', () => {
   });
 
   it('buildSeatGrid generates 12 seats/row with even halves so couple pairs never span the aisle', () => {
-    const seats = buildSeatGrid(SEED_IDS.screens.hcmRoom1);
+    const seats = buildSeatGrid(SEED_IDS.screens.langDaiHocRoom1);
     expect(seats).toHaveLength(8 * (SEAT_GRID_COLS - 1));
     expect(seats.some((s) => s.grid_col === AISLE_COL)).toBe(false);
 
@@ -144,15 +147,45 @@ describe('@ctbs/api database config, migrations & seeds', () => {
     expect(result.toISOString()).toBe('2026-12-03T07:00:00.000Z');
   });
 
-  it('SEED_IDS contains unique valid RFC-4122 v4 UUIDs including both HCM and HN staff/managers', () => {
+  it('SEED_IDS contains unique valid RFC-4122 v4 UUIDs for the AURA catalog', () => {
     const allIds = Object.values(SEED_IDS).flatMap((group) => Object.values(group));
     expect(allIds.length).toBeGreaterThanOrEqual(22);
     expect(new Set(allIds).size).toBe(allIds.length);
     for (const id of allIds) {
       expect(id).toMatch(UUID_V4_REGEX);
     }
-    expect(SEED_IDS.users.managerHn).toBeDefined();
-    expect(SEED_IDS.users.staffHn).toBeDefined();
+    expect(Object.keys(SEED_IDS.cinemas)).toHaveLength(5);
+    expect(Object.keys(SEED_IDS.screens)).toHaveLength(10);
+    expect(Object.keys(SEED_IDS.movies)).toHaveLength(7);
+    expect(SEED_IDS.users.managerTanPhu).toBeDefined();
+    expect(SEED_IDS.users.staffTanPhu).toBeDefined();
+  });
+
+  it('seed catalog matches the five AURA cinemas and seven frontend movies', () => {
+    expect(AURA_CINEMAS.map(({ slug }) => slug)).toEqual([
+      'lang-dai-hoc',
+      'tan-phu',
+      'ben-thanh',
+      'binh-chanh',
+      'tan-binh',
+    ]);
+    expect(AURA_CINEMAS.every(({ name }) => name.startsWith('AURA '))).toBe(true);
+    expect(AURA_SCREENS).toHaveLength(10);
+    expect(new Set(AURA_SCREENS.map(({ cinema_id }) => cinema_id))).toEqual(
+      new Set(Object.values(SEED_IDS.cinemas)),
+    );
+    expect(CATALOG_MOVIES).toHaveLength(7);
+    expect(CATALOG_MOVIES.map(({ title }) => title)).toEqual([
+      'Trại Giam Hạnh Phúc',
+      'Mẹ Mìn: Giao Kèo Với Quỷ',
+      'Con Mắt Thứ Ba',
+      'Bắt Cá Ba Tay',
+      'Hành Trình Ngân Hà',
+      'Mèo Mây Đi Lạc',
+      'Đêm Trăng Cuối',
+    ]);
+    expect(CATALOG_MOVIES.filter(({ status }) => status === 'now_showing')).toHaveLength(4);
+    expect(CATALOG_MOVIES.filter(({ status }) => status === 'coming_soon')).toHaveLength(3);
   });
 
   it('all 6 API migrations export up and down functions', async () => {
