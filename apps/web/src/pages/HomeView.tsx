@@ -76,7 +76,9 @@ export function HomeView({
                 <span>{featured.genres.map((g) => g.name).join(', ')}</span>
               </p>
               {featured.synopsis && (
-                <p className="max-w-xl text-sm text-purple-50 md:text-base">{featured.synopsis}</p>
+                <p className="line-clamp-3 max-w-xl text-sm text-purple-50 md:text-base">
+                  {featured.synopsis}
+                </p>
               )}
               <div className="flex flex-wrap gap-3 pt-2">
                 <Link
