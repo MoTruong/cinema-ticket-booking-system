@@ -99,19 +99,22 @@ function buildQueryString(params: Record<string, string | number | undefined>): 
   return qs ? `?${qs}` : '';
 }
 
-function normalizePaginated<T>(raw: PaginatedList<T> | { items: T[] } | T[]): PaginatedList<T> {
+function normalizePaginated<T>(
+  raw: PaginatedList<T> | { data?: T[]; items?: T[]; meta?: PaginatedList<T>['meta'] } | T[],
+): PaginatedList<T> {
   if (Array.isArray(raw)) {
     return {
       items: raw,
       meta: { page: 1, limit: raw.length || 10, total: raw.length, totalPages: 1 },
     };
   }
+  const list = ('data' in raw && Array.isArray(raw.data) ? raw.data : raw.items) ?? [];
   if ('meta' in raw && raw.meta) {
-    return raw;
+    return { items: list, meta: raw.meta };
   }
   return {
-    items: raw.items ?? [],
-    meta: { page: 1, limit: raw.items?.length || 10, total: raw.items?.length ?? 0, totalPages: 1 },
+    items: list,
+    meta: { page: 1, limit: list.length || 10, total: list.length, totalPages: 1 },
   };
 }
 
@@ -177,9 +180,10 @@ export const catalogApi = {
     if (!trimmed) return [];
     const qs = buildQueryString({ q: trimmed, limit: 8 });
     const raw = await apiClient.get<
-      { items?: Record<string, unknown>[] } | Record<string, unknown>[]
+      | { data?: Record<string, unknown>[]; items?: Record<string, unknown>[] }
+      | Record<string, unknown>[]
     >(`/movies/autocomplete${qs}`, { skipAuth: true });
-    const items = Array.isArray(raw) ? raw : (raw.items ?? []);
+    const items = Array.isArray(raw) ? raw : (raw.data ?? raw.items ?? []);
     return items.map(toCatalogMovie);
   },
 
