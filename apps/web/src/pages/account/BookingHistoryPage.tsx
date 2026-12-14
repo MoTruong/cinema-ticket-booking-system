@@ -2,11 +2,12 @@ import { ChevronLeft, ChevronRight, Ticket } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { useMyBookingsQuery } from '@/hooks/use-account';
 import { formatVnd, formatVnShowtime } from '@/lib/format';
 import {
   BOOKING_STATUS_LABELS,
   BookingStatusBadge,
-  SAMPLE_BOOKINGS,
+  toCustomerBooking,
   type BookingStatus,
   type CustomerBooking,
 } from '@/pages/account/booking-shared';
@@ -144,7 +145,7 @@ export function BookingHistoryView({
   );
 }
 
-const PAGE_SIZE = 4;
+const PAGE_SIZE = 10;
 
 export function Component() {
   const [params, setParams] = useSearchParams();
@@ -152,12 +153,16 @@ export function Component() {
   const status = Object.keys(BOOKING_STATUS_LABELS).includes(rawStatus)
     ? (rawStatus as BookingStatus)
     : '';
-  // shortcut: ?demo=loading|error previews those states and the list is filtered/paged client-side;
-  // S2-15 swaps this for useQuery(GET /bookings/me?status&page) and drops the demo param
-  const demo = params.get('demo');
-  const filtered = SAMPLE_BOOKINGS.filter((b) => !status || b.status === status);
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const page = Math.min(Math.max(1, Number(params.get('page')) || 1), totalPages);
+  const page = Math.max(1, Number(params.get('page')) || 1);
+
+  const bookingsQuery = useMyBookingsQuery({
+    page,
+    limit: PAGE_SIZE,
+    status: status || undefined,
+  });
+
+  const bookings = (bookingsQuery.data?.items ?? []).map(toCustomerBooking);
+  const totalPages = bookingsQuery.data?.meta.totalPages ?? 1;
 
   function update(next: Record<string, string>) {
     setParams((prev) => {
@@ -172,10 +177,10 @@ export function Component() {
 
   return (
     <BookingHistoryView
-      bookings={filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)}
-      isLoading={demo === 'loading'}
-      isError={demo === 'error'}
-      onRetry={() => update({ demo: '' })}
+      bookings={bookings}
+      isLoading={bookingsQuery.isLoading}
+      isError={bookingsQuery.isError}
+      onRetry={() => void bookingsQuery.refetch()}
       status={status}
       onStatusChange={(value) => update({ status: value, page: '' })}
       page={page}

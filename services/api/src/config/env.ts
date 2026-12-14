@@ -255,6 +255,48 @@ export function parseSeatHoldPolicy(
   };
 }
 
+export interface BookingPolicyConfig {
+  cancelMinHoursBeforeShowtime: number;
+  createRateLimitWindowMs: number;
+  createRateLimitMax: number;
+  lookupRateLimitWindowMs: number;
+  lookupRateLimitMax: number;
+}
+
+const bookingPolicySchema = z.object({
+  BOOKING_CANCEL_MIN_HOURS: parseStrictPositiveInt(undefined, 2, 168),
+  BOOKING_CREATE_RATE_LIMIT_WINDOW_MS: parseStrictPositiveInt(undefined, 60_000),
+  BOOKING_CREATE_RATE_LIMIT_MAX: parseStrictPositiveInt(undefined, 15),
+  BOOKING_LOOKUP_RATE_LIMIT_WINDOW_MS: parseStrictPositiveInt(undefined, 60_000),
+  BOOKING_LOOKUP_RATE_LIMIT_MAX: parseStrictPositiveInt(undefined, 20),
+});
+
+/**
+ * Parse and validate booking cancellation cutoff and route rate-limit settings.
+ */
+export function parseBookingPolicy(
+  env: Record<string, string | undefined> = process.env,
+): BookingPolicyConfig {
+  const result = bookingPolicySchema.safeParse(env);
+  if (!result.success) {
+    const details = result.error.issues
+      .map((issue) => {
+        const field = issue.path.length > 0 ? issue.path.join('.') : 'env';
+        return `${field}: ${issue.message}`;
+      })
+      .join('; ');
+    throw new Error(`Invalid booking policy configuration: ${details}`);
+  }
+
+  return {
+    cancelMinHoursBeforeShowtime: result.data.BOOKING_CANCEL_MIN_HOURS,
+    createRateLimitWindowMs: result.data.BOOKING_CREATE_RATE_LIMIT_WINDOW_MS,
+    createRateLimitMax: result.data.BOOKING_CREATE_RATE_LIMIT_MAX,
+    lookupRateLimitWindowMs: result.data.BOOKING_LOOKUP_RATE_LIMIT_WINDOW_MS,
+    lookupRateLimitMax: result.data.BOOKING_LOOKUP_RATE_LIMIT_MAX,
+  };
+}
+
 /**
  * Parse and validate API HTTP server environment variables fail-fast.
  */
