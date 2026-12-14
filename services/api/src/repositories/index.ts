@@ -20,6 +20,7 @@ export function createKnexPublicCatalogRepositories(db: Knex): PublicCatalogRepo
   };
 }
 
+export { createKnexAdminCatalogRepository, type AdminCatalogRepository } from './admin-catalog.js';
 export { createKnexCinemasRepository, type CinemasRepository } from './cinemas.js';
 export {
   createKnexMoviesRepository,

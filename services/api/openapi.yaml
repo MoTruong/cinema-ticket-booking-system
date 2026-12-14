@@ -4043,6 +4043,20 @@ components:
           format: uri
           description: Absolute HTTP/HTTPS URL
           example: https://cdn.example.com/posters/movie.jpg
+        paymentCheckoutToken:
+          type:
+            - string
+            - 'null'
+          minLength: 16
+          maxLength: 256
+          description: Opaque per-session checkout bearer capability returned by Payment Service
+        guestManageToken:
+          type:
+            - string
+            - 'null'
+          minLength: 16
+          maxLength: 256
+          description: One-time opaque token for guest booking management and cancellation (null for authenticated customers)
       required:
         - booking
         - paymentUrl
