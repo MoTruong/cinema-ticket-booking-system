@@ -1,0 +1,1172 @@
+import type {
+  Booking,
+  BookingConcession,
+  BookingConcessionInput,
+  BookingListQuery,
+  BookingSeat,
+  BookingStatus,
+  DayType,
+  PaginatedBookingsResponse,
+  PaymentWebhookPayload,
+  PricingRule,
+  PublicBookingLookupResponse,
+  ScreenFormat,
+  SeatType,
+  ShowtimeStatus,
+  TimeSlot,
+} from '@ctbs/shared';
+import type { Knex } from 'knex';
+import type { AuthenticatedRole } from '../auth/types.js';
+import type { BookingPolicyConfig } from '../config/env.js';
+import {
+  buildTicketQrCode,
+  DEFAULT_CANCEL_MIN_HOURS_BEFORE_SHOWTIME,
+  evaluateBookingCancellationPolicy,
+  generateBookingCode,
+  generateGuestManageToken,
+  maskCustomerEmail,
+  maskCustomerName,
+  maskCustomerPhone,
+  verifyGuestManageToken,
+} from '../lib/booking-helpers.js';
+import { AppError } from '../lib/errors.js';
+import { resolveShowtimeSeatPricesVnd } from '../lib/pricing-resolver.js';
+import { buildPaginationMeta, toIsoDate, toIsoDateTime, toNullableIsoDate } from '../lib/sql.js';
+import { getVnDateParts } from '../lib/time-slot.js';
+
+export const DEFAULT_BOOKING_POLICY: BookingPolicyConfig = {
+  cancelMinHoursBeforeShowtime: DEFAULT_CANCEL_MIN_HOURS_BEFORE_SHOWTIME,
+  createRateLimitWindowMs: 60_000,
+  createRateLimitMax: 15,
+  lookupRateLimitWindowMs: 60_000,
+  lookupRateLimitMax: 20,
+};
+
+const MAX_BOOKING_CODE_ATTEMPTS = 5;
+
+export interface CreatePendingBookingInput {
+  showtimeId: string;
+  holdToken: string;
+  userId?: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  concessions: readonly BookingConcessionInput[];
+}
+
+export interface CreatePendingBookingResult {
+  booking: Booking;
+  guestManageToken: string | null;
+}
+
+export interface ListBookingsInput {
+  actorRole: AuthenticatedRole;
+  actorUserId: string;
+  scopedCinemaId: string | null;
+  query: BookingListQuery;
+}
+
+export interface BookingAccessContext {
+  role: AuthenticatedRole;
+  userId: string;
+  cinemaId: string | null;
+}
+
+export interface CancelBookingInput {
+  bookingCode: string;
+  actor?: BookingAccessContext;
+  guestManageToken?: string;
+  reason?: string;
+}
+
+export interface BookingNotificationContext {
+  bookingCode: string;
+  customerName: string;
+  customerEmail: string;
+  movieTitle: string;
+  cinemaName: string;
+  screenName: string;
+  startsAt: string;
+  totalAmountVnd: number;
+  seats: Array<{
+    seatCode: string;
+    seatType: SeatType;
+    unitPriceVnd: number;
+    ticketQrCode: string | null;
+  }>;
+  cancellationReason: string | null;
+}
+
+export interface CancelBookingResult {
+  booking: Booking;
+  notificationContext: BookingNotificationContext;
+}
+
+export type ProcessPaymentWebhookResult =
+  | {
+      status: 'duplicate';
+      eventId: string;
+    }
+  | {
+      status: 'processed';
+      eventId: string;
+      transition: 'confirmed' | 'failed' | 'cancelled' | 'refunded' | 'noop';
+      booking: Booking;
+      notificationContext?: BookingNotificationContext;
+    };
+
+export interface BookingsRepository {
+  createPendingBooking(input: CreatePendingBookingInput): Promise<CreatePendingBookingResult>;
+  attachPaymentSession(
+    bookingId: string,
+    paymentTransactionId: string,
+    paymentExpiresAt: string,
+  ): Promise<Booking>;
+  markBookingPaymentInitFailed(bookingId: string, reason: string): Promise<void>;
+  listBookings(input: ListBookingsInput): Promise<PaginatedBookingsResponse>;
+  getBookingByCode(bookingCode: string, access: BookingAccessContext): Promise<Booking | null>;
+  lookupPublicBooking(
+    bookingCode: string,
+    guestManageToken?: string,
+  ): Promise<PublicBookingLookupResponse | null>;
+  cancelBooking(input: CancelBookingInput): Promise<CancelBookingResult>;
+  processPaymentWebhook(payload: PaymentWebhookPayload): Promise<ProcessPaymentWebhookResult>;
+}
+
+interface BookingRow {
+  id: string;
+  booking_code: string;
+  showtime_id: string;
+  cinema_id: string;
+  user_id: string | null;
+  customer_name: string;
+  customer_email: string;
+  customer_phone: string;
+  guest_manage_token_hash: string | null;
+  status: BookingStatus;
+  seats_total_vnd: number;
+  concessions_total_vnd: number;
+  total_amount_vnd: number;
+  payment_transaction_id: string | null;
+  payment_expires_at: Date | string | null;
+  confirmed_at: Date | string | null;
+  cancelled_at: Date | string | null;
+  cancellation_reason: string | null;
+  created_at: Date | string;
+  updated_at: Date | string;
+}
+
+interface BookingSeatRow {
+  id: string;
+  booking_id: string;
+  showtime_id: string;
+  seat_id: string;
+  seat_code_snapshot: string;
+  seat_type_snapshot: SeatType;
+  unit_price_vnd: number;
+  status: BookingStatus;
+  ticket_qr_code: string | null;
+  checked_in_at: Date | string | null;
+  checked_in_by: string | null;
+  created_at: Date | string;
+}
+
+interface BookingConcessionRow {
+  id: string;
+  booking_id: string;
+  concession_item_id: string;
+  item_name_snapshot: string;
+  quantity: number;
+  unit_price_vnd: number;
+  line_total_vnd: number;
+}
+
+interface ShowtimeForBookingRow {
+  id: string;
+  cinema_id: string;
+  format: ScreenFormat;
+  starts_at: Date | string;
+  status: ShowtimeStatus;
+}
+
+interface HeldSeatRow {
+  seat_id: string;
+  seat_code: string;
+  seat_type: SeatType;
+  user_id: string | null;
+  expires_at: Date | string;
+}
+
+interface PricingRuleRow {
+  id: string;
+  name: string;
+  cinema_id: string | null;
+  format: ScreenFormat;
+  seat_type: SeatType;
+  day_type: DayType;
+  time_slot: TimeSlot;
+  price_vnd: number;
+  effective_from: Date | string;
+  effective_to: Date | string | null;
+  priority: number;
+  is_active: boolean;
+  created_at: Date | string;
+  updated_at: Date | string;
+}
+
+interface HolidayRow {
+  holiday_date: Date | string;
+}
+
+interface ConcessionItemRow {
+  id: string;
+  name: string;
+  price_vnd: number;
+}
+
+interface ShowtimeMetadataRow {
+  id: string;
+  starts_at: Date | string;
+  status: ShowtimeStatus;
+  movie_title: string;
+  cinema_name: string;
+  screen_name: string;
+}
+
+function getPgErrorInfo(err: unknown): { code?: string; constraint?: string } {
+  if (typeof err !== 'object' || err === null) {
+    return {};
+  }
+  const record = err as { code?: unknown; constraint?: unknown; cause?: unknown };
+  const cause =
+    typeof record.cause === 'object' && record.cause !== null
+      ? (record.cause as { code?: unknown; constraint?: unknown })
+      : undefined;
+
+  const code =
+    typeof record.code === 'string'
+      ? record.code
+      : typeof cause?.code === 'string'
+        ? cause.code
+        : undefined;
+  const constraint =
+    typeof record.constraint === 'string'
+      ? record.constraint
+      : typeof cause?.constraint === 'string'
+        ? cause.constraint
+        : undefined;
+
+  return {
+    ...(code !== undefined ? { code } : {}),
+    ...(constraint !== undefined ? { constraint } : {}),
+  };
+}
+
+function toNullableIsoDateTime(value: Date | string | null | undefined): string | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  return toIsoDateTime(value);
+}
+
+function mapPricingRuleRow(row: PricingRuleRow): PricingRule {
+  return {
+    id: row.id,
+    name: row.name,
+    cinemaId: row.cinema_id,
+    format: row.format,
+    seatType: row.seat_type,
+    dayType: row.day_type,
+    timeSlot: row.time_slot,
+    priceVnd: Number(row.price_vnd),
+    effectiveFrom: toIsoDate(row.effective_from),
+    effectiveTo: toNullableIsoDate(row.effective_to),
+    priority: Number(row.priority),
+    isActive: Boolean(row.is_active),
+    createdAt: toIsoDateTime(row.created_at),
+    updatedAt: toIsoDateTime(row.updated_at),
+  };
+}
+
+function mapBookingSeatRow(row: BookingSeatRow): BookingSeat {
+  return {
+    id: row.id,
+    seatId: row.seat_id,
+    seatCode: row.seat_code_snapshot,
+    seatType: row.seat_type_snapshot,
+    unitPriceVnd: Number(row.unit_price_vnd),
+    status: row.status,
+    ticketQrCode: row.ticket_qr_code,
+    checkedInAt: toNullableIsoDateTime(row.checked_in_at),
+  };
+}
+
+function mapBookingConcessionRow(row: BookingConcessionRow): BookingConcession {
+  return {
+    id: row.id,
+    concessionItemId: row.concession_item_id,
+    itemName: row.item_name_snapshot,
+    quantity: Number(row.quantity),
+    unitPriceVnd: Number(row.unit_price_vnd),
+    lineTotalVnd: Number(row.line_total_vnd),
+  };
+}
+
+function mapBookingRow(
+  row: BookingRow,
+  seats: BookingSeat[],
+  concessions: BookingConcession[],
+): Booking {
+  return {
+    id: row.id,
+    bookingCode: row.booking_code,
+    showtimeId: row.showtime_id,
+    cinemaId: row.cinema_id,
+    userId: row.user_id,
+    customerName: row.customer_name,
+    customerEmail: row.customer_email,
+    customerPhone: row.customer_phone,
+    status: row.status,
+    seatsTotalVnd: Number(row.seats_total_vnd),
+    concessionsTotalVnd: Number(row.concessions_total_vnd),
+    totalAmountVnd: Number(row.total_amount_vnd),
+    paymentTransactionId: row.payment_transaction_id,
+    paymentExpiresAt: toNullableIsoDateTime(row.payment_expires_at),
+    confirmedAt: toNullableIsoDateTime(row.confirmed_at),
+    cancelledAt: toNullableIsoDateTime(row.cancelled_at),
+    cancellationReason: row.cancellation_reason,
+    seats,
+    concessions,
+    createdAt: toIsoDateTime(row.created_at),
+    updatedAt: toIsoDateTime(row.updated_at),
+  };
+}
+
+function selectPricingRuleColumns(db: Knex | Knex.Transaction) {
+  return [
+    'id',
+    'name',
+    'cinema_id',
+    'format',
+    'seat_type',
+    'day_type',
+    'time_slot',
+    'price_vnd',
+    db.raw("to_char(effective_from, 'YYYY-MM-DD') as effective_from"),
+    db.raw("to_char(effective_to, 'YYYY-MM-DD') as effective_to"),
+    'priority',
+    'is_active',
+    'created_at',
+    'updated_at',
+  ];
+}
+
+async function loadBookingChildrenBatched(
+  db: Knex | Knex.Transaction,
+  bookingIds: readonly string[],
+): Promise<{
+  seatsByBookingId: Map<string, BookingSeat[]>;
+  concessionsByBookingId: Map<string, BookingConcession[]>;
+}> {
+  const seatsByBookingId = new Map<string, BookingSeat[]>();
+  const concessionsByBookingId = new Map<string, BookingConcession[]>();
+
+  if (bookingIds.length === 0) {
+    return { seatsByBookingId, concessionsByBookingId };
+  }
+
+  const [seatRows, concessionRows] = await Promise.all([
+    db<BookingSeatRow>('booking_seats')
+      .select('*')
+      .whereIn('booking_id', [...bookingIds])
+      .orderBy('seat_code_snapshot', 'asc'),
+    db<BookingConcessionRow>('booking_concessions')
+      .select('*')
+      .whereIn('booking_id', [...bookingIds])
+      .orderBy('id', 'asc'),
+  ]);
+
+  for (const row of seatRows) {
+    const list = seatsByBookingId.get(row.booking_id) ?? [];
+    list.push(mapBookingSeatRow(row));
+    seatsByBookingId.set(row.booking_id, list);
+  }
+
+  for (const row of concessionRows) {
+    const list = concessionsByBookingId.get(row.booking_id) ?? [];
+    list.push(mapBookingConcessionRow(row));
+    concessionsByBookingId.set(row.booking_id, list);
+  }
+
+  return { seatsByBookingId, concessionsByBookingId };
+}
+
+async function assembleSingleBooking(
+  db: Knex | Knex.Transaction,
+  row: BookingRow,
+): Promise<Booking> {
+  const { seatsByBookingId, concessionsByBookingId } = await loadBookingChildrenBatched(db, [
+    row.id,
+  ]);
+  return mapBookingRow(
+    row,
+    seatsByBookingId.get(row.id) ?? [],
+    concessionsByBookingId.get(row.id) ?? [],
+  );
+}
+
+async function loadShowtimeMetadata(
+  db: Knex | Knex.Transaction,
+  showtimeId: string,
+): Promise<ShowtimeMetadataRow | undefined> {
+  return db('showtimes as st')
+    .join('movies as m', 'm.id', 'st.movie_id')
+    .join('cinemas as c', 'c.id', 'st.cinema_id')
+    .join('screens as sc', 'sc.id', 'st.screen_id')
+    .select<ShowtimeMetadataRow>(
+      'st.id',
+      'st.starts_at',
+      'st.status',
+      'm.title as movie_title',
+      'c.name as cinema_name',
+      'sc.name as screen_name',
+    )
+    .where('st.id', showtimeId)
+    .first();
+}
+
+function buildNotificationContext(
+  booking: Booking,
+  showtimeMeta: ShowtimeMetadataRow,
+): BookingNotificationContext {
+  return {
+    bookingCode: booking.bookingCode,
+    customerName: booking.customerName,
+    customerEmail: booking.customerEmail,
+    movieTitle: showtimeMeta.movie_title,
+    cinemaName: showtimeMeta.cinema_name,
+    screenName: showtimeMeta.screen_name,
+    startsAt: toIsoDateTime(showtimeMeta.starts_at),
+    totalAmountVnd: booking.totalAmountVnd,
+    seats: booking.seats.map((seat) => ({
+      seatCode: seat.seatCode,
+      seatType: seat.seatType,
+      unitPriceVnd: seat.unitPriceVnd,
+      ticketQrCode: seat.ticketQrCode,
+    })),
+    cancellationReason: booking.cancellationReason,
+  };
+}
+
+function mergeRequestedConcessions(
+  items: readonly BookingConcessionInput[],
+): Array<{ concessionItemId: string; quantity: number }> {
+  const merged = new Map<string, number>();
+  for (const item of items) {
+    const nextQty = (merged.get(item.concessionItemId) ?? 0) + item.quantity;
+    if (nextQty > 20) {
+      throw new AppError(
+        400,
+        'INVALID_CONCESSION_QUANTITY',
+        'Quantity per concession item must not exceed 20',
+      );
+    }
+    merged.set(item.concessionItemId, nextQty);
+  }
+  return Array.from(merged.entries()).map(([concessionItemId, quantity]) => ({
+    concessionItemId,
+    quantity,
+  }));
+}
+
+/**
+ * Create a Knex-backed repository for bookings, guest ticket lookup, cancellation, and payment webhooks.
+ */
+export function createKnexBookingsRepository(
+  db: Knex,
+  policy: BookingPolicyConfig = DEFAULT_BOOKING_POLICY,
+): BookingsRepository {
+  return {
+    async createPendingBooking(input) {
+      const mergedConcessions = mergeRequestedConcessions(input.concessions);
+
+      return db.transaction(async (trx) => {
+        const now = new Date();
+        const nowIso = now.toISOString();
+
+        const showtime = await trx<ShowtimeForBookingRow>('showtimes')
+          .select('id', 'cinema_id', 'format', 'starts_at', 'status')
+          .where('id', input.showtimeId)
+          .forUpdate()
+          .first();
+
+        if (!showtime) {
+          throw new AppError(404, 'SHOWTIME_NOT_FOUND', 'Showtime not found');
+        }
+        if (showtime.status !== 'on_sale') {
+          throw new AppError(409, 'SHOWTIME_NOT_ON_SALE', 'Showtime is not currently on sale');
+        }
+        if (new Date(showtime.starts_at).getTime() <= now.getTime()) {
+          throw new AppError(409, 'SHOWTIME_ALREADY_STARTED', 'Showtime has already started');
+        }
+
+        const heldSeats = await trx('seat_holds as sh')
+          .join('seats as s', 's.id', 'sh.seat_id')
+          .select<HeldSeatRow[]>(
+            'sh.seat_id',
+            's.seat_code',
+            's.seat_type',
+            'sh.user_id',
+            'sh.expires_at',
+          )
+          .where('sh.showtime_id', input.showtimeId)
+          .andWhere('sh.hold_token', input.holdToken)
+          .andWhere('sh.expires_at', '>', nowIso)
+          .orderBy('s.seat_code', 'asc')
+          .forUpdate();
+
+        if (heldSeats.length === 0) {
+          throw new AppError(
+            409,
+            'SEAT_HOLD_EXPIRED',
+            'Seat hold is invalid or has expired; please select seats again',
+          );
+        }
+
+        for (const held of heldSeats) {
+          if (held.user_id !== null && held.user_id !== input.userId) {
+            throw new AppError(
+              409,
+              'SEAT_HOLD_OWNERSHIP_MISMATCH',
+              'Seat hold belongs to another account',
+            );
+          }
+        }
+
+        const vnDate = getVnDateParts(showtime.starts_at).date;
+        const [pricingRows, holidayRows, concessionRows] = await Promise.all([
+          trx<PricingRuleRow>('pricing_rules')
+            .select(...selectPricingRuleColumns(trx))
+            .where('is_active', true)
+            .andWhere('format', showtime.format)
+            .where((qb) => {
+              qb.whereNull('cinema_id').orWhere('cinema_id', showtime.cinema_id);
+            }),
+          trx('holidays')
+            .select<HolidayRow[]>(trx.raw("to_char(holiday_date, 'YYYY-MM-DD') as holiday_date"))
+            .where('holiday_date', vnDate),
+          mergedConcessions.length > 0
+            ? trx<ConcessionItemRow>('concession_items')
+                .select('id', 'name', 'price_vnd')
+                .whereIn(
+                  'id',
+                  mergedConcessions.map((item) => item.concessionItemId),
+                )
+                .andWhere('is_active', true)
+                .where((qb) => {
+                  qb.whereNull('cinema_id').orWhere('cinema_id', showtime.cinema_id);
+                })
+            : Promise.resolve<ConcessionItemRow[]>([]),
+        ]);
+
+        const pricesByType = resolveShowtimeSeatPricesVnd({
+          cinemaId: showtime.cinema_id,
+          format: showtime.format,
+          startsAt: showtime.starts_at,
+          pricingRules: pricingRows.map(mapPricingRuleRow),
+          holidayDates: new Set(holidayRows.map((row) => toIsoDate(row.holiday_date))),
+        });
+
+        const pricedSeats = heldSeats.map((seat) => {
+          const unitPriceVnd = pricesByType[seat.seat_type];
+          if (unitPriceVnd === undefined) {
+            throw new AppError(
+              422,
+              'PRICING_NOT_CONFIGURED',
+              `Ticket pricing is not configured for ${seat.seat_type} seats`,
+            );
+          }
+          return {
+            seatId: seat.seat_id,
+            seatCode: seat.seat_code,
+            seatType: seat.seat_type,
+            unitPriceVnd,
+          };
+        });
+
+        const concessionMap = new Map(concessionRows.map((row) => [row.id, row]));
+        const pricedConcessions = mergedConcessions.map((item) => {
+          const found = concessionMap.get(item.concessionItemId);
+          if (!found) {
+            throw new AppError(
+              400,
+              'INVALID_CONCESSION_ITEM',
+              'One or more selected concession items are unavailable',
+            );
+          }
+          const unitPriceVnd = Number(found.price_vnd);
+          return {
+            concessionItemId: found.id,
+            itemName: found.name,
+            quantity: item.quantity,
+            unitPriceVnd,
+            lineTotalVnd: unitPriceVnd * item.quantity,
+          };
+        });
+
+        const seatsTotalVnd = pricedSeats.reduce((sum, s) => sum + s.unitPriceVnd, 0);
+        const concessionsTotalVnd = pricedConcessions.reduce((sum, c) => sum + c.lineTotalVnd, 0);
+        const totalAmountVnd = seatsTotalVnd + concessionsTotalVnd;
+
+        if (totalAmountVnd <= 0) {
+          throw new AppError(
+            422,
+            'INVALID_BOOKING_AMOUNT',
+            'Booking total amount must be greater than zero',
+          );
+        }
+
+        const earliestHoldExpiryMs = Math.min(
+          ...heldSeats.map((seat) => new Date(seat.expires_at).getTime()),
+        );
+        const paymentExpiresAtIso = new Date(earliestHoldExpiryMs).toISOString();
+
+        const generatedGuestToken = input.userId ? null : generateGuestManageToken();
+
+        let insertedBooking: BookingRow | undefined;
+        for (let attempt = 0; attempt < MAX_BOOKING_CODE_ATTEMPTS; attempt += 1) {
+          const bookingCode = generateBookingCode();
+          try {
+            const [row] = await trx<BookingRow>('bookings')
+              .insert({
+                booking_code: bookingCode,
+                showtime_id: input.showtimeId,
+                cinema_id: showtime.cinema_id,
+                user_id: input.userId ?? null,
+                customer_name: input.customerName,
+                customer_email: input.customerEmail,
+                customer_phone: input.customerPhone,
+                guest_manage_token_hash: generatedGuestToken?.tokenHash ?? null,
+                status: 'pending_payment',
+                seats_total_vnd: seatsTotalVnd,
+                concessions_total_vnd: concessionsTotalVnd,
+                total_amount_vnd: totalAmountVnd,
+                payment_expires_at: paymentExpiresAtIso,
+              })
+              .returning('*');
+            insertedBooking = row;
+            break;
+          } catch (err) {
+            const pgErr = getPgErrorInfo(err);
+            if (
+              pgErr.code === '23505' &&
+              pgErr.constraint?.includes('booking_code') &&
+              attempt < MAX_BOOKING_CODE_ATTEMPTS - 1
+            ) {
+              continue;
+            }
+            throw err;
+          }
+        }
+
+        if (!insertedBooking) {
+          throw new Error('Failed to insert booking row');
+        }
+
+        let insertedSeats: BookingSeatRow[];
+        try {
+          insertedSeats = await trx<BookingSeatRow>('booking_seats')
+            .insert(
+              pricedSeats.map((seat) => ({
+                booking_id: insertedBooking.id,
+                showtime_id: input.showtimeId,
+                seat_id: seat.seatId,
+                seat_code_snapshot: seat.seatCode,
+                seat_type_snapshot: seat.seatType,
+                unit_price_vnd: seat.unitPriceVnd,
+                status: 'pending_payment',
+              })),
+            )
+            .returning('*');
+        } catch (err) {
+          const pgErr = getPgErrorInfo(err);
+          if (pgErr.code === '23505') {
+            throw new AppError(
+              409,
+              'SEAT_ALREADY_BOOKED',
+              'One or more selected seats are no longer available',
+            );
+          }
+          throw err;
+        }
+
+        const insertedConcessions =
+          pricedConcessions.length > 0
+            ? await trx<BookingConcessionRow>('booking_concessions')
+                .insert(
+                  pricedConcessions.map((item) => ({
+                    booking_id: insertedBooking.id,
+                    concession_item_id: item.concessionItemId,
+                    item_name_snapshot: item.itemName,
+                    quantity: item.quantity,
+                    unit_price_vnd: item.unitPriceVnd,
+                    line_total_vnd: item.lineTotalVnd,
+                  })),
+                )
+                .returning('*')
+            : [];
+
+        await trx('seat_holds')
+          .where('showtime_id', input.showtimeId)
+          .andWhere('hold_token', input.holdToken)
+          .del();
+
+        const sortedSeats = insertedSeats
+          .map(mapBookingSeatRow)
+          .sort((a, b) => a.seatCode.localeCompare(b.seatCode));
+
+        return {
+          booking: mapBookingRow(
+            insertedBooking,
+            sortedSeats,
+            insertedConcessions.map(mapBookingConcessionRow),
+          ),
+          guestManageToken: generatedGuestToken?.rawToken ?? null,
+        };
+      });
+    },
+
+    async attachPaymentSession(bookingId, paymentTransactionId, paymentExpiresAt) {
+      const [updated] = await db<BookingRow>('bookings')
+        .where('id', bookingId)
+        .andWhere('status', 'pending_payment')
+        .update({
+          payment_transaction_id: paymentTransactionId,
+          payment_expires_at: paymentExpiresAt,
+          updated_at: db.fn.now(),
+        })
+        .returning('*');
+
+      if (!updated) {
+        throw new AppError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
+      }
+
+      return assembleSingleBooking(db, updated);
+    },
+
+    async markBookingPaymentInitFailed(bookingId, reason) {
+      await db.transaction(async (trx) => {
+        const updated = await trx<BookingRow>('bookings')
+          .where('id', bookingId)
+          .andWhere('status', 'pending_payment')
+          .update({
+            status: 'cancelled',
+            cancelled_at: trx.fn.now(),
+            cancellation_reason: reason.slice(0, 255),
+            updated_at: trx.fn.now(),
+          })
+          .returning('id');
+
+        if (updated.length > 0) {
+          await trx('booking_seats')
+            .where('booking_id', bookingId)
+            .andWhere('status', 'pending_payment')
+            .update({ status: 'cancelled' });
+        }
+      });
+    },
+
+    async listBookings(input) {
+      const { query } = input;
+      const offset = (query.page - 1) * query.pageSize;
+
+      const applyFilters = (qb: Knex.QueryBuilder) => {
+        if (input.actorRole === 'customer') {
+          qb.where('user_id', input.actorUserId);
+        } else if (input.actorRole === 'staff' || input.actorRole === 'manager') {
+          qb.where('cinema_id', input.scopedCinemaId);
+        } else if (query.cinemaId) {
+          qb.where('cinema_id', query.cinemaId);
+        }
+
+        if (query.showtimeId) {
+          qb.andWhere('showtime_id', query.showtimeId);
+        }
+        if (query.status) {
+          qb.andWhere('status', query.status);
+        }
+        if (query.bookingCode) {
+          qb.andWhere('booking_code', query.bookingCode);
+        }
+      };
+
+      const [countRow, rows] = await Promise.all([
+        db('bookings').modify(applyFilters).count<{ count: string | number }>('* as count').first(),
+        db<BookingRow>('bookings')
+          .select<BookingRow[]>('*')
+          .modify(applyFilters)
+          .orderBy('created_at', 'desc')
+          .orderBy('id', 'desc')
+          .limit(query.pageSize)
+          .offset(offset) as Promise<BookingRow[]>,
+      ]);
+
+      const totalItems = Number(countRow?.count ?? 0);
+      const { seatsByBookingId, concessionsByBookingId } = await loadBookingChildrenBatched(
+        db,
+        rows.map((row) => row.id),
+      );
+
+      return {
+        data: rows.map((row) =>
+          mapBookingRow(
+            row,
+            seatsByBookingId.get(row.id) ?? [],
+            concessionsByBookingId.get(row.id) ?? [],
+          ),
+        ),
+        pagination: buildPaginationMeta(query.page, query.pageSize, totalItems),
+      };
+    },
+
+    async getBookingByCode(bookingCode, access) {
+      const query = db<BookingRow>('bookings').select('*').where('booking_code', bookingCode);
+
+      if (access.role === 'customer') {
+        query.andWhere('user_id', access.userId);
+      } else if (access.role === 'staff' || access.role === 'manager') {
+        if (!access.cinemaId) {
+          return null;
+        }
+        query.andWhere('cinema_id', access.cinemaId);
+      }
+
+      const row = await query.first();
+      if (!row) {
+        return null;
+      }
+
+      return assembleSingleBooking(db, row);
+    },
+
+    async lookupPublicBooking(bookingCode, guestManageToken) {
+      const row = await db<BookingRow>('bookings')
+        .select('*')
+        .where('booking_code', bookingCode)
+        .first();
+
+      if (!row) {
+        return null;
+      }
+
+      if (guestManageToken !== undefined) {
+        if (
+          !row.guest_manage_token_hash ||
+          !verifyGuestManageToken(guestManageToken, row.guest_manage_token_hash)
+        ) {
+          return null;
+        }
+      }
+
+      const booking = await assembleSingleBooking(db, row);
+      return {
+        bookingCode: booking.bookingCode,
+        showtimeId: booking.showtimeId,
+        cinemaId: booking.cinemaId,
+        status: booking.status,
+        maskedCustomerName: maskCustomerName(booking.customerName),
+        maskedCustomerEmail: maskCustomerEmail(booking.customerEmail),
+        maskedCustomerPhone: maskCustomerPhone(booking.customerPhone),
+        seatsTotalVnd: booking.seatsTotalVnd,
+        concessionsTotalVnd: booking.concessionsTotalVnd,
+        totalAmountVnd: booking.totalAmountVnd,
+        confirmedAt: booking.confirmedAt,
+        seats: booking.seats,
+        concessions: booking.concessions,
+      };
+    },
+
+    async cancelBooking(input) {
+      return db.transaction(async (trx) => {
+        const bookingRow = await trx<BookingRow>('bookings')
+          .select('*')
+          .where('booking_code', input.bookingCode)
+          .forUpdate()
+          .first();
+
+        if (!bookingRow) {
+          throw new AppError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
+        }
+
+        if (input.actor) {
+          const { role, userId, cinemaId } = input.actor;
+          if (role === 'staff') {
+            throw new AppError(
+              403,
+              'AUTH_FORBIDDEN_ROLE',
+              'Staff accounts are not permitted to cancel bookings',
+            );
+          }
+          if (role === 'customer' && bookingRow.user_id !== userId) {
+            throw new AppError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
+          }
+          if (role === 'manager') {
+            if (!cinemaId) {
+              throw new AppError(
+                403,
+                'AUTH_CINEMA_SCOPE_REQUIRED',
+                'Assigned cinema scope is required',
+              );
+            }
+            if (bookingRow.cinema_id !== cinemaId) {
+              throw new AppError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
+            }
+          }
+        } else {
+          if (
+            bookingRow.user_id !== null ||
+            !bookingRow.guest_manage_token_hash ||
+            typeof input.guestManageToken !== 'string' ||
+            !verifyGuestManageToken(input.guestManageToken, bookingRow.guest_manage_token_hash)
+          ) {
+            throw new AppError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
+          }
+        }
+
+        const [showtimeMeta, seatRows] = await Promise.all([
+          loadShowtimeMetadata(trx, bookingRow.showtime_id),
+          trx<BookingSeatRow>('booking_seats')
+            .select('*')
+            .where('booking_id', bookingRow.id)
+            .orderBy('seat_code_snapshot', 'asc'),
+        ]);
+
+        if (!showtimeMeta) {
+          throw new AppError(404, 'SHOWTIME_NOT_FOUND', 'Showtime not found');
+        }
+
+        const hasCheckedInSeat = seatRows.some((seat) => seat.checked_in_at !== null);
+        const decision = evaluateBookingCancellationPolicy({
+          bookingStatus: bookingRow.status,
+          showtimeStatus: showtimeMeta.status,
+          showtimeStartsAt: showtimeMeta.starts_at,
+          hasCheckedInSeat,
+          minHoursBeforeShowtime: policy.cancelMinHoursBeforeShowtime,
+        });
+
+        if (!decision.allowed) {
+          throw new AppError(409, decision.code, decision.message);
+        }
+
+        const reason = input.reason?.trim() || 'Cancelled by customer';
+        const [updatedRow] = await trx<BookingRow>('bookings')
+          .where('id', bookingRow.id)
+          .update({
+            status: 'cancelled',
+            cancelled_at: trx.fn.now(),
+            cancellation_reason: reason,
+            updated_at: trx.fn.now(),
+          })
+          .returning('*');
+
+        if (!updatedRow) {
+          throw new AppError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
+        }
+
+        await trx('booking_seats').where('booking_id', bookingRow.id).update({
+          status: 'cancelled',
+        });
+
+        const booking = await assembleSingleBooking(trx, updatedRow);
+        return {
+          booking,
+          notificationContext: buildNotificationContext(booking, showtimeMeta),
+        };
+      });
+    },
+
+    async processPaymentWebhook(payload) {
+      return db.transaction(async (trx) => {
+        const bookingRow = await trx<BookingRow>('bookings')
+          .select('*')
+          .where('id', payload.bookingId)
+          .forUpdate()
+          .first();
+
+        if (!bookingRow || bookingRow.booking_code !== payload.bookingCode) {
+          throw new AppError(404, 'BOOKING_NOT_FOUND', 'Referenced booking not found');
+        }
+
+        if (Number(bookingRow.total_amount_vnd) !== payload.amountVnd) {
+          throw new AppError(
+            400,
+            'PAYMENT_AMOUNT_MISMATCH',
+            'Webhook payment amount does not match booking total',
+          );
+        }
+
+        const claimedResult = await trx.raw<{ rows: Array<{ event_id: string }> }>(
+          `
+            INSERT INTO processed_webhook_events (event_id, source_service, event_type, booking_id)
+            VALUES (?, 'payment', ?, ?)
+            ON CONFLICT (event_id) DO NOTHING
+            RETURNING event_id
+          `,
+          [payload.eventId, payload.eventType, bookingRow.id],
+        );
+
+        if (claimedResult.rows.length === 0) {
+          return {
+            status: 'duplicate',
+            eventId: payload.eventId,
+          };
+        }
+
+        if (payload.eventType === 'payment.succeeded' && payload.status === 'succeeded') {
+          if (bookingRow.status !== 'pending_payment') {
+            const currentBooking = await assembleSingleBooking(trx, bookingRow);
+            return {
+              status: 'processed',
+              eventId: payload.eventId,
+              transition: 'noop',
+              booking: currentBooking,
+            };
+          }
+
+          const [updatedBooking] = await trx<BookingRow>('bookings')
+            .where('id', bookingRow.id)
+            .update({
+              status: 'confirmed',
+              payment_transaction_id: payload.transactionId,
+              confirmed_at: payload.occurredAt,
+              updated_at: trx.fn.now(),
+            })
+            .returning('*');
+
+          if (!updatedBooking) {
+            throw new AppError(404, 'BOOKING_NOT_FOUND', 'Referenced booking not found');
+          }
+
+          const seatRows = await trx<BookingSeatRow>('booking_seats')
+            .select('*')
+            .where('booking_id', bookingRow.id)
+            .orderBy('seat_code_snapshot', 'asc');
+
+          for (const seat of seatRows) {
+            const qrCode =
+              seat.ticket_qr_code ??
+              buildTicketQrCode(bookingRow.booking_code, seat.seat_code_snapshot);
+            await trx('booking_seats').where('id', seat.id).update({
+              status: 'confirmed',
+              ticket_qr_code: qrCode,
+            });
+          }
+
+          const [booking, showtimeMeta] = await Promise.all([
+            assembleSingleBooking(trx, updatedBooking),
+            loadShowtimeMetadata(trx, updatedBooking.showtime_id),
+          ]);
+
+          return {
+            status: 'processed',
+            eventId: payload.eventId,
+            transition: 'confirmed',
+            booking,
+            ...(showtimeMeta
+              ? { notificationContext: buildNotificationContext(booking, showtimeMeta) }
+              : {}),
+          };
+        }
+
+        if (payload.eventType === 'payment.failed' || payload.eventType === 'payment.cancelled') {
+          if (bookingRow.status !== 'pending_payment') {
+            const currentBooking = await assembleSingleBooking(trx, bookingRow);
+            return {
+              status: 'processed',
+              eventId: payload.eventId,
+              transition: 'noop',
+              booking: currentBooking,
+            };
+          }
+
+          const reason =
+            payload.failureReason?.trim() ||
+            (payload.eventType === 'payment.cancelled'
+              ? 'Payment cancelled by customer'
+              : 'Payment failed');
+
+          const [updatedBooking] = await trx<BookingRow>('bookings')
+            .where('id', bookingRow.id)
+            .update({
+              status: 'cancelled',
+              payment_transaction_id: payload.transactionId,
+              cancelled_at: payload.occurredAt,
+              cancellation_reason: reason.slice(0, 255),
+              updated_at: trx.fn.now(),
+            })
+            .returning('*');
+
+          if (!updatedBooking) {
+            throw new AppError(404, 'BOOKING_NOT_FOUND', 'Referenced booking not found');
+          }
+
+          await trx('booking_seats').where('booking_id', bookingRow.id).update({
+            status: 'cancelled',
+          });
+
+          const booking = await assembleSingleBooking(trx, updatedBooking);
+          return {
+            status: 'processed',
+            eventId: payload.eventId,
+            transition: payload.eventType === 'payment.cancelled' ? 'cancelled' : 'failed',
+            booking,
+          };
+        }
+
+        if (payload.eventType === 'payment.refunded') {
+          if (bookingRow.status !== 'confirmed' && bookingRow.status !== 'cancelled') {
+            const currentBooking = await assembleSingleBooking(trx, bookingRow);
+            return {
+              status: 'processed',
+              eventId: payload.eventId,
+              transition: 'noop',
+              booking: currentBooking,
+            };
+          }
+
+          const [updatedBooking] = await trx<BookingRow>('bookings')
+            .where('id', bookingRow.id)
+            .update({
+              status: 'refunded',
+              updated_at: trx.fn.now(),
+            })
+            .returning('*');
+
+          if (!updatedBooking) {
+            throw new AppError(404, 'BOOKING_NOT_FOUND', 'Referenced booking not found');
+          }
+
+          await trx('booking_seats').where('booking_id', bookingRow.id).update({
+            status: 'refunded',
+          });
+
+          const booking = await assembleSingleBooking(trx, updatedBooking);
+          return {
+            status: 'processed',
+            eventId: payload.eventId,
+            transition: 'refunded',
+            booking,
+          };
+        }
+
+        const currentBooking = await assembleSingleBooking(trx, bookingRow);
+        return {
+          status: 'processed',
+          eventId: payload.eventId,
+          transition: 'noop',
+          booking: currentBooking,
+        };
+      });
+    },
+  };
+}
