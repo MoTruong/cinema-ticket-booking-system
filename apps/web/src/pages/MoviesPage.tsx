@@ -1,18 +1,11 @@
 import { useSearchParams } from 'react-router';
-import {
-  CINEMAS,
-  MOVIES,
-  SCREEN_FORMATS,
-  SHOWTIME_DATES,
-  filterShowtimes,
-  foldVietnamese,
-  searchMovies,
-} from '@/data/catalog.mock';
+import { SCREEN_FORMATS } from '@/data/catalog.mock';
+import { useCinemasQuery, useMovieAutocompleteQuery, useMoviesQuery } from '@/hooks/use-catalog';
+import { nextVnDates } from '@/lib/vn-time';
 import { MoviesView, type MovieFilterKey } from './MoviesView';
 
-const PAGE_SIZE = 4;
+const PAGE_SIZE = 8;
 
-// shortcut: filters the in-memory catalog; S2-16 moves this to useMovies / useShowtimes with the same URL params
 export function Component() {
   const [params, setParams] = useSearchParams();
   const q = params.get('q') ?? '';
@@ -22,6 +15,7 @@ export function Component() {
     format: params.get('format') ?? '',
     timeSlot: params.get('timeSlot') ?? '',
   };
+  const page = Math.max(1, Number(params.get('page')) || 1);
 
   const update = (changes: Record<string, string>) =>
     setParams(
@@ -34,37 +28,40 @@ export function Component() {
         if (!('page' in changes)) next.delete('page');
         return next;
       },
-      { replace: true },
+      { replace: false },
     );
 
-  const showtimeFilter = Object.values(filters).some(Boolean);
-  const movieIdsWithShowtimes = new Set(filterShowtimes(filters).map((s) => s.movieId));
-  const needle = foldVietnamese(q);
-  const matched = MOVIES.filter(
-    (m) =>
-      foldVietnamese(m.title).includes(needle) &&
-      (!showtimeFilter || movieIdsWithShowtimes.has(m.id)),
-  );
+  const moviesQuery = useMoviesQuery({
+    q: q || undefined,
+    cinemaId: filters.cinemaId || undefined,
+    date: filters.date || undefined,
+    format: filters.format || undefined,
+    timeSlot: filters.timeSlot || undefined,
+    page,
+    limit: PAGE_SIZE,
+  });
+  const autocompleteQuery = useMovieAutocompleteQuery(q);
+  const cinemasQuery = useCinemasQuery();
 
-  const totalPages = Math.max(1, Math.ceil(matched.length / PAGE_SIZE));
-  const page = Math.min(Math.max(1, Number(params.get('page')) || 1), totalPages);
+  const items = moviesQuery.data?.items ?? [];
+  const meta = moviesQuery.data?.meta;
 
   return (
     <MoviesView
       search={q}
       onSearchChange={(value) => update({ q: value })}
-      suggestions={searchMovies(q)}
+      suggestions={autocompleteQuery.data ?? []}
       onPickMovie={(movie) => update({ q: movie.title })}
       filters={filters}
       onFilterChange={(key, value) => update({ [key]: value })}
-      onClearFilters={() => setParams({}, { replace: true })}
-      cinemas={CINEMAS}
-      dates={SHOWTIME_DATES}
+      onClearFilters={() => setParams({}, { replace: false })}
+      cinemas={cinemasQuery.data ?? []}
+      dates={nextVnDates(7)}
       formats={SCREEN_FORMATS}
-      movies={matched.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)}
-      totalMovies={matched.length}
+      movies={items}
+      totalMovies={meta?.total ?? items.length}
       page={page}
-      totalPages={totalPages}
+      totalPages={Math.max(1, meta?.totalPages ?? 1)}
       onPageChange={(p) => update({ page: p > 1 ? String(p) : '' })}
     />
   );
