@@ -4,12 +4,7 @@ import { MainLayout } from '@/layouts/MainLayout';
 import { RootLayout } from '@/layouts/RootLayout';
 import { createPlaceholderComponent } from '@/pages/PlaceholderPage';
 import { RouteErrorPage } from '@/pages/RouteErrorPage';
-import {
-  bookingShowtimeLoader,
-  guestOnlyLoader,
-  requireAuthLoader,
-  rootAuthLoader,
-} from '@/routes/loaders';
+import { guestOnlyLoader, requireAuthLoader, rootAuthLoader } from '@/routes/loaders';
 
 /** Application Data Router using React Router 8 nested route objects, loaders, and lazy chunks. */
 export const router = createBrowserRouter([
@@ -33,12 +28,7 @@ export const router = createBrowserRouter([
           },
           {
             path: 'movies/:movieId',
-            lazy: async () => ({
-              Component: createPlaceholderComponent(
-                'Chi tiết phim',
-                'Màn hình chi tiết phim và lịch chiếu theo rạp đang được hoàn thiện ở S2-13.',
-              ),
-            }),
+            lazy: () => import('@/pages/MovieDetailPage'),
           },
           {
             path: 'showtimes',
@@ -50,7 +40,8 @@ export const router = createBrowserRouter([
           },
           {
             path: 'booking/:showtimeId',
-            loader: bookingShowtimeLoader,
+            // shortcut: loader tạm gỡ vì ShowtimesPage còn dùng id mock (API trả 400);
+            // gắn lại bookingShowtimeLoader khi lịch chiếu chuyển sang GET /showtimes thật
             lazy: () => import('@/layouts/BookingLayout'),
             children: [
               { index: true, element: <Navigate to="seats" replace /> },
