@@ -1,4 +1,4 @@
-import { selectSubtotal, type BookingState, type SeatType } from '@/contexts/booking-reducer';
+import { selectSubtotal, type BookingState, type SeatType } from '../contexts/booking-reducer';
 
 // Display order and noun in the summary sentence ("2 ghế VIP, 1 ghế thường")
 const SEAT_NOUNS: [SeatType, string][] = [
