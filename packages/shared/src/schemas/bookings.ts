@@ -110,6 +110,13 @@ export const CreateBookingResponseSchema = z
   .object({
     booking: BookingSchema,
     paymentUrl: UrlSchema.nullable(),
+    paymentCheckoutToken: z.string().min(16).max(256).nullable().optional().openapi({
+      description: 'Opaque per-session checkout bearer capability returned by Payment Service',
+    }),
+    guestManageToken: z.string().min(16).max(256).nullable().optional().openapi({
+      description:
+        'One-time opaque token for guest booking management and cancellation (null for authenticated customers)',
+    }),
   })
   .openapi('CreateBookingResponse');
 

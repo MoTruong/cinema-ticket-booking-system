@@ -3,13 +3,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app.js';
 import { loadAuthConfig } from './auth/config.js';
-import { parseApiEnv, parseSeatHoldPolicy } from './config/env.js';
+import { parseApiEnv, parseBookingPolicy, parseSeatHoldPolicy } from './config/env.js';
 import { createDbClient } from './db/client.js';
 import { API_SERVICE_NAME, createLogger } from './lib/logger.js';
 import {
   createHttpNotificationClient,
   loadNotificationClientConfig,
 } from './lib/notification-client.js';
+import { createHttpPaymentClient, loadPaymentClientConfig } from './lib/payment-client.js';
+import { loadPaymentWebhookConfig } from './lib/payment-webhook.js';
 
 export interface StartedApiServer {
   server: Server;
@@ -25,8 +27,10 @@ export async function startServer(
   const env = parseApiEnv(envMap);
   const authConfig = loadAuthConfig(envMap);
   const seatHoldPolicy = parseSeatHoldPolicy(envMap);
-  const notificationConfig = loadNotificationClientConfig(envMap);
-  const notificationClient = createHttpNotificationClient(notificationConfig);
+  const bookingPolicy = parseBookingPolicy(envMap);
+  const paymentWebhookConfig = loadPaymentWebhookConfig(envMap);
+  const paymentClient = createHttpPaymentClient(loadPaymentClientConfig(envMap));
+  const notificationClient = createHttpNotificationClient(loadNotificationClientConfig(envMap));
   const logger = createLogger({ level: env.logLevel });
   const database = createDbClient(env.nodeEnv, envMap);
 
@@ -35,11 +39,14 @@ export async function startServer(
 
     const app = createApp({
       env,
+      authConfig,
+      seatHoldPolicy,
+      bookingPolicy,
+      paymentWebhookConfig,
+      paymentClient,
+      notificationClient,
       logger,
       database,
-      authConfig,
-      notificationClient,
-      seatHoldPolicy,
     });
     const server = await new Promise<Server>((resolve, reject) => {
       const listening = app.listen(env.port, '0.0.0.0', () => {

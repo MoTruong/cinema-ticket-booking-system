@@ -1,0 +1,179 @@
+import { z } from 'zod';
+import { parsePositiveInt, requireEnv, type EnvMap } from '../db/config.js';
+import { AppError } from './errors.js';
+
+export const DEFAULT_PAYMENT_HTTP_TIMEOUT_MS = 5_000;
+export const MAX_PAYMENT_HTTP_TIMEOUT_MS = 30_000;
+
+const API_KEY_PATTERN = /^[!-~]{16,}$/;
+
+export interface PaymentClientConfig {
+  baseUrl: string;
+  publicBaseUrl: string;
+  internalApiKey: string;
+  timeoutMs: number;
+}
+
+export interface CreatePaymentSessionInput {
+  bookingId: string;
+  bookingCode: string;
+  amountVnd: number;
+  idempotencyKey: string;
+  requestId?: string;
+}
+
+export interface CreatedPaymentSessionResult {
+  paymentId: string;
+  status: string;
+  expiresAt: string;
+  checkoutToken: string;
+  paymentUrl: string;
+}
+
+export interface PaymentClient {
+  createSession(input: CreatePaymentSessionInput): Promise<CreatedPaymentSessionResult>;
+}
+
+const PaymentServiceSessionResponseSchema = z.object({
+  paymentId: z.uuid(),
+  status: z.string().min(1),
+  expiresAt: z.iso.datetime({ offset: true }),
+  checkoutToken: z.string().min(16),
+});
+
+function parseHttpBaseUrl(rawUrl: string, envName: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    throw new Error(`Invalid environment variable ${envName}: must be a valid URL`);
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(`Invalid environment variable ${envName}: must use http or https protocol`);
+  }
+
+  return parsed.origin + parsed.pathname.replace(/\/+$/, '');
+}
+
+/**
+ * Load and fail-fast validate S2S client configuration for calling services/payment.
+ */
+export function loadPaymentClientConfig(env: EnvMap = process.env): PaymentClientConfig {
+  const baseUrl = parseHttpBaseUrl(requireEnv(env, 'PAYMENT_SERVICE_URL'), 'PAYMENT_SERVICE_URL');
+  const rawPublicBaseUrl = env.PAYMENT_PUBLIC_URL?.trim();
+  const publicBaseUrl = rawPublicBaseUrl
+    ? parseHttpBaseUrl(rawPublicBaseUrl, 'PAYMENT_PUBLIC_URL')
+    : baseUrl;
+
+  const internalApiKey = requireEnv(env, 'INTERNAL_API_KEY');
+  if (!API_KEY_PATTERN.test(internalApiKey)) {
+    throw new Error(
+      'Invalid environment variable INTERNAL_API_KEY: must be at least 16 visible ASCII characters',
+    );
+  }
+
+  const timeoutMs = parsePositiveInt(
+    env.PAYMENT_HTTP_TIMEOUT_MS,
+    DEFAULT_PAYMENT_HTTP_TIMEOUT_MS,
+    'PAYMENT_HTTP_TIMEOUT_MS',
+  );
+  if (timeoutMs > MAX_PAYMENT_HTTP_TIMEOUT_MS) {
+    throw new Error(
+      `Invalid environment variable PAYMENT_HTTP_TIMEOUT_MS: must not exceed ${MAX_PAYMENT_HTTP_TIMEOUT_MS}ms`,
+    );
+  }
+
+  return {
+    baseUrl,
+    publicBaseUrl,
+    internalApiKey,
+    timeoutMs,
+  };
+}
+
+/**
+ * Create an HTTP client that calls services/payment with X-API-Key, Idempotency-Key,
+ * X-Request-ID correlation, and a strict AbortSignal timeout.
+ */
+export function createHttpPaymentClient(
+  config: PaymentClientConfig,
+  fetchImpl: typeof fetch = fetch,
+): PaymentClient {
+  const endpointUrl = `${config.baseUrl}/payments/sessions`;
+
+  return {
+    async createSession(input: CreatePaymentSessionInput): Promise<CreatedPaymentSessionResult> {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-API-Key': config.internalApiKey,
+        'Idempotency-Key': input.idempotencyKey,
+      };
+      if (input.requestId) {
+        headers['X-Request-ID'] = input.requestId;
+      }
+
+      let response: Response;
+      try {
+        response = await fetchImpl(endpointUrl, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            bookingId: input.bookingId,
+            bookingCode: input.bookingCode,
+            amount: input.amountVnd,
+            currency: 'VND',
+          }),
+          redirect: 'error',
+          signal: AbortSignal.timeout(config.timeoutMs),
+        });
+      } catch (err) {
+        if (err instanceof Error && err.name === 'TimeoutError') {
+          throw new AppError(504, 'PAYMENT_SERVICE_TIMEOUT', 'Payment service timed out');
+        }
+        throw new AppError(
+          502,
+          'PAYMENT_SERVICE_UNAVAILABLE',
+          'Unable to initiate payment session',
+        );
+      }
+
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined);
+        throw new AppError(
+          502,
+          'PAYMENT_SERVICE_UNAVAILABLE',
+          'Unable to initiate payment session',
+        );
+      }
+
+      let parsedJson: unknown;
+      try {
+        parsedJson = await response.json();
+      } catch {
+        throw new AppError(
+          502,
+          'PAYMENT_SERVICE_UNAVAILABLE',
+          'Unable to initiate payment session',
+        );
+      }
+
+      const parsed = PaymentServiceSessionResponseSchema.safeParse(parsedJson);
+      if (!parsed.success) {
+        throw new AppError(
+          502,
+          'PAYMENT_SERVICE_UNAVAILABLE',
+          'Unable to initiate payment session',
+        );
+      }
+
+      return {
+        paymentId: parsed.data.paymentId,
+        status: parsed.data.status,
+        expiresAt: parsed.data.expiresAt,
+        checkoutToken: parsed.data.checkoutToken,
+        paymentUrl: `${config.publicBaseUrl}/payments/sessions/${parsed.data.paymentId}/checkout`,
+      };
+    },
+  };
+}
