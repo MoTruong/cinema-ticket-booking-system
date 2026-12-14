@@ -4,6 +4,7 @@ import express, { type Express } from 'express';
 import type { Knex } from 'knex';
 import type { Logger } from 'pino';
 import type { AuthConfig } from './auth/config.js';
+import { createKnexAuthRepository, type AuthRepository } from './auth/repository.js';
 import type { ApiEnv, BookingPolicyConfig, SeatHoldPolicyConfig } from './config/env.js';
 import { createDocsRouter, loadOpenApiDocument, type OpenApiDocument } from './docs/openapi.js';
 import { createCorsMiddleware } from './lib/cors.js';
@@ -15,13 +16,17 @@ import type { PaymentWebhookConfig } from './lib/payment-webhook.js';
 import { createGlobalRateLimiter, createSecurityHeadersMiddleware } from './lib/security.js';
 import { createKnexBookingsRepository, type BookingsRepository } from './repositories/bookings.js';
 import {
+  createKnexAdminCatalogRepository,
   createKnexPublicCatalogRepositories,
+  type AdminCatalogRepository,
   type PublicCatalogRepositories,
 } from './repositories/index.js';
 import {
   createKnexSeatHoldsShowtimesRepository,
   type SeatHoldsShowtimesRepository,
 } from './repositories/seat-holds-showtimes.js';
+import { createAdminCatalogRouter } from './routes/admin-catalog.js';
+import { createAuthRouter, type AuthRateLimitConfig } from './routes/auth.js';
 import { createBookingsRouter } from './routes/bookings.js';
 import { createHealthRouter, type HealthDatabase } from './routes/health.js';
 import { createPublicCatalogRouter } from './routes/public-catalog.js';
@@ -34,16 +39,21 @@ export const API_SERVICE_VERSION = '0.1.0';
 
 export interface CreateAppOptions {
   env: ApiEnv;
-  authConfig?: AuthConfig;
   logger?: Logger;
   database?: Knex | HealthDatabase;
+  authConfig?: AuthConfig;
+  authRepository?: AuthRepository;
+  notificationClient?: NotificationClient;
+  authRateLimits?: AuthRateLimitConfig;
+  authBcryptRounds?: number;
+  authClock?: () => Date;
   catalogRepositories?: PublicCatalogRepositories;
+  adminCatalogRepository?: AdminCatalogRepository;
   seatHoldsShowtimesRepo?: SeatHoldsShowtimesRepository;
   seatHoldPolicy?: SeatHoldPolicyConfig;
   bookingsRepo?: BookingsRepository;
   bookingPolicy?: BookingPolicyConfig;
   paymentClient?: PaymentClient;
-  notificationClient?: NotificationClient;
   paymentWebhookConfig?: PaymentWebhookConfig;
   openApiDocument?: OpenApiDocument;
   registerRoutes?: (app: Express) => void;
@@ -110,6 +120,28 @@ export function createApp(options: CreateAppOptions): Express {
     }),
   );
 
+  const authRepository =
+    options.authRepository ??
+    (options.database && isKnexClient(options.database)
+      ? createKnexAuthRepository(options.database)
+      : undefined);
+
+  if (options.authConfig && authRepository) {
+    app.use(
+      '/api/v1/auth',
+      createAuthRouter({
+        authConfig: options.authConfig,
+        repository: authRepository,
+        notificationClient: options.notificationClient,
+        logger,
+        spaBaseUrl: env.corsOrigins[0] ?? 'http://localhost:5173',
+        rateLimits: options.authRateLimits,
+        bcryptRounds: options.authBcryptRounds,
+        now: options.authClock,
+      }),
+    );
+  }
+
   const catalogRepositories =
     options.catalogRepositories ??
     (options.database && isKnexClient(options.database)
@@ -118,6 +150,16 @@ export function createApp(options: CreateAppOptions): Express {
 
   if (catalogRepositories) {
     app.use('/api/v1', createPublicCatalogRouter(catalogRepositories));
+  }
+
+  const adminCatalogRepository =
+    options.adminCatalogRepository ??
+    (options.database && isKnexClient(options.database)
+      ? createKnexAdminCatalogRepository(options.database)
+      : undefined);
+
+  if (adminCatalogRepository && options.authConfig) {
+    app.use('/api/v1', createAdminCatalogRouter(adminCatalogRepository, options.authConfig));
   }
 
   const seatHoldsShowtimesRepo =
