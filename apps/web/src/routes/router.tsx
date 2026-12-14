@@ -1,6 +1,6 @@
 import { createBrowserRouter, Navigate } from 'react-router';
 import { AUTH_VIEWS, AuthRedirect } from '@/components/auth/AuthModal';
-import { MainLayout } from '@/layouts/MainLayout';
+import { MainLayout, type FullBleedHandle } from '@/layouts/MainLayout';
 import { RootLayout } from '@/layouts/RootLayout';
 import { RouteErrorPage } from '@/pages/RouteErrorPage';
 
@@ -38,7 +38,11 @@ export const router = createBrowserRouter([
           {
             path: 'booking/:showtimeId',
             lazy: () => import('@/layouts/BookingLayout'),
-            children: [{ path: 'seats', lazy: () => import('@/pages/SeatSelectionPage') }],
+            handle: { fullBleed: true } satisfies FullBleedHandle,
+            children: [
+              { index: true, element: <Navigate to="seats" replace /> },
+              { path: 'seats', lazy: () => import('@/pages/SeatSelectionPage') },
+            ],
           },
           {
             path: 'account',
