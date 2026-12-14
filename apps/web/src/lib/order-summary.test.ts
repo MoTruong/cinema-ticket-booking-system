@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { initialBookingState, type BookingState, type SeatType } from '@/contexts/booking-reducer';
+import { initialBookingState, type BookingState, type SeatType } from '../contexts/booking-reducer';
 import { summarizeOrder } from './order-summary';
 
 const seat = (code: string, type: SeatType, unitPrice: number) => ({

@@ -61,7 +61,11 @@ interface LegendItemProps {
 function LegendItem({ type, state, label, price }: LegendItemProps) {
   return (
     <div className="flex items-center gap-1.5">
-      <SeatImage type={type} state={state} className={type === 'couple' ? 'h-[26px] w-12' : 'h-[26px] w-[26px]'} />
+      <SeatImage
+        type={type}
+        state={state}
+        className={type === 'couple' ? 'h-[26px] w-12' : 'h-[26px] w-[26px]'}
+      />
       <div className="flex flex-col leading-none">
         <span className="text-xs text-gray-600 whitespace-nowrap">{label}</span>
         {price && (
