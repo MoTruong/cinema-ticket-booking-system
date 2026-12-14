@@ -13,36 +13,36 @@ const DEMO_USERS = [
     cinema_id: null,
   },
   {
-    id: SEED_IDS.users.managerHcm,
-    email: 'manager.hcm@cinema.local',
-    full_name: 'Nguyễn Văn Quản Lý (HCM)',
+    id: SEED_IDS.users.managerLangDaiHoc,
+    email: 'manager.langdaihoc@cinema.local',
+    full_name: 'Nguyễn Văn Quản Lý (Làng Đại Học)',
     phone: '0901000002',
     role: 'manager',
-    cinema_id: SEED_IDS.cinemas.hcmDongKhoi,
+    cinema_id: SEED_IDS.cinemas.langDaiHoc,
   },
   {
-    id: SEED_IDS.users.staffHcm,
-    email: 'staff.hcm@cinema.local',
-    full_name: 'Trần Thị Nhân Viên (HCM)',
+    id: SEED_IDS.users.staffLangDaiHoc,
+    email: 'staff.langdaihoc@cinema.local',
+    full_name: 'Trần Thị Nhân Viên (Làng Đại Học)',
     phone: '0901000003',
     role: 'staff',
-    cinema_id: SEED_IDS.cinemas.hcmDongKhoi,
+    cinema_id: SEED_IDS.cinemas.langDaiHoc,
   },
   {
-    id: SEED_IDS.users.managerHn,
-    email: 'manager.hn@cinema.local',
-    full_name: 'Phạm Quốc Quản Lý (HN)',
+    id: SEED_IDS.users.managerTanPhu,
+    email: 'manager.tanphu@cinema.local',
+    full_name: 'Phạm Quốc Quản Lý (Tân Phú)',
     phone: '0901000005',
     role: 'manager',
-    cinema_id: SEED_IDS.cinemas.hnBaTrieu,
+    cinema_id: SEED_IDS.cinemas.tanPhu,
   },
   {
-    id: SEED_IDS.users.staffHn,
-    email: 'staff.hn@cinema.local',
-    full_name: 'Hoàng Lan Nhân Viên (HN)',
+    id: SEED_IDS.users.staffTanPhu,
+    email: 'staff.tanphu@cinema.local',
+    full_name: 'Hoàng Lan Nhân Viên (Tân Phú)',
     phone: '0901000006',
     role: 'staff',
-    cinema_id: SEED_IDS.cinemas.hnBaTrieu,
+    cinema_id: SEED_IDS.cinemas.tanPhu,
   },
   {
     id: SEED_IDS.users.customer,
@@ -55,7 +55,7 @@ const DEMO_USERS = [
 ];
 
 /**
- * Seed demo accounts covering all 4 authenticated RBAC roles and both cinemas (idempotent).
+ * Seed demo accounts covering all 4 authenticated RBAC roles and two AURA cinemas (idempotent).
  * Password is read strictly from SEED_DEMO_PASSWORD (never hardcoded) and hashed individually per user.
  * @param {import('knex').Knex} knex
  */
@@ -76,5 +76,17 @@ export async function seed(knex) {
     })),
   );
 
-  await knex('users').insert(rows).onConflict('id').ignore();
+  await knex('users')
+    .insert(rows)
+    .onConflict('id')
+    .merge([
+      'email',
+      'password_hash',
+      'full_name',
+      'phone',
+      'role',
+      'cinema_id',
+      'is_email_verified',
+      'is_active',
+    ]);
 }

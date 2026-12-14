@@ -3,6 +3,77 @@ import { SEED_IDS } from '../seed-ids.js';
 export const SEAT_GRID_COLS = 13;
 export const AISLE_COL = 6;
 
+export const AURA_CINEMAS = [
+  {
+    id: SEED_IDS.cinemas.langDaiHoc,
+    name: 'AURA Làng Đại Học',
+    slug: 'lang-dai-hoc',
+    address: 'Khu phố 6, Linh Trung, Thủ Đức',
+    city: 'TP. Hồ Chí Minh',
+    phone: null,
+    is_active: true,
+  },
+  {
+    id: SEED_IDS.cinemas.tanPhu,
+    name: 'AURA Tân Phú',
+    slug: 'tan-phu',
+    address: '30 Tân Thắng, Tân Phú',
+    city: 'TP. Hồ Chí Minh',
+    phone: null,
+    is_active: true,
+  },
+  {
+    id: SEED_IDS.cinemas.benThanh,
+    name: 'AURA Bến Thành',
+    slug: 'ben-thanh',
+    address: '26 Lê Lợi, Quận 1',
+    city: 'TP. Hồ Chí Minh',
+    phone: null,
+    is_active: true,
+  },
+  {
+    id: SEED_IDS.cinemas.binhChanh,
+    name: 'AURA Bình Chánh',
+    slug: 'binh-chanh',
+    address: '1 Nguyễn Văn Linh, Bình Chánh',
+    city: 'TP. Hồ Chí Minh',
+    phone: null,
+    is_active: true,
+  },
+  {
+    id: SEED_IDS.cinemas.tanBinh,
+    name: 'AURA Tân Bình',
+    slug: 'tan-binh',
+    address: '20 Cộng Hòa, Tân Bình',
+    city: 'TP. Hồ Chí Minh',
+    phone: null,
+    is_active: true,
+  },
+];
+
+const SCREEN_BLUEPRINTS = [
+  [SEED_IDS.screens.langDaiHocRoom1, SEED_IDS.cinemas.langDaiHoc, 'Phòng 01', ['2D', '3D']],
+  [SEED_IDS.screens.langDaiHocImax, SEED_IDS.cinemas.langDaiHoc, 'Phòng IMAX', ['2D', 'IMAX']],
+  [SEED_IDS.screens.tanPhuRoom1, SEED_IDS.cinemas.tanPhu, 'Phòng 01', ['2D', '3D']],
+  [SEED_IDS.screens.tanPhuImax, SEED_IDS.cinemas.tanPhu, 'Phòng IMAX', ['2D', 'IMAX']],
+  [SEED_IDS.screens.benThanhRoom1, SEED_IDS.cinemas.benThanh, 'Phòng 01', ['2D', '3D']],
+  [SEED_IDS.screens.benThanhImax, SEED_IDS.cinemas.benThanh, 'Phòng IMAX', ['2D', 'IMAX']],
+  [SEED_IDS.screens.binhChanhRoom1, SEED_IDS.cinemas.binhChanh, 'Phòng 01', ['2D', '3D']],
+  [SEED_IDS.screens.binhChanhImax, SEED_IDS.cinemas.binhChanh, 'Phòng IMAX', ['2D', 'IMAX']],
+  [SEED_IDS.screens.tanBinhRoom1, SEED_IDS.cinemas.tanBinh, 'Phòng 01', ['2D', '3D']],
+  [SEED_IDS.screens.tanBinhImax, SEED_IDS.cinemas.tanBinh, 'Phòng IMAX', ['2D', 'IMAX']],
+];
+
+export const AURA_SCREENS = SCREEN_BLUEPRINTS.map(([id, cinema_id, name, supported_formats]) => ({
+  id,
+  cinema_id,
+  name,
+  supported_formats,
+  row_count: 8,
+  col_count: SEAT_GRID_COLS,
+  is_active: true,
+}));
+
 /**
  * Generate a realistic screen seat grid with a vertical aisle and standard/vip/couple rows.
  * Rows A-C: standard, D-G: vip, H: couple.
@@ -48,70 +119,14 @@ export function buildSeatGrid(screenId) {
  */
 export async function seed(knex) {
   await knex('cinemas')
-    .insert([
-      {
-        id: SEED_IDS.cinemas.hcmDongKhoi,
-        name: 'CineStar Vincom Đồng Khởi',
-        slug: 'cinestar-vincom-dong-khoi',
-        address: '72 Lê Thánh Tôn, Phường Bến Nghé, Quận 1, TP. Hồ Chí Minh',
-        city: 'TP. Hồ Chí Minh',
-        phone: '02838221234',
-        is_active: true,
-      },
-      {
-        id: SEED_IDS.cinemas.hnBaTrieu,
-        name: 'CineStar Vincom Bà Triệu',
-        slug: 'cinestar-vincom-ba-trieu',
-        address: '191 Bà Triệu, Phường Lê Đại Hành, Quận Hai Bà Trưng, Hà Nội',
-        city: 'Hà Nội',
-        phone: '02439741234',
-        is_active: true,
-      },
-    ])
+    .insert(AURA_CINEMAS)
     .onConflict('id')
-    .ignore();
+    .merge(['name', 'slug', 'address', 'city', 'phone', 'is_active']);
 
   await knex('screens')
-    .insert([
-      {
-        id: SEED_IDS.screens.hcmRoom1,
-        cinema_id: SEED_IDS.cinemas.hcmDongKhoi,
-        name: 'Phòng 01',
-        supported_formats: ['2D', '3D'],
-        row_count: 8,
-        col_count: SEAT_GRID_COLS,
-        is_active: true,
-      },
-      {
-        id: SEED_IDS.screens.hcmImax,
-        cinema_id: SEED_IDS.cinemas.hcmDongKhoi,
-        name: 'Phòng IMAX',
-        supported_formats: ['2D', 'IMAX'],
-        row_count: 8,
-        col_count: SEAT_GRID_COLS,
-        is_active: true,
-      },
-      {
-        id: SEED_IDS.screens.hnRoom1,
-        cinema_id: SEED_IDS.cinemas.hnBaTrieu,
-        name: 'Phòng 01',
-        supported_formats: ['2D', '3D'],
-        row_count: 8,
-        col_count: SEAT_GRID_COLS,
-        is_active: true,
-      },
-      {
-        id: SEED_IDS.screens.hnImax,
-        cinema_id: SEED_IDS.cinemas.hnBaTrieu,
-        name: 'Phòng IMAX',
-        supported_formats: ['2D', 'IMAX'],
-        row_count: 8,
-        col_count: SEAT_GRID_COLS,
-        is_active: true,
-      },
-    ])
+    .insert(AURA_SCREENS)
     .onConflict('id')
-    .ignore();
+    .merge(['cinema_id', 'name', 'supported_formats', 'row_count', 'col_count', 'is_active']);
 
   const screenIds = Object.values(SEED_IDS.screens);
   for (const screenId of screenIds) {

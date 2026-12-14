@@ -50,19 +50,19 @@ describe.skipIf(!hasTestDatabase)(
 
       const seatRows = await db<{ id: string; seat_code: string }>('seats')
         .select('id', 'seat_code')
-        .where('screen_id', SEED_IDS.screens.hcmRoom1);
+        .where('screen_id', SEED_IDS.screens.langDaiHocRoom1);
       seatIdsByCode = new Map(seatRows.map((row) => [row.seat_code, row.id]));
 
       await db('showtimes').insert({
         id: TEST_IDS.showtime,
-        movie_id: SEED_IDS.movies.galaxyOdyssey,
-        cinema_id: SEED_IDS.cinemas.hcmDongKhoi,
-        screen_id: SEED_IDS.screens.hcmRoom1,
+        movie_id: SEED_IDS.movies.hanhTrinhNganHa,
+        cinema_id: SEED_IDS.cinemas.langDaiHoc,
+        screen_id: SEED_IDS.screens.langDaiHocRoom1,
         format: '2D',
         starts_at: '2027-07-15T19:30:00+07:00',
         ends_at: '2027-07-15T22:00:00+07:00',
         status: 'on_sale',
-        created_by: SEED_IDS.users.managerHcm,
+        created_by: SEED_IDS.users.managerLangDaiHoc,
       });
 
       authConfig = loadAuthConfig({
@@ -155,7 +155,7 @@ describe.skipIf(!hasTestDatabase)(
           customerName: 'Nguyen Van Guest',
           customerEmail: 'guest@example.com',
           customerPhone: '0901234567',
-          concessions: [{ concessionItemId: SEED_IDS.concessions.comboSingle, quantity: 1 }],
+          concessions: [{ concessionItemId: SEED_IDS.concessions.comboSolo, quantity: 1 }],
         });
       expect(createRes.status).toBe(201);
       const booking = createRes.body.booking;

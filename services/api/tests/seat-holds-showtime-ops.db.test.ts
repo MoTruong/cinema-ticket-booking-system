@@ -31,8 +31,8 @@ describe.skipIf(!hasTestDatabase)(
     let app: Express;
     let authConfig: AuthConfig;
     let adminToken: string;
-    let managerHcmToken: string;
-    let managerHnToken: string;
+    let managerLangDaiHocToken: string;
+    let managerTanPhuToken: string;
     let customerToken: string;
     let seatIdsByCode: Map<string, string>;
 
@@ -68,50 +68,50 @@ describe.skipIf(!hasTestDatabase)(
 
       const seatRows = await db<{ id: string; seat_code: string }>('seats')
         .select('id', 'seat_code')
-        .where('screen_id', SEED_IDS.screens.hcmRoom1);
+        .where('screen_id', SEED_IDS.screens.langDaiHocRoom1);
       seatIdsByCode = new Map(seatRows.map((row) => [row.seat_code, row.id]));
 
-      // Future weekday morning showtime in HCM Room 1 (2027-06-14 is a Monday)
+      // Future weekday morning showtime in AURA Làng Đại Học Room 1 (2027-06-14 is a Monday)
       await db('showtimes').insert([
         {
           id: TEST_IDS.showtime,
-          movie_id: SEED_IDS.movies.galaxyOdyssey,
-          cinema_id: SEED_IDS.cinemas.hcmDongKhoi,
-          screen_id: SEED_IDS.screens.hcmRoom1,
+          movie_id: SEED_IDS.movies.traiGiamHanhPhuc,
+          cinema_id: SEED_IDS.cinemas.langDaiHoc,
+          screen_id: SEED_IDS.screens.langDaiHocRoom1,
           format: '2D',
           starts_at: '2027-06-14T09:30:00+07:00',
           ends_at: '2027-06-14T12:00:00+07:00',
           status: 'on_sale',
-          created_by: SEED_IDS.users.managerHcm,
+          created_by: SEED_IDS.users.managerLangDaiHoc,
         },
         {
           id: TEST_IDS.cancelledOverlapShowtime,
-          movie_id: SEED_IDS.movies.maiReturn,
-          cinema_id: SEED_IDS.cinemas.hcmDongKhoi,
-          screen_id: SEED_IDS.screens.hcmRoom1,
+          movie_id: SEED_IDS.movies.meMin,
+          cinema_id: SEED_IDS.cinemas.langDaiHoc,
+          screen_id: SEED_IDS.screens.langDaiHocRoom1,
           format: '2D',
           starts_at: '2027-06-15T14:00:00+07:00',
           ends_at: '2027-06-15T16:30:00+07:00',
           status: 'cancelled',
-          created_by: SEED_IDS.users.managerHcm,
+          created_by: SEED_IDS.users.managerLangDaiHoc,
         },
         {
           id: TEST_IDS.pastShowtime,
-          movie_id: SEED_IDS.movies.maiReturn,
-          cinema_id: SEED_IDS.cinemas.hcmDongKhoi,
-          screen_id: SEED_IDS.screens.hcmRoom1,
+          movie_id: SEED_IDS.movies.meMin,
+          cinema_id: SEED_IDS.cinemas.langDaiHoc,
+          screen_id: SEED_IDS.screens.langDaiHocRoom1,
           format: '2D',
           starts_at: '2026-01-10T09:00:00+07:00',
           ends_at: '2026-01-10T11:30:00+07:00',
           status: 'on_sale',
-          created_by: SEED_IDS.users.managerHcm,
+          created_by: SEED_IDS.users.managerLangDaiHoc,
         },
       ]);
 
       await db('pricing_rules').insert({
         id: TEST_IDS.pricingOverride,
-        name: 'HCM Morning 2D Standard Promo',
-        cinema_id: SEED_IDS.cinemas.hcmDongKhoi,
+        name: 'AURA Làng Đại Học Morning 2D Standard Promo',
+        cinema_id: SEED_IDS.cinemas.langDaiHoc,
         format: '2D',
         seat_type: 'standard',
         day_type: 'weekday',
@@ -129,7 +129,7 @@ describe.skipIf(!hasTestDatabase)(
         id: TEST_IDS.booking,
         booking_code: 'CNM-TST001',
         showtime_id: TEST_IDS.showtime,
-        cinema_id: SEED_IDS.cinemas.hcmDongKhoi,
+        cinema_id: SEED_IDS.cinemas.langDaiHoc,
         user_id: SEED_IDS.users.customer,
         customer_name: 'Test Customer',
         customer_email: 'test@example.com',
@@ -173,22 +173,22 @@ describe.skipIf(!hasTestDatabase)(
           authConfig,
         )
       ).token;
-      managerHcmToken = (
+      managerLangDaiHocToken = (
         await signAccessToken(
           {
-            userId: SEED_IDS.users.managerHcm,
+            userId: SEED_IDS.users.managerLangDaiHoc,
             role: 'manager',
-            cinemaId: SEED_IDS.cinemas.hcmDongKhoi,
+            cinemaId: SEED_IDS.cinemas.langDaiHoc,
           },
           authConfig,
         )
       ).token;
-      managerHnToken = (
+      managerTanPhuToken = (
         await signAccessToken(
           {
-            userId: SEED_IDS.users.managerHn,
+            userId: SEED_IDS.users.managerTanPhu,
             role: 'manager',
-            cinemaId: SEED_IDS.cinemas.hnBaTrieu,
+            cinemaId: SEED_IDS.cinemas.tanPhu,
           },
           authConfig,
         )
@@ -372,11 +372,11 @@ describe.skipIf(!hasTestDatabase)(
       // Cross-cinema manager forbidden (403)
       const forbiddenCreate = await request(app)
         .post('/api/v1/showtimes')
-        .set('Authorization', `Bearer ${managerHnToken}`)
+        .set('Authorization', `Bearer ${managerTanPhuToken}`)
         .send({
-          movieId: SEED_IDS.movies.galaxyOdyssey,
-          cinemaId: SEED_IDS.cinemas.hcmDongKhoi,
-          screenId: SEED_IDS.screens.hcmRoom1,
+          movieId: SEED_IDS.movies.traiGiamHanhPhuc,
+          cinemaId: SEED_IDS.cinemas.langDaiHoc,
+          screenId: SEED_IDS.screens.langDaiHocRoom1,
           format: '2D',
           startsAt: '2027-06-15T14:00:00+07:00',
           endsAt: '2027-06-15T16:30:00+07:00',
@@ -386,11 +386,11 @@ describe.skipIf(!hasTestDatabase)(
       // Unsupported format (IMAX on Room 1 which only supports 2D/3D)
       const badFormat = await request(app)
         .post('/api/v1/showtimes')
-        .set('Authorization', `Bearer ${managerHcmToken}`)
+        .set('Authorization', `Bearer ${managerLangDaiHocToken}`)
         .send({
-          movieId: SEED_IDS.movies.galaxyOdyssey,
-          cinemaId: SEED_IDS.cinemas.hcmDongKhoi,
-          screenId: SEED_IDS.screens.hcmRoom1,
+          movieId: SEED_IDS.movies.traiGiamHanhPhuc,
+          cinemaId: SEED_IDS.cinemas.langDaiHoc,
+          screenId: SEED_IDS.screens.langDaiHocRoom1,
           format: 'IMAX',
           startsAt: '2027-06-15T14:00:00+07:00',
           endsAt: '2027-06-15T16:30:00+07:00',
@@ -400,11 +400,11 @@ describe.skipIf(!hasTestDatabase)(
       // Overlaps a CANCELLED showtime -> allowed (201)
       const createRes = await request(app)
         .post('/api/v1/showtimes')
-        .set('Authorization', `Bearer ${managerHcmToken}`)
+        .set('Authorization', `Bearer ${managerLangDaiHocToken}`)
         .send({
-          movieId: SEED_IDS.movies.galaxyOdyssey,
-          cinemaId: SEED_IDS.cinemas.hcmDongKhoi,
-          screenId: SEED_IDS.screens.hcmRoom1,
+          movieId: SEED_IDS.movies.traiGiamHanhPhuc,
+          cinemaId: SEED_IDS.cinemas.langDaiHoc,
+          screenId: SEED_IDS.screens.langDaiHocRoom1,
           format: '2D',
           startsAt: '2027-06-15T14:00:00+07:00',
           endsAt: '2027-06-15T16:30:00+07:00',
@@ -419,9 +419,9 @@ describe.skipIf(!hasTestDatabase)(
         .post('/api/v1/showtimes')
         .set('Authorization', `Bearer ${adminToken}`)
         .send({
-          movieId: SEED_IDS.movies.maiReturn,
-          cinemaId: SEED_IDS.cinemas.hcmDongKhoi,
-          screenId: SEED_IDS.screens.hcmRoom1,
+          movieId: SEED_IDS.movies.meMin,
+          cinemaId: SEED_IDS.cinemas.langDaiHoc,
+          screenId: SEED_IDS.screens.langDaiHocRoom1,
           format: '3D',
           startsAt: '2027-06-15T15:30:00+07:00',
           endsAt: '2027-06-15T18:00:00+07:00',
@@ -434,9 +434,9 @@ describe.skipIf(!hasTestDatabase)(
         .post('/api/v1/showtimes')
         .set('Authorization', `Bearer ${adminToken}`)
         .send({
-          movieId: SEED_IDS.movies.maiReturn,
-          cinemaId: SEED_IDS.cinemas.hcmDongKhoi,
-          screenId: SEED_IDS.screens.hcmRoom1,
+          movieId: SEED_IDS.movies.meMin,
+          cinemaId: SEED_IDS.cinemas.langDaiHoc,
+          screenId: SEED_IDS.screens.langDaiHocRoom1,
           format: '3D',
           startsAt: '2027-06-15T16:30:00+07:00',
           endsAt: '2027-06-15T18:45:00+07:00',
@@ -447,14 +447,14 @@ describe.skipIf(!hasTestDatabase)(
       // Invalid status transition draft -> started (400)
       const invalidTransRes = await request(app)
         .patch(`/api/v1/showtimes/${createdId}/status`)
-        .set('Authorization', `Bearer ${managerHcmToken}`)
+        .set('Authorization', `Bearer ${managerLangDaiHocToken}`)
         .send({ status: 'started' });
       expect(invalidTransRes.status).toBe(400);
 
       // Cross-cinema manager cannot transition status (403)
       const forbiddenPatch = await request(app)
         .patch(`/api/v1/showtimes/${createdId}/status`)
-        .set('Authorization', `Bearer ${managerHnToken}`)
+        .set('Authorization', `Bearer ${managerTanPhuToken}`)
         .send({ status: 'on_sale' });
       expect(forbiddenPatch.status).toBe(403);
 
@@ -468,7 +468,7 @@ describe.skipIf(!hasTestDatabase)(
       // Transition draft -> on_sale, create hold, then cancel -> clears hold
       const onSaleRes = await request(app)
         .patch(`/api/v1/showtimes/${createdId}/status`)
-        .set('Authorization', `Bearer ${managerHcmToken}`)
+        .set('Authorization', `Bearer ${managerLangDaiHocToken}`)
         .send({ status: 'on_sale' });
       expect(onSaleRes.status).toBe(200);
       expect(onSaleRes.body.status).toBe('on_sale');
@@ -480,7 +480,7 @@ describe.skipIf(!hasTestDatabase)(
 
       const cancelRes = await request(app)
         .patch(`/api/v1/showtimes/${createdId}/status`)
-        .set('Authorization', `Bearer ${managerHcmToken}`)
+        .set('Authorization', `Bearer ${managerLangDaiHocToken}`)
         .send({ status: 'cancelled' });
       expect(cancelRes.status).toBe(200);
       expect(cancelRes.body.status).toBe('cancelled');
@@ -493,11 +493,11 @@ describe.skipIf(!hasTestDatabase)(
       // Schedule a second showtime on the same screen at a non-overlapping slot
       const secondShowtimeRes = await request(app)
         .post('/api/v1/showtimes')
-        .set('Authorization', `Bearer ${managerHcmToken}`)
+        .set('Authorization', `Bearer ${managerLangDaiHocToken}`)
         .send({
-          movieId: SEED_IDS.movies.galaxyOdyssey,
-          cinemaId: SEED_IDS.cinemas.hcmDongKhoi,
-          screenId: SEED_IDS.screens.hcmRoom1,
+          movieId: SEED_IDS.movies.traiGiamHanhPhuc,
+          cinemaId: SEED_IDS.cinemas.langDaiHoc,
+          screenId: SEED_IDS.screens.langDaiHocRoom1,
           format: '2D',
           startsAt: '2027-06-16T09:30:00+07:00',
           endsAt: '2027-06-16T12:00:00+07:00',
@@ -508,7 +508,7 @@ describe.skipIf(!hasTestDatabase)(
 
       const onSaleRes = await request(app)
         .patch(`/api/v1/showtimes/${secondShowtimeId}/status`)
-        .set('Authorization', `Bearer ${managerHcmToken}`)
+        .set('Authorization', `Bearer ${managerLangDaiHocToken}`)
         .send({ status: 'on_sale' });
       expect(onSaleRes.status).toBe(200);
 
