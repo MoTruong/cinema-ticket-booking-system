@@ -1,10 +1,12 @@
 import { MailCheck } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Link } from 'react-router';
+import { z } from 'zod';
 import { AUTH_LINK_CLASS, AUTH_SUBMIT_CLASS } from '@/components/auth/auth-styles';
 import { buttonVariants } from '@/components/ui/button';
 import { FormError, SubmitButton, TextField, type FormProps } from '@/components/ui/form-field';
-import { useDemoSubmit } from '@/pages/demo-submit';
+import { useRegisterMutation } from '@/hooks/use-auth-mutations';
+import { useFormMutation } from '@/hooks/use-form-mutation';
 
 /**
  * RegisterRequestSchema fields from @ctbs/shared, plus UI-only confirmPassword.
@@ -193,16 +195,57 @@ export function RegisterSuccess({ email }: { email: string }) {
   );
 }
 
+const registerValuesSchema = z
+  .object({
+    fullName: z
+      .string()
+      .trim()
+      .min(1, 'Vui lòng nhập họ và tên')
+      .max(150, 'Họ tên tối đa 150 ký tự'),
+    email: z.string().trim().email('Email không đúng định dạng'),
+    phone: z
+      .string()
+      .trim()
+      .refine((v) => !v || /^(0|\+84)[0-9]{8,10}$/.test(v), {
+        message: 'Số điện thoại Việt Nam không hợp lệ',
+      }),
+    gender: z.enum(['male', 'female', '']),
+    dateOfBirth: z.string(),
+    password: z
+      .string()
+      .min(8, 'Mật khẩu phải có ít nhất 8 ký tự')
+      .max(128, 'Mật khẩu tối đa 128 ký tự'),
+    confirmPassword: z.string().min(1, 'Vui lòng nhập lại mật khẩu'),
+  })
+  .refine((d) => d.password === d.confirmPassword, {
+    path: ['confirmPassword'],
+    message: 'Mật khẩu xác nhận không khớp',
+  });
+
 export function RegisterPanel() {
   const [registeredEmail, setRegisteredEmail] = useState<string>();
-  const demo = useDemoSubmit<RegisterValues>((values) => setRegisteredEmail(values.email));
+  const registerMutation = useRegisterMutation();
+
+  const form = useFormMutation<RegisterValues>({
+    schema: registerValuesSchema,
+    allowedFields: ['fullName', 'email', 'phone', 'password'],
+    mutateAsync: (values) =>
+      registerMutation.mutateAsync({
+        fullName: values.fullName,
+        email: values.email,
+        password: values.password,
+        phone: values.phone || undefined,
+      }),
+    onSuccess: (_res, values) => setRegisteredEmail(values.email),
+  });
+
   if (registeredEmail) return <RegisterSuccess email={registeredEmail} />;
   return (
     <RegisterForm
-      onSubmit={demo.submit}
-      isPending={demo.isPending}
-      errors={demo.errors}
-      formError={demo.formError}
+      onSubmit={(values) => void form.submit(values)}
+      isPending={form.isPending}
+      errors={form.errors}
+      formError={form.formError}
     />
   );
 }
