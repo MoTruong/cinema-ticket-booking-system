@@ -24,6 +24,10 @@ export const router = createBrowserRouter([
             lazy: () => import('@/pages/MoviesPage'),
           },
           {
+            path: 'movies/:movieId',
+            lazy: () => import('@/pages/MovieDetailPage'),
+          },
+          {
             path: 'showtimes',
             lazy: () => import('@/pages/ShowtimesPage'),
           },
