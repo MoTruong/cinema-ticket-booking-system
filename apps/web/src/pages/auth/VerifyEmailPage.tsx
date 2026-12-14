@@ -1,8 +1,10 @@
 import { CircleCheck, CircleX, Loader2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { AUTH_SUBMIT_CLASS } from '@/components/auth/auth-styles';
 import { buttonVariants } from '@/components/ui/button';
+import { useVerifyEmailMutation } from '@/hooks/use-auth-mutations';
+import { getApiErrorMessage } from '@/lib/form-errors';
 
 export type VerifyEmailStatus = 'verifying' | 'success' | 'error';
 
@@ -54,15 +56,30 @@ export function VerifyEmailView({ status, errorMessage }: VerifyEmailViewProps) 
 
 export function VerifyEmailPanel() {
   const [params] = useSearchParams();
-  const token = params.get('token');
+  const token = params.get('token')?.trim() ?? '';
+  const verifyMutation = useVerifyEmailMutation();
+  const triggeredRef = useRef<string | null>(null);
   const [status, setStatus] = useState<VerifyEmailStatus>(token ? 'verifying' : 'error');
+  const [errorMessage, setErrorMessage] = useState<string | undefined>(
+    token ? undefined : 'Thiếu mã xác thực email trong đường dẫn.',
+  );
 
-  // shortcut: pretends POST /auth/verify-email succeeds after 800ms; S2-15 replaces with useMutation({ token })
   useEffect(() => {
-    if (!token) return;
-    const id = setTimeout(() => setStatus('success'), 800);
-    return () => clearTimeout(id);
-  }, [token]);
+    if (!token || triggeredRef.current === token) return;
+    triggeredRef.current = token;
+    setStatus('verifying');
+    setErrorMessage(undefined);
 
-  return <VerifyEmailView status={status} />;
+    verifyMutation
+      .mutateAsync({ token })
+      .then(() => {
+        setStatus('success');
+      })
+      .catch((err) => {
+        setStatus('error');
+        setErrorMessage(getApiErrorMessage(err, 'Liên kết xác thực không hợp lệ hoặc đã hết hạn.'));
+      });
+  }, [token, verifyMutation]);
+
+  return <VerifyEmailView status={status} errorMessage={errorMessage} />;
 }

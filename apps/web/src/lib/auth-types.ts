@@ -94,7 +94,11 @@ export const loginFormSchema = z.object({
 
 export const registerFormSchema = z
   .object({
-    fullName: z.string().trim().min(1, 'Vui lòng nhập họ và tên').max(150, 'Họ tên tối đa 150 ký tự'),
+    fullName: z
+      .string()
+      .trim()
+      .min(1, 'Vui lòng nhập họ và tên')
+      .max(150, 'Họ tên tối đa 150 ký tự'),
     email: z.string().trim().email('Email không đúng định dạng'),
     phone: z
       .string()

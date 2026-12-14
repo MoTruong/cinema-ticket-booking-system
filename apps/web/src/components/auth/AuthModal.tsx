@@ -1,10 +1,13 @@
-import { Navigate, useLocation, useSearchParams } from 'react-router';
+import { useEffect } from 'react';
+import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { Dialog } from '@/components/ui/dialog';
+import { useAuth } from '@/contexts/auth-context';
 import { ForgotPasswordPanel } from '@/pages/auth/ForgotPasswordPage';
 import { LoginPanel } from '@/pages/auth/LoginPage';
 import { RegisterPanel } from '@/pages/auth/RegisterPage';
 import { ResetPasswordPanel } from '@/pages/auth/ResetPasswordPage';
 import { VerifyEmailPanel } from '@/pages/auth/VerifyEmailPage';
+import { getDefaultHomeByRole, getSafeRedirectTarget } from '@/routes/loaders';
 
 const VIEWS = {
   login: { title: 'Đăng nhập', Panel: LoginPanel },
@@ -24,8 +27,33 @@ export const AUTH_VIEWS = Object.keys(VIEWS) as AuthView[];
  */
 export function AuthModal() {
   const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const { user, isAuthenticated } = useAuth();
   const view = params.get('auth');
   const current = view && Object.hasOwn(VIEWS, view) ? VIEWS[view as AuthView] : undefined;
+
+  useEffect(() => {
+    if (!isAuthenticated || !user || !view || view === 'verify-email' || !current) return;
+    const redirectTo = params.get('redirectTo');
+    if (redirectTo) {
+      navigate(getSafeRedirectTarget(redirectTo, getDefaultHomeByRole(user.role)), {
+        replace: true,
+      });
+      return;
+    }
+    if (user.role !== 'customer') {
+      navigate(getDefaultHomeByRole(user.role), { replace: true });
+      return;
+    }
+    setParams(
+      (prev) => {
+        prev.delete('auth');
+        prev.delete('token');
+        return prev;
+      },
+      { replace: true },
+    );
+  }, [isAuthenticated, user, view, current, params, navigate, setParams]);
 
   function close() {
     setParams(

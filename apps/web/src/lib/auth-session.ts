@@ -80,7 +80,9 @@ export function resetAuthSessionForTests(): void {
  * Single-flight: concurrent callers share the same promise.
  * Public routes are never blocked: 401/network failure resolves cleanly to null (guest).
  */
-export async function bootstrapAuthSession(options?: { force?: boolean }): Promise<AuthUser | null> {
+export async function bootstrapAuthSession(options?: {
+  force?: boolean;
+}): Promise<AuthUser | null> {
   if (!options?.force) {
     if (snapshot.status === 'authenticated' && snapshot.user) {
       return snapshot.user;

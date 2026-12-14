@@ -48,7 +48,10 @@ export interface CancelBookingPayload {
 
 export const authApi = {
   login: (payload: LoginPayload) =>
-    apiClient.post<AuthTokenResponse>('/auth/login', payload, { skipAuth: true, skipRefresh: true }),
+    apiClient.post<AuthTokenResponse>('/auth/login', payload, {
+      skipAuth: true,
+      skipRefresh: true,
+    }),
 
   register: (payload: RegisterPayload) =>
     apiClient.post<{ message?: string; user?: AuthUser }>('/auth/register', payload, {
