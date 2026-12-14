@@ -1,9 +1,16 @@
 import { useState, type FocusEvent, type KeyboardEvent } from 'react';
 import type { SeatType } from '../../contexts/booking-reducer';
 import { formatVnd } from '../../lib/format';
-import { SeatButton } from './SeatButton';
+import { SeatButton, SeatImage } from './SeatButton';
 
-export type SeatStatus = 'available' | 'sold';
+/** `held` = another customer's active hold; it may free up when that hold expires. */
+export type SeatStatus = 'available' | 'held' | 'sold';
+
+const STATUS_SUFFIX: Record<SeatStatus, string> = {
+  available: '',
+  held: ', đang được giữ',
+  sold: ', đã bán',
+};
 
 export interface RegularSeat {
   id: string;
@@ -46,27 +53,19 @@ const SEAT_TYPE_LABELS: Record<SeatType, string> = {
 
 interface LegendItemProps {
   type: SeatType;
-  state: 'available' | 'selected' | 'sold';
+  state: SeatStatus | 'selected';
   label: string;
   price?: string;
 }
 
 function LegendItem({ type, state, label, price }: LegendItemProps) {
-  const isCouple = type === 'couple';
   return (
     <div className="flex items-center gap-1.5">
-      <img
-        src={`/seats/${type}-${state}.png`}
-        srcSet={`/seats/${type}-${state}.png 1x, /seats/${type}-${state}@2x.png 2x`}
-        alt=""
-        width={isCouple ? 48 : 26}
-        height={26}
-        className="object-contain"
-      />
+      <SeatImage type={type} state={state} className={type === 'couple' ? 'h-[26px] w-12' : 'h-[26px] w-[26px]'} />
       <div className="flex flex-col leading-none">
         <span className="text-xs text-gray-600 whitespace-nowrap">{label}</span>
         {price && (
-          <span className="text-[10px] text-gray-400 whitespace-nowrap mt-0.5">{price}</span>
+          <span className="text-[10px] text-gray-500 whitespace-nowrap mt-0.5">{price}</span>
         )}
       </div>
     </div>
@@ -76,6 +75,7 @@ function LegendItem({ type, state, label, price }: LegendItemProps) {
 const LEGEND_STATUS = [
   { type: 'vip', state: 'available', label: 'Ghế trống' },
   { type: 'vip', state: 'selected', label: 'Đang chọn' },
+  { type: 'vip', state: 'held', label: 'Đang giữ' },
   { type: 'vip', state: 'sold', label: 'Đã bán' },
 ] as const;
 
@@ -167,7 +167,7 @@ export function SeatMap({ rows, prices, selectedSeats, onToggle }: SeatMapProps)
       type={type}
       status={status}
       isSelected={selectedSeats.has(id)}
-      label={`Ghế ${id}, ${SEAT_TYPE_LABELS[type]}, ${formatVnd(prices[type])}${status === 'sold' ? ', đã bán' : ''}`}
+      label={`Ghế ${id}, ${SEAT_TYPE_LABELS[type]}, ${formatVnd(prices[type])}${STATUS_SUFFIX[status]}`}
       tabIndex={id === tabbableId ? 0 : -1}
       onToggle={() => onToggle(id)}
     />
