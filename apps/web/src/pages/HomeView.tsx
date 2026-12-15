@@ -1,8 +1,9 @@
 import { CalendarDays, ChevronLeft, ChevronRight, Ticket } from 'lucide-react';
-import { useEffect, useState, type KeyboardEvent } from 'react';
+import { useEffect, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { Link } from 'react-router';
-import { AgeRatingBadge, MovieCard, MoviePoster } from '@/components/movie/MovieCard';
+import { AgeRatingBadge, MoviePoster } from '@/components/movie/MovieCard';
 import type { CatalogMovie } from '@/data/catalog.mock';
+import { ringOffset } from '@/lib/ring-offset';
 import { cn } from '@/lib/utils';
 
 const TABS = [
@@ -145,12 +146,175 @@ function FeaturedCarousel({ movies }: { movies: CatalogMovie[] }) {
   );
 }
 
+// same box as MainLayout's <main> for routes that are not full-bleed
+const CONTENT_CLASS = 'mx-auto w-full px-4 md:max-w-[90%] md:px-6';
+
+const SIDE_POSTERS = 3;
+// horizontal spread per distance from the centre, in % of the stage width (before perspective shrink)
+const SPREAD_CQW = [0, 23, 46, 65, 80];
+// drag distance that moves the ring by one poster
+const DRAG_STEP_PX = 180;
+
+/** SPREAD_CQW interpolated, so posters glide smoothly while being dragged. */
+function spreadCqw(abs: number): number {
+  const lo = Math.min(Math.floor(abs), SPREAD_CQW.length - 1);
+  const hi = Math.min(lo + 1, SPREAD_CQW.length - 1);
+  return SPREAD_CQW[lo]! + (SPREAD_CQW[hi]! - SPREAD_CQW[lo]!) * (abs - lo);
+}
+
+// Chromium/Safari only; Firefox just shows the posters without the mirror floor.
+const REFLECTION: CSSProperties = {
+  WebkitBoxReflect: 'below 8px linear-gradient(transparent 70%, rgba(255, 255, 255, 0.28))',
+};
+
+const POSTER_CLASS =
+  'absolute top-6 left-1/2 block w-[var(--poster-w)] overflow-hidden rounded-2xl shadow-2xl transition-[transform,opacity] duration-500 ease-out focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none motion-reduce:transition-none';
+
+/** 3D cover-flow of posters on a mirror floor: side posters move to the centre, the centre one opens the movie. */
+function MovieCoverflow({ movies }: { movies: CatalogMovie[] }) {
+  // `prev` is where the ring was drawn before the last move, to spot posters wrapping round
+  const [{ active, prev }, setView] = useState({ active: 0, prev: 0 });
+  const [drag, setDrag] = useState<{ x: number; dx: number } | null>(null);
+  const count = movies.length;
+  const current = movies[active];
+  if (!current) return null;
+
+  const pos = drag ? active - drag.dx / DRAG_STEP_PX : active;
+  const moveTo = (next: number) => setView({ active: ((next % count) + count) % count, prev: pos });
+  const go = (step: number) => moveTo(active + step);
+  const endDrag = () => {
+    if (!drag) return;
+    moveTo(Math.round(pos));
+    setDrag(null);
+  };
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'ArrowLeft') go(-1);
+    else if (e.key === 'ArrowRight') go(1);
+  };
+
+  return (
+    <div aria-roledescription="carousel" aria-label="Danh sách phim" onKeyDown={onKeyDown}>
+      {/* poster + 8px gap + 30% reflection + top offset */}
+      <div
+        className="relative h-[calc(var(--poster-w)*1.95+2rem)] cursor-grab touch-pan-y overflow-hidden select-none [--poster-w:clamp(13rem,22vw,22rem)] active:cursor-grabbing"
+        style={{ perspective: 1100, containerType: 'inline-size' }}
+        onDragStart={(e) => e.preventDefault()}
+        onPointerDown={(e) => {
+          if (e.button === 0 && count > 1) setDrag({ x: e.clientX, dx: 0 });
+        }}
+        onPointerMove={(e) => {
+          if (!drag) return;
+          if (e.buttons === 0) return endDrag();
+          const dx = e.clientX - drag.x;
+          // capture only once it is a real drag, so a plain click still reaches the poster link
+          if (Math.abs(dx) > 5 && !e.currentTarget.hasPointerCapture(e.pointerId)) {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }
+          setDrag({ ...drag, dx });
+        }}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+      >
+        {movies.map((movie, i) => {
+          const offset = ringOffset(i, pos, count);
+          const abs = Math.abs(offset);
+          const sign = Math.sign(offset);
+          const isActive = i === active;
+          // a poster wrapping to the other end must jump, not fly across the stage
+          const wrapped = Math.abs(offset - ringOffset(i, prev, count)) > count / 2;
+          // same <Link> for every poster so React keeps the element and the move animates
+          return (
+            <Link
+              key={movie.id}
+              to={`/movies/${encodeURIComponent(movie.id)}`}
+              aria-label={`Xem chi tiết phim ${movie.title}`}
+              aria-hidden={!isActive}
+              tabIndex={isActive ? 0 : -1}
+              onClick={(e) => {
+                if (isActive) return;
+                e.preventDefault();
+                moveTo(i);
+              }}
+              className={POSTER_CLASS}
+              style={{
+                ...REFLECTION,
+                // wide screens spread by stage width (cqw); narrow ones fall back to poster-width steps
+                transform: `translateX(calc(-50% + ${sign} * max(${abs * 45 + 25 * Math.min(abs, 1)}%, ${spreadCqw(abs)}cqw))) translateZ(${-abs * 200}px) rotateY(${-Math.max(-1, Math.min(1, offset)) * 28}deg)`,
+                zIndex: SIDE_POSTERS + 1 - Math.round(abs),
+                opacity:
+                  Math.max(0, Math.min(1, SIDE_POSTERS + 1 - abs)) *
+                  (1 - Math.min(abs, SIDE_POSTERS) * 0.15),
+                pointerEvents: abs > SIDE_POSTERS ? 'none' : undefined,
+                // follow the pointer 1:1 while dragging; animate only the snap afterwards
+                transition: drag || wrapped ? 'none' : undefined,
+              }}
+            >
+              <MoviePoster movie={movie} />
+            </Link>
+          );
+        })}
+
+        {count > 1 && (
+          <>
+            <button
+              type="button"
+              aria-label="Phim trước"
+              onClick={() => go(-1)}
+              className={cn(ARROW_CLASS, 'left-2 md:left-6')}
+            >
+              <ChevronLeft className="h-6 w-6" aria-hidden />
+            </button>
+            <button
+              type="button"
+              aria-label="Phim tiếp theo"
+              onClick={() => go(1)}
+              className={cn(ARROW_CLASS, 'right-2 md:right-6')}
+            >
+              <ChevronRight className="h-6 w-6" aria-hidden />
+            </button>
+          </>
+        )}
+      </div>
+
+      <div aria-live="polite" className="px-4 text-center">
+        <p className="text-brand-dark text-xl font-bold tracking-wide uppercase md:text-3xl">
+          {current.title}
+        </p>
+        <p className="text-muted-foreground mt-2 flex flex-wrap items-center justify-center gap-2 text-sm">
+          <AgeRatingBadge rating={current.ageRating} />
+          <span>{current.durationMinutes} phút</span>
+          <span aria-hidden>·</span>
+          <span>{current.genres.map((g) => g.name).join(', ')}</span>
+        </p>
+      </div>
+
+      {count > 1 && (
+        <div className="mt-6 flex flex-wrap justify-center gap-2 px-4">
+          {movies.map((movie, i) => (
+            <button
+              key={movie.id}
+              type="button"
+              aria-label={`Xem phim ${i + 1}: ${movie.title}`}
+              aria-current={i === active}
+              onClick={() => moveTo(i)}
+              className={cn(
+                'focus-visible:ring-brand h-2.5 w-2.5 rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-none',
+                i === active ? 'bg-brand' : 'bg-purple-200 hover:bg-purple-300',
+              )}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 interface HomeViewProps {
   nowShowing: CatalogMovie[];
   comingSoon: CatalogMovie[];
 }
 
-/** Home page: auto-rotating now-showing banner and now-showing / coming-soon tabs. */
+/** Home page: auto-rotating now-showing banner and a now-showing / coming-soon cover-flow. */
 export function HomeView({ nowShowing, comingSoon }: HomeViewProps) {
   const [tab, setTab] = useState<(typeof TABS)[number]['id']>('now_showing');
   const movies = tab === 'now_showing' ? nowShowing : comingSoon;
@@ -164,12 +328,18 @@ export function HomeView({ nowShowing, comingSoon }: HomeViewProps) {
   };
 
   return (
-    <div className="space-y-8 md:space-y-12">
+    <div className="space-y-8 py-6 md:space-y-12">
       <h1 className="sr-only">Aura Cinema — Trang chủ</h1>
-      <FeaturedCarousel movies={nowShowing} />
+      <div className={CONTENT_CLASS}>
+        <FeaturedCarousel movies={nowShowing} />
+      </div>
 
-      <section className="space-y-5">
-        <div role="tablist" aria-label="Danh sách phim" className="flex justify-center gap-2">
+      <section className="space-y-2">
+        <div
+          role="tablist"
+          aria-label="Danh sách phim"
+          className={cn(CONTENT_CLASS, 'flex justify-center gap-2')}
+        >
           {TABS.map((t) => (
             <button
               key={t.id}
@@ -193,16 +363,12 @@ export function HomeView({ nowShowing, comingSoon }: HomeViewProps) {
           ))}
         </div>
 
-        <div
-          id="movie-tabpanel"
-          role="tabpanel"
-          aria-labelledby={`tab-${tab}`}
-          className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4"
-        >
+        <div id="movie-tabpanel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
           {movies.length === 0 ? (
-            <p className="text-muted-foreground col-span-full py-10 text-center">Chưa có phim.</p>
+            <p className="text-muted-foreground py-10 text-center">Chưa có phim.</p>
           ) : (
-            movies.map((movie) => <MovieCard key={movie.id} movie={movie} />)
+            // keyed by tab so switching lists starts again from the first poster
+            <MovieCoverflow key={tab} movies={movies} />
           )}
         </div>
       </section>
