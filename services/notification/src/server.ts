@@ -17,8 +17,12 @@ export async function start(): Promise<Server> {
     await Promise.all([database.raw('select 1'), mailer.verify()]);
     const app = createApp({ database, checkSmtp: mailer.verify, logger });
     const server = await new Promise<Server>((resolve, reject) => {
-      const listener = app.listen(env.port, '0.0.0.0', () => {
+      const listener = app.listen(env.port, '0.0.0.0', (err?: Error) => {
         listener.removeListener('error', reject);
+        if (err) {
+          reject(err);
+          return;
+        }
         resolve(listener);
       });
       listener.once('error', reject);
