@@ -16,14 +16,17 @@ export interface PaginatedList<T> {
   };
 }
 
+export interface RawPaginatedApi<T> {
+  data?: T[];
+  items?: T[];
+  meta?: PaginatedList<T>['meta'];
+  pagination?: { page?: number; pageSize?: number; totalItems?: number; totalPages?: number };
+}
+
 export interface MovieQueryParams {
   q?: string;
   status?: 'now_showing' | 'coming_soon';
   genreId?: string;
-  cinemaId?: string;
-  date?: string;
-  format?: string;
-  timeSlot?: string;
   page?: number;
   limit?: number;
 }
@@ -40,8 +43,7 @@ export interface ShowtimeQueryParams {
 
 export interface GuestLookupPayload {
   bookingCode: string;
-  contactEmail?: string;
-  contactPhone?: string;
+  guestManageToken?: string;
 }
 
 export interface GuestBookingSeat {
@@ -65,7 +67,13 @@ export interface GuestBookingConcession {
 
 export interface GuestBookingResponse {
   bookingCode: string;
+  showtimeId?: string;
+  cinemaId?: string;
   status: 'pending_payment' | 'confirmed' | 'cancelled' | 'expired' | 'refunded';
+  maskedCustomerName?: string;
+  maskedCustomerEmail?: string;
+  maskedCustomerPhone?: string;
+  confirmedAt?: string | null;
   movieTitle?: string;
   cinemaName?: string;
   roomName?: string;
@@ -79,7 +87,7 @@ export interface GuestBookingResponse {
   seatsTotalVnd?: number;
   concessionsTotalVnd?: number;
   totalAmountVnd: number;
-  createdAt: string;
+  createdAt?: string;
   showtime?: {
     movieTitle?: string;
     cinemaName?: string;
@@ -99,19 +107,45 @@ function buildQueryString(params: Record<string, string | number | undefined>): 
   return qs ? `?${qs}` : '';
 }
 
-function normalizePaginated<T>(raw: PaginatedList<T> | { items: T[] } | T[]): PaginatedList<T> {
+/** Normalize both { data, pagination } and { items, meta } API responses. */
+export function normalizePaginated<T>(
+  raw: PaginatedList<T> | RawPaginatedApi<T> | T[],
+  fallback?: { page?: number; limit?: number },
+): PaginatedList<T> {
   if (Array.isArray(raw)) {
     return {
       items: raw,
-      meta: { page: 1, limit: raw.length || 10, total: raw.length, totalPages: 1 },
+      meta: {
+        page: fallback?.page ?? 1,
+        limit: fallback?.limit ?? (raw.length || 10),
+        total: raw.length,
+        totalPages: 1,
+      },
     };
   }
+  const list = ('data' in raw && Array.isArray(raw.data) ? raw.data : raw.items) ?? [];
   if ('meta' in raw && raw.meta) {
-    return raw;
+    return { items: list, meta: raw.meta };
+  }
+  if ('pagination' in raw && raw.pagination) {
+    return {
+      items: list,
+      meta: {
+        page: raw.pagination.page ?? fallback?.page ?? 1,
+        limit: raw.pagination.pageSize ?? fallback?.limit ?? (list.length || 10),
+        total: raw.pagination.totalItems ?? list.length,
+        totalPages: raw.pagination.totalPages ?? 1,
+      },
+    };
   }
   return {
-    items: raw.items ?? [],
-    meta: { page: 1, limit: raw.items?.length || 10, total: raw.items?.length ?? 0, totalPages: 1 },
+    items: list,
+    meta: {
+      page: fallback?.page ?? 1,
+      limit: fallback?.limit ?? (list.length || 10),
+      total: list.length,
+      totalPages: 1,
+    },
   };
 }
 
@@ -161,11 +195,14 @@ export function toCatalogShowtime(raw: Record<string, unknown>): CatalogShowtime
 
 export const catalogApi = {
   getMovies: async (params: MovieQueryParams = {}): Promise<PaginatedList<CatalogMovie>> => {
-    const qs = buildQueryString({ ...params });
+    const { limit, ...rest } = params;
+    const qs = buildQueryString({ ...rest, pageSize: limit });
     const raw = await apiClient.get<
-      PaginatedList<Record<string, unknown>> | Record<string, unknown>[]
+      | PaginatedList<Record<string, unknown>>
+      | RawPaginatedApi<Record<string, unknown>>
+      | Record<string, unknown>[]
     >(`/movies${qs}`, { skipAuth: true });
-    const normalized = normalizePaginated(raw);
+    const normalized = normalizePaginated(raw, { page: params.page, limit });
     return {
       items: normalized.items.map(toCatalogMovie),
       meta: normalized.meta,
@@ -177,31 +214,53 @@ export const catalogApi = {
     if (!trimmed) return [];
     const qs = buildQueryString({ q: trimmed, limit: 8 });
     const raw = await apiClient.get<
-      { items?: Record<string, unknown>[] } | Record<string, unknown>[]
+      | { data?: Record<string, unknown>[]; items?: Record<string, unknown>[] }
+      | Record<string, unknown>[]
     >(`/movies/autocomplete${qs}`, { skipAuth: true });
-    const items = Array.isArray(raw) ? raw : (raw.items ?? []);
+    const items = Array.isArray(raw) ? raw : (raw.data ?? raw.items ?? []);
     return items.map(toCatalogMovie);
   },
 
   getMovieDetail: async (movieId: string): Promise<CatalogMovie> => {
-    const raw = await apiClient.get<Record<string, unknown>>(
+    const raw = await apiClient.get<{ data?: Record<string, unknown> } | Record<string, unknown>>(
       `/movies/${encodeURIComponent(movieId)}`,
       { skipAuth: true },
     );
-    return toCatalogMovie(raw);
+    const item =
+      'data' in raw && raw.data && typeof raw.data === 'object'
+        ? (raw.data as Record<string, unknown>)
+        : (raw as Record<string, unknown>);
+    return toCatalogMovie(item);
+  },
+
+  getShowtimeDetail: async (showtimeId: string): Promise<CatalogShowtime> => {
+    const raw = await apiClient.get<{ data?: Record<string, unknown> } | Record<string, unknown>>(
+      `/showtimes/${encodeURIComponent(showtimeId)}`,
+      { skipAuth: true },
+    );
+    const item =
+      'data' in raw && raw.data && typeof raw.data === 'object'
+        ? (raw.data as Record<string, unknown>)
+        : (raw as Record<string, unknown>);
+    return toCatalogShowtime(item);
   },
 
   getCinemas: async (): Promise<CatalogCinema[]> => {
     const raw = await apiClient.get<
-      PaginatedList<Record<string, unknown>> | Record<string, unknown>[]
+      | PaginatedList<Record<string, unknown>>
+      | RawPaginatedApi<Record<string, unknown>>
+      | Record<string, unknown>[]
     >('/cinemas', { skipAuth: true });
     return normalizePaginated(raw).items.map(toCatalogCinema);
   },
 
   getShowtimes: async (params: ShowtimeQueryParams = {}): Promise<CatalogShowtime[]> => {
-    const qs = buildQueryString({ ...params, limit: params.limit ?? 100 });
+    const { limit, ...rest } = params;
+    const qs = buildQueryString({ ...rest, pageSize: limit ?? 100 });
     const raw = await apiClient.get<
-      PaginatedList<Record<string, unknown>> | Record<string, unknown>[]
+      | PaginatedList<Record<string, unknown>>
+      | RawPaginatedApi<Record<string, unknown>>
+      | Record<string, unknown>[]
     >(`/showtimes${qs}`, { skipAuth: true });
     return normalizePaginated(raw).items.map(toCatalogShowtime);
   },
@@ -212,7 +271,10 @@ export const catalogApi = {
       skipRefresh: true,
     }),
 
-  cancelGuestBooking: (bookingCode: string, payload?: { reason?: string }) =>
+  cancelGuestBooking: (
+    bookingCode: string,
+    payload?: { reason?: string; guestManageToken?: string },
+  ) =>
     apiClient.post<GuestBookingResponse>(
       `/bookings/${encodeURIComponent(bookingCode)}/cancel`,
       payload ?? {},
