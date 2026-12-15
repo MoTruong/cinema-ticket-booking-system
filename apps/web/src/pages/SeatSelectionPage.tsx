@@ -91,7 +91,7 @@ export function Component() {
         for (const [pairKey, grp] of coupleGroups) {
           byDisplayId.set(pairKey, grp);
           for (const s of grp) displayBySeatId.set(s.seatId, pairKey);
-          const status: SeatStatus = grp.some((s) => s.status === 'sold')
+          const status: SeatStatus = grp.some((s) => s.status !== 'available' && s.status !== 'held')
             ? 'sold'
             : grp.some((s) => s.status === 'held')
               ? 'held'
@@ -110,7 +110,7 @@ export function Component() {
             return {
               id: s.seatCode,
               col: s.seatNumber,
-              status: s.status as SeatStatus,
+              status: (s.status === 'available' || s.status === 'held' ? s.status : 'sold') as SeatStatus,
             };
           }),
         });

@@ -79,6 +79,11 @@ export const bookingApi = {
     return raw.data ?? raw.items ?? [];
   },
 
-  createBooking: (payload: CreateBookingPayload) =>
-    apiClient.post<CreateBookingResponse>('/bookings', payload),
+  createBooking: async (payload: CreateBookingPayload): Promise<CreateBookingResponse> => {
+    const raw = await apiClient.post<{ data?: CreateBookingResponse } | CreateBookingResponse>(
+      '/bookings',
+      payload,
+    );
+    return 'data' in raw && raw.data ? raw.data : (raw as CreateBookingResponse);
+  },
 };
