@@ -107,7 +107,11 @@ export const bookingApi = {
     paymentCheckoutToken: string,
     outcome: 'succeeded' | 'failed' = 'succeeded',
   ): Promise<void> => {
-    const res = await fetch(paymentUrl, {
+    const parsedUrl = new URL(paymentUrl, window.location.origin);
+    if (parsedUrl.hostname === 'payment') {
+      parsedUrl.hostname = window.location.hostname || 'localhost';
+    }
+    const res = await fetch(parsedUrl.toString(), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
