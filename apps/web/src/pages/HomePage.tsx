@@ -1,3 +1,4 @@
+import { PROMOTIONS } from '@/data/promotions.mock';
 import { useMoviesQuery } from '@/hooks/use-catalog';
 import { HomeView } from './HomeView';
 
@@ -9,6 +10,7 @@ export function Component() {
     <HomeView
       nowShowing={nowShowingQuery.data?.items ?? []}
       comingSoon={comingSoonQuery.data?.items ?? []}
+      promotions={PROMOTIONS}
     />
   );
 }

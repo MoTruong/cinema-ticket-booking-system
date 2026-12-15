@@ -3,6 +3,8 @@ import { useEffect, useState, type CSSProperties, type KeyboardEvent } from 'rea
 import { Link } from 'react-router';
 import { AgeRatingBadge, MoviePoster } from '@/components/movie/MovieCard';
 import type { CatalogMovie } from '@/data/catalog.mock';
+import type { Promotion } from '@/data/promotions.mock';
+import { formatVnDate } from '@/lib/format';
 import { ringOffset } from '@/lib/ring-offset';
 import { cn } from '@/lib/utils';
 
@@ -312,10 +314,11 @@ function MovieCoverflow({ movies }: { movies: CatalogMovie[] }) {
 interface HomeViewProps {
   nowShowing: CatalogMovie[];
   comingSoon: CatalogMovie[];
+  promotions: Promotion[];
 }
 
 /** Home page: auto-rotating now-showing banner and a now-showing / coming-soon cover-flow. */
-export function HomeView({ nowShowing, comingSoon }: HomeViewProps) {
+export function HomeView({ nowShowing, comingSoon, promotions }: HomeViewProps) {
   const [tab, setTab] = useState<(typeof TABS)[number]['id']>('now_showing');
   const movies = tab === 'now_showing' ? nowShowing : comingSoon;
 
@@ -372,6 +375,36 @@ export function HomeView({ nowShowing, comingSoon }: HomeViewProps) {
           )}
         </div>
       </section>
+
+      {promotions.length > 0 && (
+        <section aria-labelledby="promotions-title" className={cn(CONTENT_CLASS, 'space-y-6')}>
+          <h2 id="promotions-title" className="text-brand-dark text-2xl font-extrabold md:text-3xl">
+            Khuyến mãi
+            <span aria-hidden className="bg-brand mt-2 block h-1 w-16 rounded-full" />
+          </h2>
+          <ul className="grid gap-x-6 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
+            {promotions.map((promo) => (
+              <li key={promo.id} className="space-y-3">
+                <div
+                  aria-hidden
+                  className="flex aspect-[16/9] items-center justify-center rounded-2xl p-6 text-center text-lg font-bold text-white shadow-md"
+                  style={{ backgroundColor: promo.color }}
+                >
+                  {promo.title}
+                </div>
+                <div className="space-y-1">
+                  <time dateTime={promo.publishedAt} className="text-muted-foreground text-sm">
+                    {formatVnDate(promo.publishedAt)}
+                  </time>
+                  <h3 className="text-brand-dark line-clamp-2 font-semibold uppercase md:text-lg">
+                    {promo.title}
+                  </h3>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }
