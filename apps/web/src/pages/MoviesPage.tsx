@@ -1,6 +1,11 @@
 import { useSearchParams } from 'react-router';
 import { SCREEN_FORMATS } from '@/data/catalog.mock';
-import { useCinemasQuery, useMovieAutocompleteQuery, useMoviesQuery } from '@/hooks/use-catalog';
+import {
+  useCinemasQuery,
+  useDebouncedValue,
+  useMovieAutocompleteQuery,
+  useMoviesQuery,
+} from '@/hooks/use-catalog';
 import { nextVnDates } from '@/lib/vn-time';
 import { MoviesView, type MovieFilterKey } from './MoviesView';
 
@@ -31,8 +36,10 @@ export function Component() {
       { replace: false },
     );
 
+  const debouncedQ = useDebouncedValue(q, 400);
+
   const moviesQuery = useMoviesQuery({
-    q: q || undefined,
+    q: debouncedQ || undefined,
     cinemaId: filters.cinemaId || undefined,
     date: filters.date || undefined,
     format: filters.format || undefined,
