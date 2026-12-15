@@ -11,13 +11,8 @@ import { useBooking } from '@/contexts/booking-context';
 import { useCreateBookingMutation } from '@/hooks/use-booking';
 import { useFormMutation } from '@/hooks/use-form-mutation';
 import type { GuestContact } from '@/contexts/booking-reducer';
-import {
-  findCombo,
-  findMovie,
-  findShowtime,
-  type CatalogMovie,
-  type CatalogShowtime,
-} from '@/data/catalog.mock';
+import { findCombo, type CatalogMovie, type CatalogShowtime } from '@/data/catalog.mock';
+import { useMovieDetailQuery, useShowtimeDetailQuery } from '@/hooks/use-catalog';
 import { formatVnd, formatVnShowtime } from '@/lib/format';
 import { summarizeOrder } from '@/lib/order-summary';
 
@@ -338,9 +333,10 @@ export function Component() {
     },
   });
 
-  // BookingLayout guarantees the showtime and the hold before rendering this step
-  const showtime = findShowtime(showtimeId);
-  const movie = showtime && findMovie(showtime.movieId);
+  const showtimeQuery = useShowtimeDetailQuery(showtimeId);
+  const showtime = showtimeQuery.data;
+  const movieQuery = useMovieDetailQuery(showtime?.movieId ?? '');
+  const movie = movieQuery.data;
   if (!showtime || !movie || !state.holdExpiresAt) return null;
 
   return (

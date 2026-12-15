@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { TWO_COLUMN } from '@/components/booking/layout';
 import { useBooking } from '@/contexts/booking-context';
-import { findMovie, findShowtime } from '@/data/catalog.mock';
+import { useMovieDetailQuery, useShowtimeDetailQuery } from '@/hooks/use-catalog';
 import { formatVnd } from '@/lib/format';
 import { summarizeOrder } from '@/lib/order-summary';
 import { useCountdown } from '@/lib/use-countdown';
@@ -247,7 +247,9 @@ export function Component() {
   const { state } = useBooking();
   const [failed, setFailed] = useState(false);
   const bookingCode = (location.state as { bookingCode?: string } | null)?.bookingCode;
-  const showtime = findShowtime(showtimeId);
+  const showtimeQuery = useShowtimeDetailQuery(showtimeId);
+  const showtime = showtimeQuery.data;
+  const movieQuery = useMovieDetailQuery(showtime?.movieId ?? '');
   const summary = summarizeOrder(state);
 
   // shortcut: simulated gateway (800ms, ?demo=fail fails); S2-15 swaps in the SePay checkout + webhook polling
@@ -258,7 +260,7 @@ export function Component() {
     const booking: CustomerBooking = {
       bookingCode,
       status: 'confirmed',
-      movieTitle: findMovie(showtime.movieId)?.title ?? '',
+      movieTitle: movieQuery.data?.title ?? '',
       cinemaName: showtime.cinemaName,
       roomName: showtime.screenName,
       startsAt: showtime.startsAt,
