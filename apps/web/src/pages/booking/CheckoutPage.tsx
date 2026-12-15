@@ -24,6 +24,7 @@ export interface CheckoutViewProps extends FormProps<GuestContact> {
   summary: ReturnType<typeof summarizeOrder>;
   holdExpiresAt: string;
   defaultContact: GuestContact | null;
+  isAuthenticated?: boolean;
 }
 
 export function CheckoutView({
@@ -32,6 +33,7 @@ export function CheckoutView({
   summary,
   holdExpiresAt,
   defaultContact,
+  isAuthenticated,
   onSubmit,
   isPending,
   errors,
@@ -94,16 +96,19 @@ export function CheckoutView({
             autoComplete="email"
             placeholder="VD: example@gmail.com"
             required
+            readOnly={isAuthenticated}
             defaultValue={defaultContact?.email}
             error={errors?.email}
             className="mb-4"
           />
-          <p className="text-sm text-gray-500">
-            Đặt vé không cần tài khoản.{' '}
-            <Link to="?auth=login" className="text-purple-700 underline">
-              Đăng nhập.
-            </Link>
-          </p>
+          {!isAuthenticated && (
+            <p className="text-sm text-gray-500">
+              Đặt vé không cần tài khoản.{' '}
+              <Link to="?auth=login" className="text-purple-700 underline">
+                Đăng nhập.
+              </Link>
+            </p>
+          )}
         </fieldset>
 
         <section className="rounded-lg bg-white p-4 md:p-6">
@@ -348,6 +353,7 @@ export function Component() {
       summary={summarizeOrder(state)}
       holdExpiresAt={state.holdExpiresAt}
       defaultContact={defaultContact}
+      isAuthenticated={Boolean(user)}
       onSubmit={(values) => void form.submit(values)}
       isPending={form.isPending}
       errors={form.errors}
