@@ -276,3 +276,40 @@ export function searchMovies(q: string, limit = 8): CatalogMovie[] {
 
 export const findShowtime = (id: string) => SHOWTIMES.find((s) => s.id === id);
 export const findMovie = (id: string) => MOVIES.find((m) => m.id === id);
+
+export type ComboCategory = 'solo' | 'doi' | 'nhom';
+
+/** ConcessionItem (GET /concessions) fields the booking screens show, plus a UI-only tab category. */
+export interface CatalogCombo {
+  id: string;
+  name: string;
+  description: string;
+  priceVnd: number;
+  imageUrl: string;
+  // shortcut: the API has no category, so the combo tabs read this mock field; derive it from the
+  // name or ask the API owner for a field once combos come from GET /concessions
+  category: ComboCategory;
+}
+
+const combo = (
+  id: string,
+  name: string,
+  description: string,
+  priceVnd: number,
+  category: ComboCategory,
+): CatalogCombo => ({ id, name, description, priceVnd, category, imageUrl: `/snacks/${id}.webp` });
+
+export const COMBOS: CatalogCombo[] = [
+  combo('aura-solo', 'AURA Solo', '1 bắp bơ M · 1 nước L', 95000, 'solo'),
+  combo('solo-phomai', 'Solo Phô Mai', '1 bắp phô mai M · 1 nước L', 110000, 'solo'),
+  combo('solo-caramel', 'Solo Caramel', '1 bắp caramel M · 1 nước L', 105000, 'solo'),
+  combo('aura-duo', 'AURA Duo', '1 bắp bơ L · 2 nước M', 155000, 'doi'),
+  combo('duo-phomai', 'Duo Phô Mai', '1 bắp phô mai L · 2 nước M', 170000, 'doi'),
+  combo('duo-caramel', 'Duo Caramel', '1 bắp caramel L · 2 nước M', 175000, 'doi'),
+  combo('duo-mix', 'Duo Mix', '1 bắp mix L · 2 nước M', 185000, 'doi'),
+  combo('aura-friends', 'AURA Friends', '2 bắp bơ L · 4 nước M', 310000, 'nhom'),
+  combo('friends-mix', 'Friends Mix', '2 bắp mix L · 4 nước M', 350000, 'nhom'),
+  combo('aura-party', 'AURA Party', '3 bắp bơ L · 6 nước M', 460000, 'nhom'),
+];
+
+export const findCombo = (id: string) => COMBOS.find((c) => c.id === id);
