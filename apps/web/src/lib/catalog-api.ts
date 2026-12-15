@@ -100,7 +100,15 @@ function buildQueryString(params: Record<string, string | number | undefined>): 
 }
 
 function normalizePaginated<T>(
-  raw: PaginatedList<T> | { data?: T[]; items?: T[]; meta?: PaginatedList<T>['meta'] } | T[],
+  raw:
+    | PaginatedList<T>
+    | {
+        data?: T[];
+        items?: T[];
+        meta?: PaginatedList<T>['meta'];
+        pagination?: { page?: number; pageSize?: number; totalItems?: number; totalPages?: number };
+      }
+    | T[],
 ): PaginatedList<T> {
   if (Array.isArray(raw)) {
     return {
@@ -111,6 +119,17 @@ function normalizePaginated<T>(
   const list = ('data' in raw && Array.isArray(raw.data) ? raw.data : raw.items) ?? [];
   if ('meta' in raw && raw.meta) {
     return { items: list, meta: raw.meta };
+  }
+  if ('pagination' in raw && raw.pagination) {
+    return {
+      items: list,
+      meta: {
+        page: raw.pagination.page ?? 1,
+        limit: raw.pagination.pageSize ?? (list.length || 10),
+        total: raw.pagination.totalItems ?? list.length,
+        totalPages: raw.pagination.totalPages ?? 1,
+      },
+    };
   }
   return {
     items: list,
@@ -164,7 +183,8 @@ export function toCatalogShowtime(raw: Record<string, unknown>): CatalogShowtime
 
 export const catalogApi = {
   getMovies: async (params: MovieQueryParams = {}): Promise<PaginatedList<CatalogMovie>> => {
-    const qs = buildQueryString({ ...params });
+    const { limit, ...rest } = params;
+    const qs = buildQueryString({ ...rest, pageSize: limit });
     const raw = await apiClient.get<
       PaginatedList<Record<string, unknown>> | Record<string, unknown>[]
     >(`/movies${qs}`, { skipAuth: true });
@@ -203,7 +223,8 @@ export const catalogApi = {
   },
 
   getShowtimes: async (params: ShowtimeQueryParams = {}): Promise<CatalogShowtime[]> => {
-    const qs = buildQueryString({ ...params, limit: params.limit ?? 100 });
+    const { limit, ...rest } = params;
+    const qs = buildQueryString({ ...rest, pageSize: limit ?? 100 });
     const raw = await apiClient.get<
       PaginatedList<Record<string, unknown>> | Record<string, unknown>[]
     >(`/showtimes${qs}`, { skipAuth: true });

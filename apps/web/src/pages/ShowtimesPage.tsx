@@ -26,7 +26,7 @@ export function Component() {
     },
     Boolean(cinema),
   );
-  const moviesQuery = useMoviesQuery({ limit: 100 });
+  const moviesQuery = useMoviesQuery({ status: 'now_showing', limit: 100 });
 
   if (!cinema) {
     return <TheatersView cinemas={cinemas} />;
