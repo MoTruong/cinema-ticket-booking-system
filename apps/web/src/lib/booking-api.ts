@@ -1,0 +1,81 @@
+import { apiClient } from './api-client';
+import type { SeatType } from '../contexts/booking-reducer';
+
+export interface ShowtimeSeatItem {
+  seatId: string;
+  rowLabel: string;
+  seatNumber: number;
+  seatCode: string;
+  gridRow: number;
+  gridCol: number;
+  seatType: SeatType;
+  pairGroupCode: string | null;
+  status: 'available' | 'held' | 'sold';
+  unitPriceVnd: number;
+}
+
+export interface ShowtimeSeatMapResponse {
+  showtimeId: string;
+  seats: ShowtimeSeatItem[];
+}
+
+export interface HoldSeatsRequest {
+  showtimeId: string;
+  seatIds: string[];
+}
+
+export interface HoldSeatsResponse {
+  holdToken: string;
+  expiresAt: string;
+  seatIds: string[];
+}
+
+export interface ApiConcessionItem {
+  id: string;
+  name: string;
+  description?: string | null;
+  priceVnd: number;
+  imageUrl?: string | null;
+  isActive?: boolean;
+}
+
+export interface CreateBookingPayload {
+  showtimeId: string;
+  holdToken: string;
+  contactName: string;
+  contactEmail: string;
+  contactPhone: string;
+  concessions?: Array<{ concessionItemId: string; quantity: number }>;
+}
+
+export interface CreateBookingResponse {
+  bookingCode: string;
+  status: string;
+  totalAmountVnd: number;
+  paymentSessionId?: string;
+  paymentUrl?: string;
+}
+
+export const bookingApi = {
+  getShowtimeSeatMap: (showtimeId: string) =>
+    apiClient.get<ShowtimeSeatMapResponse>(`/showtimes/${encodeURIComponent(showtimeId)}/seats`, {
+      skipAuth: true,
+    }),
+
+  holdSeats: (payload: HoldSeatsRequest) =>
+    apiClient.post<HoldSeatsResponse>('/seat-holds', payload),
+
+  releaseHold: (holdToken: string) =>
+    apiClient.delete<void>(`/seat-holds/${encodeURIComponent(holdToken)}`),
+
+  getConcessions: async (): Promise<ApiConcessionItem[]> => {
+    const raw = await apiClient.get<
+      { data?: ApiConcessionItem[]; items?: ApiConcessionItem[] } | ApiConcessionItem[]
+    >('/concessions', { skipAuth: true });
+    if (Array.isArray(raw)) return raw;
+    return raw.data ?? raw.items ?? [];
+  },
+
+  createBooking: (payload: CreateBookingPayload) =>
+    apiClient.post<CreateBookingResponse>('/bookings', payload),
+};
