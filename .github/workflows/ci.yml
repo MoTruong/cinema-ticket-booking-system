@@ -60,3 +60,63 @@ jobs:
           name: api-coverage
           path: coverage/
           if-no-files-found: ignore
+
+  api-integration:
+    name: API Integration Tests (PostgreSQL 17)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: ci_user
+          POSTGRES_PASSWORD: ci_test_password
+          POSTGRES_DB: cinema_api_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U ci_user -d cinema_api_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install locked dependencies
+        run: npm ci --no-audit
+      - name: Build shared workspace
+        run: npm run build --workspace @ctbs/shared
+      - name: Run API test migrations and seed
+        env:
+          NODE_ENV: test
+          API_TEST_DATABASE_URL: postgresql://ci_user:ci_test_password@127.0.0.1:5432/cinema_api_test
+          SEED_DEMO_PASSWORD: CiTestPassword123!
+        run: |
+          npm run db:migrate --workspace @ctbs/api -- --env test
+          npm run db:seed --workspace @ctbs/api -- --env test
+      - name: Run Supertest API integration tests (PostgreSQL 17)
+        env:
+          NODE_ENV: test
+          API_TEST_DATABASE_URL: postgresql://ci_user:ci_test_password@127.0.0.1:5432/cinema_api_test
+          SEED_DEMO_PASSWORD: CiTestPassword123!
+        run: |
+          mkdir -p test-results
+          npx vitest run \
+            services/api/tests/admin-catalog.db.test.ts \
+            services/api/tests/auth.db.test.ts \
+            services/api/tests/bookings-webhook.db.test.ts \
+            services/api/tests/public-catalog.db.test.ts \
+            services/api/tests/seat-holds-showtime-ops.db.test.ts \
+            --no-file-parallelism \
+            --reporter=default \
+            --reporter=json \
+            --outputFile=test-results/api-db.json
+          node -e "const r = require('./test-results/api-db.json'); console.log({ total: r.numTotalTests, passed: r.numPassedTests, failed: r.numFailedTests, skipped: r.numPendingTests }); if (r.numTotalTests === 0 || r.numPendingTests > 0 || r.numFailedTests > 0) process.exit(1);"
