@@ -10,7 +10,11 @@ import {
 import { useBooking } from '@/contexts/booking-context';
 import { MAX_SELECTED_SEATS, type SeatType } from '@/contexts/booking-reducer';
 import { findShowtime } from '@/data/catalog.mock';
-import { useHoldSeatsMutation, useShowtimeSeatsQuery } from '@/hooks/use-booking';
+import {
+  useHoldSeatsMutation,
+  useReleaseHoldMutation,
+  useShowtimeSeatsQuery,
+} from '@/hooks/use-booking';
 import type { ShowtimeSeatItem } from '@/lib/booking-api';
 import { getApiErrorMessage } from '@/lib/form-errors';
 import { validateSeatSelection, type SeatLayoutNode } from '@/lib/orphan-seat';
@@ -23,10 +27,20 @@ export function Component() {
 
   const seatMapQuery = useShowtimeSeatsQuery(showtimeId);
   const holdMutation = useHoldSeatsMutation(showtimeId);
+  const releaseMutation = useReleaseHoldMutation(showtimeId);
 
   useEffect(() => {
     dispatch({ type: 'INIT_SHOWTIME', showtimeId });
   }, [showtimeId, dispatch]);
+
+  // If user navigated back from Combos/Checkout to Seats with an active hold, release it
+  // so seats become available again and can be re-held or changed without 409 Conflict.
+  useEffect(() => {
+    if (!state.holdId) return;
+    const tokenToRelease = state.holdId;
+    dispatch({ type: 'SEATS_HELD', holdId: '', holdExpiresAt: '' });
+    releaseMutation.mutate(tokenToRelease);
+  }, []);
 
   const apiSeats = seatMapQuery.data?.seats ?? [];
 
