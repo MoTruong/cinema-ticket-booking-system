@@ -5,15 +5,20 @@ import type { AccountBooking } from '@/lib/auth-types';
 
 /** Map API AccountBooking payload to CustomerBooking UI shape. */
 export function toCustomerBooking(b: AccountBooking): CustomerBooking {
-  const seats = (b.seats ?? []).map((s) => ({
-    seatCode: `${s.rowLabel}${s.seatNumber}`,
-    seatType: s.seatType,
-    unitPriceVnd: s.priceVnd,
-    ticketQrCode:
-      b.status === 'confirmed'
-        ? (b.qrToken ?? `CTBS-${b.bookingCode}-${s.rowLabel}${s.seatNumber}`)
-        : null,
-  }));
+  const seats = (b.seats ?? []).map((s) => {
+    const raw = s as typeof s & { seatCode?: string; unitPriceVnd?: number };
+    const seatCode =
+      raw.seatCode ??
+      (s.rowLabel != null && s.seatNumber != null ? `${s.rowLabel}${s.seatNumber}` : '—');
+    const unitPriceVnd = raw.unitPriceVnd ?? s.priceVnd ?? 0;
+    return {
+      seatCode,
+      seatType: s.seatType,
+      unitPriceVnd,
+      ticketQrCode:
+        b.status === 'confirmed' ? (b.qrToken ?? `CTBS-${b.bookingCode}-${seatCode}`) : null,
+    };
+  });
   const concessions = (b.concessions ?? []).map((c) => ({
     itemName: c.name,
     quantity: c.quantity,
