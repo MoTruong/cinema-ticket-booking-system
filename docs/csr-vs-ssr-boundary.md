@@ -17,9 +17,9 @@ Tài liệu quy định ranh giới giữa **Client-Side Rendering (CSR)** trên
 ## 2. An toàn bảo mật (XSS & Quản lý Token)
 
 1. **Chống XSS trên trang SSR (`services/api/src/ssr/`):**
-   - Mọi dữ liệu động (`title`, `synopsis`, `director`, `ageRating`, `idOrSlug`) đều đi qua `escapeHtml(...)` trước khi nội suy vào HTML hoặc thuộc tính thẻ.
-   - Mọi URL (`posterUrl`, `spaBaseUrl`, `shareUrl`) đều đi qua `sanitizeHttpUrl(...)` — chỉ cho phép giao thức `http:` / `https:`, chặn `javascript:` và `data:`.
-   - Phản hồi SSR gắn header `Content-Type: text/html; charset=utf-8` và `X-Content-Type-Options: nosniff`.
+   - Mọi dữ liệu động (`title`, `synopsis`, `director`, `ageRating`, `cinemaName`, `screenName`, `idOrSlug`, `showtimeId`...) đều đi qua `escapeHtml(...)` trước khi nội suy vào HTML hoặc thuộc tính thẻ.
+   - Mọi URL (`posterUrl`, `spaBaseUrl`, `shareUrl`) đều đi qua `sanitizeHttpUrl(...)` hoặc `resolveHttpUrl(...)` — chỉ cho phép giao thức `http:` / `https:` (hoặc đường dẫn gốc an toàn `/posters/...` resolve theo `spaBaseUrl`), chặn `javascript:`, `data:` và protocol-relative `//`.
+   - Phản hồi SSR gắn header `Content-Type: text/html; charset=utf-8`, `X-Content-Type-Options: nosniff` và Helmet CSP (`script-src 'none'`).
 2. **In-memory Token Interceptor trên SPA (`apps/web/src/lib/`):**
    - `auth-token-store.ts` giữ `accessToken` **thuần trong bộ nhớ JS** (`in-memory`), tuyệt đối **không** đọc/ghi `localStorage` hay `sessionStorage`.
    - `api-client.ts` tự động gắn header `Authorization: Bearer <token>`, gửi kèm `credentials: 'include'` cho cookie `HttpOnly` (`/auth/refresh`), và thực hiện **single-flight silent refresh** khi nhận mã `401` từ API.
@@ -28,18 +28,27 @@ Tài liệu quy định ranh giới giữa **Client-Side Rendering (CSR)** trên
 
 ## 3. Tích hợp vào Express App (`services/api`)
 
-Router SSR đã được gắn trực tiếp vào `createApp()` trong [`services/api/src/app.ts`](../services/api/src/app.ts) (merge qua PR #18):
+Router SSR đã được gắn trực tiếp vào `createApp()` trong [`services/api/src/app.ts`](../services/api/src/app.ts) và kết nối với PostgreSQL thông qua `createKnexShareRepository(options.database)`:
 
 ```ts
+import { createKnexShareRepository } from './repositories/index.js';
 import { createShareRouter } from './routes/share.js';
+
+const shareRepository =
+  options.shareRepository ??
+  (options.database && isKnexClient(options.database)
+    ? createKnexShareRepository(options.database)
+    : undefined);
 
 app.use(
   '/share',
   createShareRouter({
     ...(env.corsOrigins[0] ? { spaBaseUrl: env.corsOrigins[0] } : {}),
+    ...(shareRepository ? { repository: shareRepository } : {}),
   }),
 );
 ```
 
-- `parseApiEnv` chuẩn hóa biến `CORS_ORIGIN` thành mảng `env.corsOrigins: string[]`, do đó `env.corsOrigins[0]` được truyền làm `spaBaseUrl` cho nút CTA mở lại SPA.
-- `createShareRouter` hỗ trợ tham số tùy chọn `findMovie` (`MovieShareResolver`): mặc định hiện dùng `DEFAULT_SAMPLE_MOVIES` trong [`services/api/src/routes/share.ts`](../services/api/src/routes/share.ts) (và sẽ được nối với PostgreSQL thật kèm route `GET /share/showtimes/:showtimeId` ở task `S2-07`), đã được kiểm thử tích hợp tại [`services/api/tests/ssr-share.test.ts`](../services/api/tests/ssr-share.test.ts).
+- `parseApiEnv` chuẩn hóa biến `CORS_ORIGIN` thành mảng `env.corsOrigins: string[]`, do đó `env.corsOrigins[0]` được truyền làm `spaBaseUrl` cho nút CTA mở lại SPA (`/movies/:movieId`, `/booking/:showtimeId/seats`).
+- `createShareRouter` phục vụ hai route SSR `GET /share/movies/:idOrSlug` (kèm danh sách suất chiếu `on_sale` sắp tới, giờ `Asia/Ho_Chi_Minh` và giá VND) và `GET /share/showtimes/:showtimeId` (hiển thị chi tiết suất chiếu, giờ `Asia/Ho_Chi_Minh`, giá vé VND theo loại ghế và trả `404` HTML đã escape khi không tìm thấy).
+- Kiểm thử đơn vị và tích hợp tại [`services/api/tests/ssr-share.test.ts`](../services/api/tests/ssr-share.test.ts) và [`services/api/tests/ssr-share.db.test.ts`](../services/api/tests/ssr-share.db.test.ts).
