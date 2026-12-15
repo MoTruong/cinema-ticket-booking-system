@@ -1,7 +1,7 @@
 import { SEED_IDS } from '../seed-ids.js';
 
 /**
- * Build deterministic baseline pricing rules matrix (Option A).
+ * Build deterministic baseline pricing rules matrix (Option A) plus late-night 2D standard promos.
  * Global defaults (cinema_id = null) across format x seat_type x day_type.
  * Note: `couple` price_vnd is priced PER SEAT SLOT (a couple pair = 2 adjacent seats sharing pair_group_code).
  */
@@ -38,57 +38,174 @@ export function buildBaselinePricingRules() {
     }
   }
 
+  // Promotional late-night 2D standard pricing (does not affect morning/afternoon/evening or VIP/couple rates)
+  rules.push(
+    {
+      id: '88888888-8888-4888-8888-888888888828',
+      name: 'Ưu đãi Suất Khuya 2D - STANDARD (weekday)',
+      cinema_id: null,
+      format: '2D',
+      seat_type: 'standard',
+      day_type: 'weekday',
+      time_slot: 'late_night',
+      price_vnd: 65000,
+      effective_from: '2026-01-01',
+      effective_to: null,
+      priority: 15,
+      is_active: true,
+    },
+    {
+      id: '88888888-8888-4888-8888-888888888829',
+      name: 'Ưu đãi Suất Khuya 2D - STANDARD (weekend)',
+      cinema_id: null,
+      format: '2D',
+      seat_type: 'standard',
+      day_type: 'weekend',
+      time_slot: 'late_night',
+      price_vnd: 75000,
+      effective_from: '2026-01-01',
+      effective_to: null,
+      priority: 25,
+      is_active: true,
+    },
+  );
+
   return rules;
 }
 
+export const DEMO_CONCESSIONS = [
+  {
+    id: SEED_IDS.concessions.comboSolo,
+    cinema_id: null,
+    name: 'AURA Solo',
+    description: '1 bắp bơ M · 1 nước L',
+    image_url: '/snacks/aura-solo.webp',
+    price_vnd: 95000,
+    is_active: true,
+  },
+  {
+    id: SEED_IDS.concessions.comboCouple,
+    cinema_id: null,
+    name: 'AURA Duo',
+    description: '1 bắp bơ L · 2 nước M',
+    image_url: '/snacks/aura-duo.webp',
+    price_vnd: 155000,
+    is_active: true,
+  },
+  {
+    id: SEED_IDS.concessions.largePopcorn,
+    cinema_id: null,
+    name: 'Solo Phô Mai',
+    description: '1 bắp phô mai M · 1 nước L',
+    image_url: '/snacks/solo-phomai.webp',
+    price_vnd: 110000,
+    is_active: true,
+  },
+  {
+    id: SEED_IDS.concessions.soloCaramel,
+    cinema_id: null,
+    name: 'Solo Caramel',
+    description: '1 bắp caramel M · 1 nước L',
+    image_url: '/snacks/solo-caramel.webp',
+    price_vnd: 105000,
+    is_active: true,
+  },
+  {
+    id: SEED_IDS.concessions.duoPhoMai,
+    cinema_id: null,
+    name: 'Duo Phô Mai',
+    description: '1 bắp phô mai L · 2 nước M',
+    image_url: '/snacks/duo-phomai.webp',
+    price_vnd: 170000,
+    is_active: true,
+  },
+  {
+    id: SEED_IDS.concessions.duoCaramel,
+    cinema_id: null,
+    name: 'Duo Caramel',
+    description: '1 bắp caramel L · 2 nước M',
+    image_url: '/snacks/duo-caramel.webp',
+    price_vnd: 175000,
+    is_active: true,
+  },
+  {
+    id: SEED_IDS.concessions.duoMix,
+    cinema_id: null,
+    name: 'Duo Mix',
+    description: '1 bắp mix L · 2 nước M',
+    image_url: '/snacks/duo-mix.webp',
+    price_vnd: 185000,
+    is_active: true,
+  },
+  {
+    id: SEED_IDS.concessions.auraFriends,
+    cinema_id: null,
+    name: 'AURA Friends',
+    description: '2 bắp bơ L · 4 nước M',
+    image_url: '/snacks/aura-friends.webp',
+    price_vnd: 310000,
+    is_active: true,
+  },
+  {
+    id: SEED_IDS.concessions.friendsMix,
+    cinema_id: null,
+    name: 'Friends Mix',
+    description: '2 bắp mix L · 4 nước M',
+    image_url: '/snacks/friends-mix.webp',
+    price_vnd: 350000,
+    is_active: true,
+  },
+  {
+    id: SEED_IDS.concessions.auraParty,
+    cinema_id: null,
+    name: 'AURA Party',
+    description: '3 bắp bơ L · 6 nước M',
+    image_url: '/snacks/aura-party.webp',
+    price_vnd: 460000,
+    is_active: true,
+  },
+];
+
 /**
- * Seed pricing rules matrix, Vietnamese holidays, and concession combos (idempotent).
+ * Seed pricing rules matrix, Vietnamese holidays, and AURA concession combos (idempotent).
  * @param {import('knex').Knex} knex
  */
 export async function seed(knex) {
-  await knex('pricing_rules').insert(buildBaselinePricingRules()).onConflict('id').ignore();
+  await knex('pricing_rules')
+    .insert(buildBaselinePricingRules())
+    .onConflict('id')
+    .merge([
+      'name',
+      'cinema_id',
+      'format',
+      'seat_type',
+      'day_type',
+      'time_slot',
+      'price_vnd',
+      'effective_from',
+      'effective_to',
+      'priority',
+      'is_active',
+    ]);
 
   await knex('holidays')
     .insert([
-      { holiday_date: '2026-01-01', name: 'Tết Dương lịch' },
-      { holiday_date: '2026-04-30', name: 'Ngày Giải phóng miền Nam' },
-      { holiday_date: '2026-05-01', name: 'Ngày Quốc tế Lao động' },
-      { holiday_date: '2026-09-02', name: 'Ngày Quốc khánh' },
-      { holiday_date: '2026-12-25', name: 'Lễ Giáng sinh' },
+      { holiday_date: '2026-01-01', name: 'Tết Dương lịch 2026' },
+      { holiday_date: '2026-04-30', name: 'Ngày Giải phóng miền Nam 2026' },
+      { holiday_date: '2026-05-01', name: 'Ngày Quốc tế Lao động 2026' },
+      { holiday_date: '2026-09-02', name: 'Ngày Quốc khánh 2026' },
+      { holiday_date: '2026-12-25', name: 'Lễ Giáng sinh 2026' },
+      { holiday_date: '2027-01-01', name: 'Tết Dương lịch 2027' },
+      { holiday_date: '2027-04-30', name: 'Ngày Giải phóng miền Nam 2027' },
+      { holiday_date: '2027-05-01', name: 'Ngày Quốc tế Lao động 2027' },
+      { holiday_date: '2027-09-02', name: 'Ngày Quốc khánh 2027' },
+      { holiday_date: '2027-12-25', name: 'Lễ Giáng sinh 2027' },
     ])
     .onConflict('holiday_date')
     .ignore();
 
   await knex('concession_items')
-    .insert([
-      {
-        id: SEED_IDS.concessions.comboSolo,
-        cinema_id: null,
-        name: 'Combo Solo (1 Bắp Ngọt + 1 Nước Lớn)',
-        description: '1 bắp rang bơ vị ngọt cỡ vừa và 1 nước ngọt cỡ lớn.',
-        image_url: '/images/concessions/combo-solo.webp',
-        price_vnd: 89000,
-        is_active: true,
-      },
-      {
-        id: SEED_IDS.concessions.comboCouple,
-        cinema_id: null,
-        name: 'Combo Đôi (1 Bắp Lớn + 2 Nước Lớn)',
-        description: '1 bắp rang bơ cỡ lớn (ngọt/phô mai/caramel) và 2 nước ngọt cỡ lớn.',
-        image_url: '/images/concessions/combo-couple.webp',
-        price_vnd: 129000,
-        is_active: true,
-      },
-      {
-        id: SEED_IDS.concessions.largePopcorn,
-        cinema_id: null,
-        name: 'Bắp Phô Mai Cỡ Lớn',
-        description: 'Bắp rang bơ vị phô mai thơm béo cỡ lớn.',
-        image_url: '/images/concessions/large-popcorn.webp',
-        price_vnd: 65000,
-        is_active: true,
-      },
-    ])
+    .insert(DEMO_CONCESSIONS)
     .onConflict('id')
-    .ignore();
+    .merge(['cinema_id', 'name', 'description', 'image_url', 'price_vnd', 'is_active']);
 }

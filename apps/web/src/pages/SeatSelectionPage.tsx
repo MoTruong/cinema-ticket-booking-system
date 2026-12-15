@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import {
   SeatMap,
@@ -7,9 +7,9 @@ import {
   type SeatRow,
   type SeatStatus,
 } from '@/components/seat-map/SeatMap';
+import { Button } from '@/components/ui/button';
 import { useBooking } from '@/contexts/booking-context';
 import { MAX_SELECTED_SEATS, type SeatType } from '@/contexts/booking-reducer';
-import { findShowtime } from '@/data/catalog.mock';
 import {
   useHoldSeatsMutation,
   useReleaseHoldMutation,
@@ -28,6 +28,9 @@ export function Component() {
   const seatMapQuery = useShowtimeSeatsQuery(showtimeId);
   const holdMutation = useHoldSeatsMutation(showtimeId);
   const releaseMutation = useReleaseHoldMutation(showtimeId);
+  const initialHoldIdRef = useRef(state.holdId);
+  const releaseMutateRef = useRef(releaseMutation.mutate);
+  releaseMutateRef.current = releaseMutation.mutate;
 
   useEffect(() => {
     dispatch({ type: 'INIT_SHOWTIME', showtimeId });
@@ -36,11 +39,12 @@ export function Component() {
   // If user navigated back from Combos/Checkout to Seats with an active hold, release it
   // so seats become available again and can be re-held or changed without 409 Conflict.
   useEffect(() => {
-    if (!state.holdId) return;
-    const tokenToRelease = state.holdId;
+    const tokenToRelease = initialHoldIdRef.current;
+    if (!tokenToRelease) return;
+    initialHoldIdRef.current = null;
     dispatch({ type: 'SEATS_HELD', holdId: '', holdExpiresAt: '' });
-    releaseMutation.mutate(tokenToRelease);
-  }, []);
+    releaseMutateRef.current(tokenToRelease);
+  }, [dispatch]);
 
   const apiSeats = seatMapQuery.data?.seats ?? [];
 
@@ -91,7 +95,9 @@ export function Component() {
         for (const [pairKey, grp] of coupleGroups) {
           byDisplayId.set(pairKey, grp);
           for (const s of grp) displayBySeatId.set(s.seatId, pairKey);
-          const status: SeatStatus = grp.some((s) => s.status !== 'available' && s.status !== 'held')
+          const status: SeatStatus = grp.some(
+            (s) => s.status !== 'available' && s.status !== 'held',
+          )
             ? 'sold'
             : grp.some((s) => s.status === 'held')
               ? 'held'
@@ -110,7 +116,9 @@ export function Component() {
             return {
               id: s.seatCode,
               col: s.seatNumber,
-              status: (s.status === 'available' || s.status === 'held' ? s.status : 'sold') as SeatStatus,
+              status: (s.status === 'available' || s.status === 'held'
+                ? s.status
+                : 'sold') as SeatStatus,
             };
           }),
         });
@@ -137,9 +145,7 @@ export function Component() {
     };
   }, [apiSeats]);
 
-  const showtime = findShowtime(showtimeId);
-  if (!showtime && seatMapQuery.isError) return null;
-
+  const selectedIdSet = new Set(state.selectedSeats.map((s) => s.seatId));
   const selectedDisplayIds = new Set(
     state.selectedSeats.map((s) => displayIdBySeatId.get(s.seatId) ?? s.code),
   );
@@ -147,7 +153,27 @@ export function Component() {
   function handleToggle(displayId: string) {
     setSelectionError(null);
     const items = seatsByDisplayId.get(displayId) ?? [];
-    for (const info of items) {
+    if (items.length === 0) return;
+
+    const allSelected = items.every((info) => selectedIdSet.has(info.seatId));
+    if (allSelected) {
+      for (const info of items) {
+        const unitPrice = info.priceVnd ?? info.unitPriceVnd ?? prices[info.seatType];
+        dispatch({
+          type: 'TOGGLE_SEAT',
+          seat: { seatId: info.seatId, code: info.seatCode, type: info.seatType, unitPrice },
+        });
+      }
+      return;
+    }
+
+    const toAdd = items.filter((info) => !selectedIdSet.has(info.seatId));
+    if (state.selectedSeats.length + toAdd.length > MAX_SELECTED_SEATS) {
+      setSelectionError(`Chỉ có thể chọn tối đa ${MAX_SELECTED_SEATS} ghế mỗi lần đặt.`);
+      return;
+    }
+
+    for (const info of toAdd) {
       const unitPrice = info.priceVnd ?? info.unitPriceVnd ?? prices[info.seatType];
       dispatch({
         type: 'TOGGLE_SEAT',
@@ -209,6 +235,15 @@ export function Component() {
       <div className="overflow-x-auto rounded-2xl bg-white p-4 text-gray-900 shadow-sm md:p-6">
         {seatMapQuery.isLoading ? (
           <p className="py-12 text-center text-sm text-gray-500">Đang tải sơ đồ ghế...</p>
+        ) : seatMapQuery.isError ? (
+          <div role="alert" className="space-y-3 py-10 text-center">
+            <p className="text-sm font-medium text-red-700">
+              {getApiErrorMessage(seatMapQuery.error, 'Không tải được sơ đồ ghế lúc này.')}
+            </p>
+            <Button variant="outline" onClick={() => void seatMapQuery.refetch()}>
+              Thử lại
+            </Button>
+          </div>
         ) : (
           <SeatMap
             rows={rows}

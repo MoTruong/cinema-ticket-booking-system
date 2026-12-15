@@ -26,9 +26,21 @@ export function Component() {
     },
     Boolean(cinema),
   );
-  const moviesQuery = useMoviesQuery({ status: 'now_showing', limit: 100 });
+  const moviesQuery = useMoviesQuery({ limit: 100 });
 
   if (!cinema) {
+    if (cinemasQuery.isLoading) {
+      return (
+        <div className="space-y-4 py-4" aria-busy="true" aria-label="Đang tải danh sách rạp">
+          <div className="bg-muted h-10 w-48 animate-pulse rounded-lg" />
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="bg-muted h-56 animate-pulse rounded-2xl" />
+            ))}
+          </div>
+        </div>
+      );
+    }
     return <TheatersView cinemas={cinemas} />;
   }
 

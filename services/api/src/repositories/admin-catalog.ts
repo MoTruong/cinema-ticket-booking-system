@@ -8,7 +8,6 @@ import type {
   CreateMovieRequest,
   CreatePricingRuleRequest,
   CreateScreenRequest,
-  DayType,
   Genre,
   Movie,
   MovieStatus,
@@ -19,7 +18,6 @@ import type {
   Seat,
   SeatInput,
   SeatType,
-  TimeSlot,
   UpdateCinemaRequest,
   UpdateMovieRequest,
   ValidationIssue,
@@ -27,6 +25,7 @@ import type {
 import type { Knex } from 'knex';
 import { AppError } from '../lib/errors.js';
 import { toIsoDate, toIsoDateTime, toNullableIsoDate } from '../lib/sql.js';
+import { mapPricingRuleRow, type PricingRuleRow } from './pricing-context.js';
 
 const PG_UNIQUE_VIOLATION = '23505';
 const PG_FOREIGN_KEY_VIOLATION = '23503';
@@ -105,23 +104,6 @@ interface MovieRow {
   poster_url: string | null;
   trailer_url: string | null;
   status: MovieStatus;
-  created_at: Date | string;
-  updated_at: Date | string;
-}
-
-interface PricingRuleRow {
-  id: string;
-  name: string;
-  cinema_id: string | null;
-  format: ScreenFormat;
-  seat_type: SeatType;
-  day_type: DayType;
-  time_slot: TimeSlot;
-  price_vnd: number;
-  effective_from: Date | string;
-  effective_to: Date | string | null;
-  priority: number;
-  is_active: boolean;
   created_at: Date | string;
   updated_at: Date | string;
 }
@@ -303,25 +285,6 @@ function mapMovieRow(row: MovieRow, genres: Genre[]): Movie {
     trailerUrl: row.trailer_url,
     status: row.status,
     genres,
-    createdAt: toIsoDateTime(row.created_at),
-    updatedAt: toIsoDateTime(row.updated_at),
-  };
-}
-
-function mapPricingRuleRow(row: PricingRuleRow): PricingRule {
-  return {
-    id: row.id,
-    name: row.name,
-    cinemaId: row.cinema_id,
-    format: row.format,
-    seatType: row.seat_type,
-    dayType: row.day_type,
-    timeSlot: row.time_slot,
-    priceVnd: Number(row.price_vnd),
-    effectiveFrom: toIsoDate(row.effective_from),
-    effectiveTo: toNullableIsoDate(row.effective_to),
-    priority: Number(row.priority),
-    isActive: Boolean(row.is_active),
     createdAt: toIsoDateTime(row.created_at),
     updatedAt: toIsoDateTime(row.updated_at),
   };

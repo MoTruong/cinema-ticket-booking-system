@@ -2,14 +2,22 @@ import { CircleX, Clock, Copy, TimerOff } from 'lucide-react';
 import { useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { TWO_COLUMN } from '@/components/booking/layout';
+import { useAuth } from '@/contexts/auth-context';
 import { useBooking } from '@/contexts/booking-context';
 import { useMovieDetailQuery, useShowtimeDetailQuery } from '@/hooks/use-catalog';
+import { authApi } from '@/lib/auth-api';
+import { bookingApi } from '@/lib/booking-api';
+import { catalogApi } from '@/lib/catalog-api';
 import { formatVnd } from '@/lib/format';
 import { summarizeOrder } from '@/lib/order-summary';
 import { useCountdown } from '@/lib/use-countdown';
 import { cn } from '@/lib/utils';
-import type { CustomerBooking } from '@/pages/account/booking-shared';
-import { bookingApi } from '@/lib/booking-api';
+import {
+  toCustomerBooking,
+  toGuestBooking,
+  type CustomerBooking,
+  type ShowtimeSummaryMeta,
+} from '@/pages/account/booking-shared';
 
 type Method = 'card' | 'bank' | 'qr';
 
@@ -238,12 +246,48 @@ export function PaymentView({
   );
 }
 
+async function pollConfirmedBooking(
+  bookingCode: string,
+  opts: {
+    isAuthenticated: boolean;
+    guestManageToken?: string | null;
+    showtimeMeta?: ShowtimeSummaryMeta;
+  },
+): Promise<CustomerBooking | null> {
+  const maxAttempts = 6;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      if (opts.isAuthenticated) {
+        const apiBooking = await authApi.getMyBookingDetail(bookingCode);
+        if (apiBooking.status === 'confirmed' || apiBooking.status === 'checked_in') {
+          return toCustomerBooking(apiBooking, opts.showtimeMeta);
+        }
+      } else {
+        const guestRes = await catalogApi.lookupGuestBooking({
+          bookingCode,
+          ...(opts.guestManageToken ? { guestManageToken: opts.guestManageToken } : {}),
+        });
+        if (guestRes.status === 'confirmed') {
+          return toGuestBooking(guestRes, opts.showtimeMeta);
+        }
+      }
+    } catch {
+      // Transient lookup/poll error: retry until maxAttempts
+    }
+    if (attempt < maxAttempts - 1) {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
+  }
+  return null;
+}
+
 export function Component() {
   const { showtimeId = '' } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
   const [params] = useSearchParams();
   const demo = params.get('demo'); // 'fail' | 'timeout' to review the error states
+  const { user } = useAuth();
   const { state } = useBooking();
   const [failed, setFailed] = useState(false);
   const [isPending, setIsPending] = useState(false);
@@ -251,8 +295,10 @@ export function Component() {
     bookingCode?: string;
     paymentUrl?: string | null;
     paymentCheckoutToken?: string | null;
+    guestManageToken?: string | null;
   } | null;
   const bookingCode = locationState?.bookingCode;
+  const guestManageToken = locationState?.guestManageToken ?? null;
   const showtimeQuery = useShowtimeDetailQuery(showtimeId);
   const showtime = showtimeQuery.data;
   const movieQuery = useMovieDetailQuery(showtime?.movieId ?? '');
@@ -265,52 +311,57 @@ export function Component() {
     }
     if (!showtime || !bookingCode) return;
 
-    setIsPending(true);
-    setFailed(false);
-    try {
-      if (locationState?.paymentUrl && locationState?.paymentCheckoutToken) {
-        await bookingApi.completePaymentCheckout(
-          locationState.paymentUrl,
-          locationState.paymentCheckoutToken,
-          'SUCCESS',
-        );
-      }
-    } catch {
+    if (!locationState?.paymentUrl || !locationState?.paymentCheckoutToken) {
       setFailed(true);
-      setIsPending(false);
       return;
     }
 
-    const seats = [...state.selectedSeats].sort((a, b) => a.code.localeCompare(b.code));
-    const booking: CustomerBooking = {
-      bookingCode,
-      status: 'confirmed',
-      movieTitle: movieQuery.data?.title ?? '',
-      cinemaName: showtime.cinemaName,
-      roomName: showtime.screenName,
-      startsAt: showtime.startsAt,
-      seats: seats.map((s) => ({
-        seatCode: s.code,
-        seatType: s.type,
-        unitPriceVnd: s.unitPrice,
-        ticketQrCode: `CTBS-${bookingCode}-${s.code}`,
-      })),
-      concessions: summary.combos.map((c) => ({
-        itemName: c.name,
-        quantity: c.quantity,
-        unitPriceVnd: c.unitPrice,
-        lineTotalVnd: c.amount,
-      })),
-      seatsTotalVnd: summary.ticketTotal,
-      concessionsTotalVnd: summary.comboTotal,
-      totalAmountVnd: summary.total,
-      createdAt: new Date().toISOString(),
-    };
-    setIsPending(false);
-    // leaving the booking route unmounts BookingProvider, which clears the cart; no RESET needed
-    navigate(`/bookings/result/${bookingCode}`, {
-      state: { booking, email: state.guestContact?.email, showtimeId },
-    });
+    setIsPending(true);
+    setFailed(false);
+    try {
+      const checkoutRes = await bookingApi.completePaymentCheckout(
+        locationState.paymentUrl,
+        locationState.paymentCheckoutToken,
+        'SUCCESS',
+      );
+      if (checkoutRes.status !== 'SUCCESS') {
+        setFailed(true);
+        setIsPending(false);
+        return;
+      }
+
+      const confirmedBooking = await pollConfirmedBooking(bookingCode, {
+        isAuthenticated: Boolean(user),
+        guestManageToken,
+        showtimeMeta: {
+          movieTitle: movieQuery.data?.title,
+          cinemaName: showtime.cinemaName,
+          screenName: showtime.screenName,
+          startsAt: showtime.startsAt,
+        },
+      });
+
+      if (!confirmedBooking) {
+        setFailed(true);
+        setIsPending(false);
+        return;
+      }
+
+      setIsPending(false);
+      const tokenQuery = guestManageToken ? `?token=${encodeURIComponent(guestManageToken)}` : '';
+      // leaving the booking route unmounts BookingProvider, which clears the cart; no RESET needed
+      navigate(`/bookings/result/${bookingCode}${tokenQuery}`, {
+        state: {
+          booking: confirmedBooking,
+          email: state.guestContact?.email,
+          showtimeId,
+          guestManageToken,
+        },
+      });
+    } catch {
+      setFailed(true);
+      setIsPending(false);
+    }
   };
 
   if (!bookingCode) return <Navigate to="../checkout" replace />;

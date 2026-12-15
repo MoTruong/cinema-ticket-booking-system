@@ -5,6 +5,7 @@ import {
   useDebouncedValue,
   useMovieAutocompleteQuery,
   useMoviesQuery,
+  useShowtimesQuery,
 } from '@/hooks/use-catalog';
 import { nextVnDates } from '@/lib/vn-time';
 import { MoviesView, type MovieFilterKey } from './MoviesView';
@@ -37,21 +38,43 @@ export function Component() {
     );
 
   const debouncedQ = useDebouncedValue(q, 400);
+  const hasShowtimeFilter = Boolean(
+    filters.cinemaId || filters.date || filters.format || filters.timeSlot,
+  );
 
   const moviesQuery = useMoviesQuery({
     q: debouncedQ || undefined,
-    cinemaId: filters.cinemaId || undefined,
-    date: filters.date || undefined,
-    format: filters.format || undefined,
-    timeSlot: filters.timeSlot || undefined,
-    page,
-    limit: PAGE_SIZE,
+    page: hasShowtimeFilter ? 1 : page,
+    limit: hasShowtimeFilter ? 100 : PAGE_SIZE,
   });
+  const showtimesQuery = useShowtimesQuery(
+    {
+      cinemaId: filters.cinemaId || undefined,
+      date: filters.date || undefined,
+      format: filters.format || undefined,
+      timeSlot: filters.timeSlot || undefined,
+      limit: 100,
+    },
+    hasShowtimeFilter,
+  );
   const autocompleteQuery = useMovieAutocompleteQuery(q);
   const cinemasQuery = useCinemasQuery();
 
-  const items = moviesQuery.data?.items ?? [];
+  const allMovies = moviesQuery.data?.items ?? [];
   const meta = moviesQuery.data?.meta;
+
+  let visibleMovies = allMovies;
+  let totalMovies = meta?.total ?? allMovies.length;
+  let totalPages = Math.max(1, meta?.totalPages ?? 1);
+
+  if (hasShowtimeFilter) {
+    const movieIds = new Set((showtimesQuery.data ?? []).map((s) => s.movieId));
+    const filtered = allMovies.filter((m) => movieIds.has(m.id));
+    totalMovies = filtered.length;
+    totalPages = Math.max(1, Math.ceil(totalMovies / PAGE_SIZE));
+    const safePage = Math.min(page, totalPages);
+    visibleMovies = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  }
 
   return (
     <MoviesView
@@ -65,10 +88,10 @@ export function Component() {
       cinemas={cinemasQuery.data ?? []}
       dates={nextVnDates(7)}
       formats={SCREEN_FORMATS}
-      movies={items}
-      totalMovies={meta?.total ?? items.length}
-      page={page}
-      totalPages={Math.max(1, meta?.totalPages ?? 1)}
+      movies={visibleMovies}
+      totalMovies={totalMovies}
+      page={Math.min(page, totalPages)}
+      totalPages={totalPages}
       onPageChange={(p) => update({ page: p > 1 ? String(p) : '' })}
     />
   );

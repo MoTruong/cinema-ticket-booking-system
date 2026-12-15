@@ -6,6 +6,7 @@ import type {
   PaginatedResponse,
   RefreshTokenResponse,
 } from './auth-types';
+import { normalizePaginated, type RawPaginatedApi } from './catalog-api';
 
 export interface LoginPayload {
   email: string;
@@ -99,25 +100,13 @@ export const authApi = {
   }): Promise<PaginatedResponse<AccountBooking>> => {
     const search = new URLSearchParams();
     if (params?.page) search.set('page', String(params.page));
-    if (params?.limit) search.set('limit', String(params.limit));
+    if (params?.limit) search.set('pageSize', String(params.limit));
     if (params?.status) search.set('status', params.status);
     const qs = search.toString();
     const raw = await apiClient.get<
-      PaginatedResponse<AccountBooking> | { data: AccountBooking[]; meta?: PaginatedResponse<AccountBooking>['meta'] }
+      PaginatedResponse<AccountBooking> | RawPaginatedApi<AccountBooking>
     >(`/bookings${qs ? `?${qs}` : ''}`);
-    if ('items' in raw && Array.isArray(raw.items)) {
-      return raw;
-    }
-    const data = 'data' in raw && Array.isArray(raw.data) ? raw.data : [];
-    return {
-      items: data,
-      meta: raw.meta ?? {
-        page: params?.page ?? 1,
-        limit: params?.limit ?? (data.length || 10),
-        total: data.length,
-        totalPages: 1,
-      },
-    };
+    return normalizePaginated(raw, { page: params?.page, limit: params?.limit });
   },
 
   getMyBookingDetail: (bookingCode: string) =>

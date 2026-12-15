@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
 import { FormError, TextField } from '@/components/ui/form-field';
 import { useCancelMyBookingMutation, useMyBookingDetailQuery } from '@/hooks/use-account';
+import { useMovieDetailQuery, useShowtimeDetailQuery } from '@/hooks/use-catalog';
 import { getApiErrorMessage } from '@/lib/form-errors';
 import { formatVnd, formatVnShowtime } from '@/lib/format';
 import {
@@ -239,7 +240,19 @@ export function Component() {
   const cancelMutation = useCancelMyBookingMutation(bookingCode);
   const [cancelError, setCancelError] = useState<string | undefined>();
 
-  const booking = detailQuery.data ? toCustomerBooking(detailQuery.data) : undefined;
+  const showtimeQuery = useShowtimeDetailQuery(detailQuery.data?.showtimeId ?? '');
+  const movieQuery = useMovieDetailQuery(showtimeQuery.data?.movieId ?? '');
+
+  const showtimeMeta = showtimeQuery.data
+    ? {
+        movieTitle: movieQuery.data?.title,
+        cinemaName: showtimeQuery.data.cinemaName,
+        screenName: showtimeQuery.data.screenName,
+        startsAt: showtimeQuery.data.startsAt,
+      }
+    : undefined;
+
+  const booking = detailQuery.data ? toCustomerBooking(detailQuery.data, showtimeMeta) : undefined;
 
   return (
     <CustomerBookingDetailView

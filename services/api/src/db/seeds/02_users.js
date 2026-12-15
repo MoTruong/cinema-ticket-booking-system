@@ -3,7 +3,7 @@ import { SEED_IDS } from '../seed-ids.js';
 
 const BCRYPT_ROUNDS = 10;
 
-const DEMO_USERS = [
+export const DEMO_USERS = [
   {
     id: SEED_IDS.users.admin,
     email: 'admin@cinema.local',
@@ -45,6 +45,54 @@ const DEMO_USERS = [
     cinema_id: SEED_IDS.cinemas.tanPhu,
   },
   {
+    id: SEED_IDS.users.managerBenThanh,
+    email: 'manager.benthanh@cinema.local',
+    full_name: 'Đặng Minh Quản Lý (Bến Thành)',
+    phone: '0901000007',
+    role: 'manager',
+    cinema_id: SEED_IDS.cinemas.benThanh,
+  },
+  {
+    id: SEED_IDS.users.staffBenThanh,
+    email: 'staff.benthanh@cinema.local',
+    full_name: 'Võ Thị Nhân Viên (Bến Thành)',
+    phone: '0901000008',
+    role: 'staff',
+    cinema_id: SEED_IDS.cinemas.benThanh,
+  },
+  {
+    id: SEED_IDS.users.managerBinhChanh,
+    email: 'manager.binhchanh@cinema.local',
+    full_name: 'Bùi Thanh Quản Lý (Bình Chánh)',
+    phone: '0901000009',
+    role: 'manager',
+    cinema_id: SEED_IDS.cinemas.binhChanh,
+  },
+  {
+    id: SEED_IDS.users.staffBinhChanh,
+    email: 'staff.binhchanh@cinema.local',
+    full_name: 'Lý Ngọc Nhân Viên (Bình Chánh)',
+    phone: '0901000010',
+    role: 'staff',
+    cinema_id: SEED_IDS.cinemas.binhChanh,
+  },
+  {
+    id: SEED_IDS.users.managerTanBinh,
+    email: 'manager.tanbinh@cinema.local',
+    full_name: 'Ngô Hoàng Quản Lý (Tân Bình)',
+    phone: '0901000011',
+    role: 'manager',
+    cinema_id: SEED_IDS.cinemas.tanBinh,
+  },
+  {
+    id: SEED_IDS.users.staffTanBinh,
+    email: 'staff.tanbinh@cinema.local',
+    full_name: 'Phan Thu Nhân Viên (Tân Bình)',
+    phone: '0901000012',
+    role: 'staff',
+    cinema_id: SEED_IDS.cinemas.tanBinh,
+  },
+  {
     id: SEED_IDS.users.customer,
     email: 'customer@cinema.local',
     full_name: 'Lê Minh Khách Hàng',
@@ -52,10 +100,19 @@ const DEMO_USERS = [
     role: 'customer',
     cinema_id: null,
   },
+  {
+    id: SEED_IDS.users.customer2,
+    email: 'customer2@cinema.local',
+    full_name: 'Nguyễn Thảo Khách Hàng',
+    phone: '0901000013',
+    role: 'customer',
+    cinema_id: null,
+  },
 ];
 
 /**
- * Seed demo accounts covering all 4 authenticated RBAC roles and two AURA cinemas (idempotent).
+ * Seed demo accounts covering all 4 authenticated RBAC roles across all 5 AURA cinemas (idempotent).
+ * Together with unauthenticated `guest` checkout/lookup, this covers all 5 roles for demo.
  * Password is read strictly from SEED_DEMO_PASSWORD (never hardcoded) and hashed individually per user.
  * @param {import('knex').Knex} knex
  */
