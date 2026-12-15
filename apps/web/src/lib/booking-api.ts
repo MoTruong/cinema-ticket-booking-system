@@ -11,7 +11,8 @@ export interface ShowtimeSeatItem {
   seatType: SeatType;
   pairGroupCode: string | null;
   status: 'available' | 'held' | 'sold';
-  unitPriceVnd: number;
+  priceVnd?: number;
+  unitPriceVnd?: number;
 }
 
 export interface ShowtimeSeatMapResponse {
