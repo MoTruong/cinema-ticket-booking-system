@@ -208,11 +208,27 @@ export const catalogApi = {
   },
 
   getMovieDetail: async (movieId: string): Promise<CatalogMovie> => {
-    const raw = await apiClient.get<Record<string, unknown>>(
+    const raw = await apiClient.get<{ data?: Record<string, unknown> } | Record<string, unknown>>(
       `/movies/${encodeURIComponent(movieId)}`,
       { skipAuth: true },
     );
-    return toCatalogMovie(raw);
+    const item =
+      'data' in raw && raw.data && typeof raw.data === 'object'
+        ? (raw.data as Record<string, unknown>)
+        : (raw as Record<string, unknown>);
+    return toCatalogMovie(item);
+  },
+
+  getShowtimeDetail: async (showtimeId: string): Promise<CatalogShowtime> => {
+    const raw = await apiClient.get<{ data?: Record<string, unknown> } | Record<string, unknown>>(
+      `/showtimes/${encodeURIComponent(showtimeId)}`,
+      { skipAuth: true },
+    );
+    const item =
+      'data' in raw && raw.data && typeof raw.data === 'object'
+        ? (raw.data as Record<string, unknown>)
+        : (raw as Record<string, unknown>);
+    return toCatalogShowtime(item);
   },
 
   getCinemas: async (): Promise<CatalogCinema[]> => {

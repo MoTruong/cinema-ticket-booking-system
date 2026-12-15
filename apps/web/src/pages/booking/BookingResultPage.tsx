@@ -3,7 +3,8 @@ import { useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
 import { BOOKING_CONTAINER, TWO_COLUMN } from '@/components/booking/layout';
 import { AgeRatingBadge, MoviePoster } from '@/components/movie/MovieCard';
-import { MOVIES, findShowtime, type CatalogMovie } from '@/data/catalog.mock';
+import type { CatalogMovie } from '@/data/catalog.mock';
+import { useMovieDetailQuery, useShowtimeDetailQuery } from '@/hooks/use-catalog';
 import { formatVnd, formatVnShowtime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import {
@@ -313,8 +314,10 @@ export function Component() {
   const fromPayment = (location.state ?? {}) as ResultState;
   // shortcut: falls back to sample bookings on reload; S2-15 reads GET /bookings/:bookingCode
   const booking = fromPayment.booking ?? SAMPLE_BOOKINGS.find((b) => b.bookingCode === bookingCode);
-  const showtime = fromPayment.showtimeId ? findShowtime(fromPayment.showtimeId) : undefined;
-  const movie = booking && MOVIES.find((m) => m.title === booking.movieTitle);
+  const showtimeQuery = useShowtimeDetailQuery(fromPayment.showtimeId ?? '');
+  const showtime = showtimeQuery.data;
+  const movieQuery = useMovieDetailQuery(showtime?.movieId ?? '');
+  const movie = movieQuery.data;
 
   return (
     <div className="flex-1 bg-[#f4efff]">

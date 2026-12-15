@@ -6,6 +6,7 @@ export const CATALOG_QUERY_KEYS = {
   movies: (params: MovieQueryParams = {}) => ['movies', params] as const,
   autocomplete: (q: string) => ['movies', 'autocomplete', q.trim()] as const,
   movieDetail: (movieId: string) => ['movie', movieId] as const,
+  showtimeDetail: (showtimeId: string) => ['showtime', showtimeId] as const,
   cinemas: () => ['cinemas'] as const,
   showtimes: (params: ShowtimeQueryParams = {}) => ['showtimes', params] as const,
 };
@@ -43,6 +44,14 @@ export function useMovieDetailQuery(movieId: string) {
     queryKey: CATALOG_QUERY_KEYS.movieDetail(movieId),
     queryFn: () => catalogApi.getMovieDetail(movieId),
     enabled: movieId.length > 0,
+  });
+}
+
+export function useShowtimeDetailQuery(showtimeId: string) {
+  return useQuery({
+    queryKey: CATALOG_QUERY_KEYS.showtimeDetail(showtimeId),
+    queryFn: () => catalogApi.getShowtimeDetail(showtimeId),
+    enabled: showtimeId.length > 0,
   });
 }
 
