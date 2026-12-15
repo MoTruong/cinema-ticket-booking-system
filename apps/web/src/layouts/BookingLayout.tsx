@@ -3,7 +3,7 @@ import { BookingNav } from '@/components/booking/BookingNav';
 import { BOOKING_CONTAINER } from '@/components/booking/layout';
 import { AgeRatingBadge, MoviePoster } from '@/components/movie/MovieCard';
 import { BookingProvider, useBooking } from '@/contexts/booking-context';
-import { findMovie, findShowtime } from '@/data/catalog.mock';
+import { useMovieDetailQuery, useShowtimeDetailQuery } from '@/hooks/use-catalog';
 import { formatVnShowtime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { vnDateKey } from '@/lib/vn-time';
@@ -21,8 +21,18 @@ function BookingShell() {
   const { state } = useBooking();
   const step = STEP_PATHS.indexOf(pathname.split('/').filter(Boolean).pop() ?? '');
 
-  const showtime = findShowtime(showtimeId);
-  const movie = showtime && findMovie(showtime.movieId);
+  const showtimeQuery = useShowtimeDetailQuery(showtimeId);
+  const showtime = showtimeQuery.data;
+  const movieQuery = useMovieDetailQuery(showtime?.movieId ?? '');
+  const movie = movieQuery.data;
+
+  if (showtimeQuery.isLoading || (showtime && movieQuery.isLoading)) {
+    return (
+      <div className={cn(BOOKING_CONTAINER, 'py-6')} aria-busy="true">
+        <div className="h-48 animate-pulse rounded-2xl bg-white/80" />
+      </div>
+    );
+  }
 
   if (!showtime || !movie) {
     return (

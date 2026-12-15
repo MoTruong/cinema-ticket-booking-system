@@ -89,6 +89,7 @@ interface SeatOccupancyRow {
   pair_group_code: string | null;
   active_hold_token: string | null;
   active_booking_seat_id: string | null;
+  active_booking_seat_status: string | null;
 }
 
 interface CinemaLookupRow {
@@ -162,6 +163,7 @@ async function queryScreenSeatsWithOccupancy(
       's.pair_group_code',
       'sh.hold_token as active_hold_token',
       'bs.id as active_booking_seat_id',
+      'bs.status as active_booking_seat_status',
     )
     .leftJoin('seat_holds as sh', function joinActiveHold() {
       this.on('sh.seat_id', '=', 's.id')
@@ -238,11 +240,12 @@ export function createKnexSeatHoldsShowtimesRepository(
           );
         }
 
-        const status: SeatAvailabilityStatus = row.active_booking_seat_id
-          ? 'booked'
-          : row.active_hold_token
-            ? 'held'
-            : 'available';
+        const status: SeatAvailabilityStatus =
+          row.active_booking_seat_status === 'confirmed'
+            ? 'booked'
+            : row.active_booking_seat_id || row.active_hold_token
+              ? 'held'
+              : 'available';
 
         return {
           seatId: row.seat_id,

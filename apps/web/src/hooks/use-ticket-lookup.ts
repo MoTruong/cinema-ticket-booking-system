@@ -10,8 +10,23 @@ export function useGuestBookingLookupMutation() {
 export function useCancelGuestBookingMutation() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ bookingCode, reason }: { bookingCode: string; reason?: string }) =>
-      catalogApi.cancelGuestBooking(bookingCode, reason ? { reason } : undefined),
+    mutationFn: ({
+      bookingCode,
+      reason,
+      guestManageToken,
+    }: {
+      bookingCode: string;
+      reason?: string;
+      guestManageToken?: string;
+    }) => {
+      const payload: { reason?: string; guestManageToken?: string } = {};
+      if (reason) payload.reason = reason;
+      if (guestManageToken) payload.guestManageToken = guestManageToken;
+      return catalogApi.cancelGuestBooking(
+        bookingCode,
+        Object.keys(payload).length > 0 ? payload : undefined,
+      );
+    },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['ticket-lookup'] });
       void queryClient.invalidateQueries({ queryKey: ['account'] });

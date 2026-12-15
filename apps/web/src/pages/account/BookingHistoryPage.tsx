@@ -161,8 +161,8 @@ export function Component() {
     status: status || undefined,
   });
 
-  const bookings = (bookingsQuery.data?.items ?? []).map(toCustomerBooking);
-  const totalPages = bookingsQuery.data?.meta.totalPages ?? 1;
+  const bookings = (bookingsQuery.data?.items ?? []).map((b) => toCustomerBooking(b));
+  const totalPages = bookingsQuery.data?.meta?.totalPages ?? 1;
 
   function update(next: Record<string, string>) {
     setParams((prev) => {
