@@ -162,7 +162,7 @@ export function Component() {
   });
 
   const bookings = (bookingsQuery.data?.items ?? []).map(toCustomerBooking);
-  const totalPages = bookingsQuery.data?.meta.totalPages ?? 1;
+  const totalPages = bookingsQuery.data?.meta?.totalPages ?? 1;
 
   function update(next: Record<string, string>) {
     setParams((prev) => {
