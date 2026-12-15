@@ -5,15 +5,12 @@ import type {
   BookingListQuery,
   BookingSeat,
   BookingStatus,
-  DayType,
   PaginatedBookingsResponse,
   PaymentWebhookPayload,
-  PricingRule,
   PublicBookingLookupResponse,
   ScreenFormat,
   SeatType,
   ShowtimeStatus,
-  TimeSlot,
 } from '@ctbs/shared';
 import type { Knex } from 'knex';
 import type { AuthenticatedRole } from '../auth/types.js';
@@ -31,8 +28,9 @@ import {
 } from '../lib/booking-helpers.js';
 import { AppError } from '../lib/errors.js';
 import { resolveShowtimeSeatPricesVnd } from '../lib/pricing-resolver.js';
-import { buildPaginationMeta, toIsoDate, toIsoDateTime, toNullableIsoDate } from '../lib/sql.js';
+import { buildPaginationMeta, toIsoDateTime } from '../lib/sql.js';
 import { getVnDateParts } from '../lib/time-slot.js';
+import { loadActivePricingContext } from './pricing-context.js';
 
 export const DEFAULT_BOOKING_POLICY: BookingPolicyConfig = {
   cancelMinHoursBeforeShowtime: DEFAULT_CANCEL_MIN_HOURS_BEFORE_SHOWTIME,
@@ -197,27 +195,6 @@ interface HeldSeatRow {
   expires_at: Date | string;
 }
 
-interface PricingRuleRow {
-  id: string;
-  name: string;
-  cinema_id: string | null;
-  format: ScreenFormat;
-  seat_type: SeatType;
-  day_type: DayType;
-  time_slot: TimeSlot;
-  price_vnd: number;
-  effective_from: Date | string;
-  effective_to: Date | string | null;
-  priority: number;
-  is_active: boolean;
-  created_at: Date | string;
-  updated_at: Date | string;
-}
-
-interface HolidayRow {
-  holiday_date: Date | string;
-}
-
 interface ConcessionItemRow {
   id: string;
   name: string;
@@ -267,25 +244,6 @@ function toNullableIsoDateTime(value: Date | string | null | undefined): string 
     return null;
   }
   return toIsoDateTime(value);
-}
-
-function mapPricingRuleRow(row: PricingRuleRow): PricingRule {
-  return {
-    id: row.id,
-    name: row.name,
-    cinemaId: row.cinema_id,
-    format: row.format,
-    seatType: row.seat_type,
-    dayType: row.day_type,
-    timeSlot: row.time_slot,
-    priceVnd: Number(row.price_vnd),
-    effectiveFrom: toIsoDate(row.effective_from),
-    effectiveTo: toNullableIsoDate(row.effective_to),
-    priority: Number(row.priority),
-    isActive: Boolean(row.is_active),
-    createdAt: toIsoDateTime(row.created_at),
-    updatedAt: toIsoDateTime(row.updated_at),
-  };
 }
 
 function mapBookingSeatRow(row: BookingSeatRow): BookingSeat {
@@ -340,25 +298,6 @@ function mapBookingRow(
     createdAt: toIsoDateTime(row.created_at),
     updatedAt: toIsoDateTime(row.updated_at),
   };
-}
-
-function selectPricingRuleColumns(db: Knex | Knex.Transaction) {
-  return [
-    'id',
-    'name',
-    'cinema_id',
-    'format',
-    'seat_type',
-    'day_type',
-    'time_slot',
-    'price_vnd',
-    db.raw("to_char(effective_from, 'YYYY-MM-DD') as effective_from"),
-    db.raw("to_char(effective_to, 'YYYY-MM-DD') as effective_to"),
-    'priority',
-    'is_active',
-    'created_at',
-    'updated_at',
-  ];
 }
 
 async function loadBookingChildrenBatched(
@@ -544,17 +483,12 @@ export function createKnexBookingsRepository(
         }
 
         const vnDate = getVnDateParts(showtime.starts_at).date;
-        const [pricingRows, holidayRows, concessionRows] = await Promise.all([
-          trx<PricingRuleRow>('pricing_rules')
-            .select(...selectPricingRuleColumns(trx))
-            .where('is_active', true)
-            .andWhere('format', showtime.format)
-            .where((qb) => {
-              qb.whereNull('cinema_id').orWhere('cinema_id', showtime.cinema_id);
-            }),
-          trx('holidays')
-            .select<HolidayRow[]>(trx.raw("to_char(holiday_date, 'YYYY-MM-DD') as holiday_date"))
-            .where('holiday_date', vnDate),
+        const [{ pricingRules, holidayDates }, concessionRows] = await Promise.all([
+          loadActivePricingContext(trx, {
+            formats: [showtime.format],
+            cinemaIds: [showtime.cinema_id],
+            vnDates: [vnDate],
+          }),
           mergedConcessions.length > 0
             ? trx<ConcessionItemRow>('concession_items')
                 .select('id', 'name', 'price_vnd')
@@ -573,8 +507,8 @@ export function createKnexBookingsRepository(
           cinemaId: showtime.cinema_id,
           format: showtime.format,
           startsAt: showtime.starts_at,
-          pricingRules: pricingRows.map(mapPricingRuleRow),
-          holidayDates: new Set(holidayRows.map((row) => toIsoDate(row.holiday_date))),
+          pricingRules,
+          holidayDates,
         });
 
         const pricedSeats = heldSeats.map((seat) => {

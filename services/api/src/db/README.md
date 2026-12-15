@@ -2,7 +2,7 @@
 
 ## Chức năng
 
-Quản lý kết nối Knex 3, migration khởi tạo 19 bảng lõi trên PostgreSQL 17 và bộ dữ liệu mẫu (seed) idempotent cho dịch vụ lõi (`services/api`).
+Quản lý kết nối Knex 3, migration khởi tạo 19 bảng lõi trên PostgreSQL 17 và bộ dữ liệu mẫu (seed) idempotent cho dịch vụ lõi (`services/api`): 5 cụm rạp AURA, 10 phòng chiếu (`2D`/`3D`/`IMAX`), 960 ghế (`standard`/`vip`/`couple`), tài khoản cho đủ 5 vai trò (`guest` + `customer`/`staff`/`manager`/`admin` trên cả 5 cụm rạp), 10 thể loại, 7 phim, 29 quy tắc giá + ngày lễ VN, 10 combo bắp nước và 32 suất chiếu `on_sale`.
 
 ## Bảng dữ liệu sở hữu (19 bảng)
 
@@ -28,6 +28,6 @@ npx knex --knexfile ./knexfile.js migrate:latest
 npx knex --knexfile ./knexfile.js seed:run
 npx knex --knexfile ./knexfile.js migrate:rollback
 
-# Chạy kiểm thử hợp đồng cấu hình & schema
-node --test ./tests/db-schema-contract.test.js
+# Chạy kiểm thử hợp đồng cấu hình, seed và tích hợp PostgreSQL
+npm test -w @ctbs/api
 ```

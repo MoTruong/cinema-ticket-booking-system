@@ -27,6 +27,7 @@ export {
   MOVIE_SORT_COLUMN_MAP,
   type MoviesRepository,
 } from './movies.js';
+export { createKnexShareRepository, isUuid, type ShareRepository } from './share.js';
 export {
   createKnexShowtimesRepository,
   SHOWTIME_SORT_COLUMN_MAP,
