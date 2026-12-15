@@ -141,13 +141,16 @@ export {
   createKnexCinemasRepository,
   createKnexMoviesRepository,
   createKnexPublicCatalogRepositories,
+  createKnexShareRepository,
   createKnexShowtimesRepository,
+  isUuid,
   MOVIE_SORT_COLUMN_MAP,
   SHOWTIME_SORT_COLUMN_MAP,
   type AdminCatalogRepository,
   type CinemasRepository,
   type MoviesRepository,
   type PublicCatalogRepositories,
+  type ShareRepository,
   type ShowtimesRepository,
 } from './repositories/index.js';
 export {
@@ -188,7 +191,26 @@ export {
 export { createGenresRouter, createMoviesRouter } from './routes/movies.js';
 export { createPublicCatalogRouter } from './routes/public-catalog.js';
 export { createSeatHoldsRouter, type SeatHoldsRouterOptions } from './routes/seat-holds.js';
-export { createShareRouter } from './routes/share.js';
+export {
+  createShareRouter,
+  type MovieShareResolver,
+  type ShareRouterOptions,
+  type ShowtimeShareResolver,
+} from './routes/share.js';
+export { escapeHtml, resolveHttpUrl, sanitizeHttpUrl } from './ssr/escape-html.js';
+export {
+  formatVnDate,
+  formatVnd,
+  formatVnTime,
+  formatVnWeekday,
+  renderShareMovieHtml,
+  renderShareNotFoundHtml,
+  renderShareShowtimeHtml,
+  type ShareMovieData,
+  type ShareMovieUpcomingShowtime,
+  type ShareRenderOptions,
+  type ShareShowtimeData,
+} from './ssr/share-template.js';
 export { createShowtimeOpsRouter, type ShowtimeOpsRouterOptions } from './routes/showtime-ops.js';
 export {
   createConcessionsRouter,

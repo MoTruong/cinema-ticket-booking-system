@@ -32,3 +32,45 @@ export function sanitizeHttpUrl(rawUrl: string | null | undefined): string | nul
     return null;
   }
 }
+
+/**
+ * Resolve either an absolute http(s) URL or a safe root-relative path (e.g. "/posters/movie.jpg")
+ * against a validated http(s) base URL, rejecting protocol-relative or unsafe schemes.
+ */
+export function resolveHttpUrl(
+  rawUrl: string | null | undefined,
+  baseUrl?: string | null,
+): string | null {
+  const direct = sanitizeHttpUrl(rawUrl);
+  if (direct !== null) {
+    return direct;
+  }
+
+  if (!rawUrl || !baseUrl) {
+    return null;
+  }
+
+  const trimmed = rawUrl.trim();
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\')) {
+    return null;
+  }
+
+  const safeBase = sanitizeHttpUrl(baseUrl);
+  if (safeBase === null) {
+    return null;
+  }
+
+  try {
+    const base = new URL(safeBase);
+    const resolved = new URL(trimmed, base);
+    if (
+      (resolved.protocol === 'http:' || resolved.protocol === 'https:') &&
+      resolved.origin === base.origin
+    ) {
+      return resolved.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}

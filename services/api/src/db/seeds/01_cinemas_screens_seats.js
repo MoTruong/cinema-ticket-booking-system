@@ -10,7 +10,7 @@ export const AURA_CINEMAS = [
     slug: 'lang-dai-hoc',
     address: 'Khu phố 6, Linh Trung, Thủ Đức',
     city: 'TP. Hồ Chí Minh',
-    phone: null,
+    phone: '02837241001',
     is_active: true,
   },
   {
@@ -19,7 +19,7 @@ export const AURA_CINEMAS = [
     slug: 'tan-phu',
     address: '30 Tân Thắng, Tân Phú',
     city: 'TP. Hồ Chí Minh',
-    phone: null,
+    phone: '02837241002',
     is_active: true,
   },
   {
@@ -28,7 +28,7 @@ export const AURA_CINEMAS = [
     slug: 'ben-thanh',
     address: '26 Lê Lợi, Quận 1',
     city: 'TP. Hồ Chí Minh',
-    phone: null,
+    phone: '02837241003',
     is_active: true,
   },
   {
@@ -37,7 +37,7 @@ export const AURA_CINEMAS = [
     slug: 'binh-chanh',
     address: '1 Nguyễn Văn Linh, Bình Chánh',
     city: 'TP. Hồ Chí Minh',
-    phone: null,
+    phone: '02837241004',
     is_active: true,
   },
   {
@@ -46,7 +46,7 @@ export const AURA_CINEMAS = [
     slug: 'tan-binh',
     address: '20 Cộng Hòa, Tân Bình',
     city: 'TP. Hồ Chí Minh',
-    phone: null,
+    phone: '02837241005',
     is_active: true,
   },
 ];

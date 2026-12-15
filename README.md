@@ -109,13 +109,13 @@ trong [`.env.example`](./.env.example).
 
 Seed Knex tạo các tài khoản demo dưới đây. Mật khẩu ban đầu là giá trị `SEED_DEMO_PASSWORD` trong `.env`.
 
-| Vai trò    | Mô tả                                                                | Tài khoản demo                                                   |
-| ---------- | -------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `guest`    | Khách vãng lai (đặt vé không cần tài khoản, tra cứu theo mã đặt chỗ) | Không cần đăng nhập                                              |
-| `customer` | Khách hàng đã đăng ký & xác thực email                               | `customer@cinema.local`                                          |
-| `staff`    | Nhân viên rạp (soát vé thuộc cụm rạp được gán)                       | `staff.langdaihoc@cinema.local`, `staff.tanphu@cinema.local`     |
-| `manager`  | Quản lý cụm rạp (vận hành suất chiếu & báo cáo cụm rạp)              | `manager.langdaihoc@cinema.local`, `manager.tanphu@cinema.local` |
-| `admin`    | Quản trị viên toàn hệ thống                                          | `admin@cinema.local`                                             |
+| Vai trò    | Mô tả                                                                | Tài khoản demo                                                                                                                                                      |
+| ---------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `guest`    | Khách vãng lai (đặt vé không cần tài khoản, tra cứu theo mã đặt chỗ) | Không cần đăng nhập                                                                                                                                                 |
+| `customer` | Khách hàng đã đăng ký & xác thực email                               | `customer@cinema.local`, `customer2@cinema.local`                                                                                                                   |
+| `staff`    | Nhân viên rạp (soát vé thuộc cụm rạp được gán)                       | `staff.langdaihoc@cinema.local`, `staff.tanphu@cinema.local`, `staff.benthanh@cinema.local`, `staff.binhchanh@cinema.local`, `staff.tanbinh@cinema.local`           |
+| `manager`  | Quản lý cụm rạp (vận hành suất chiếu & báo cáo cụm rạp)              | `manager.langdaihoc@cinema.local`, `manager.tanphu@cinema.local`, `manager.benthanh@cinema.local`, `manager.binhchanh@cinema.local`, `manager.tanbinh@cinema.local` |
+| `admin`    | Quản trị viên toàn hệ thống                                          | `admin@cinema.local`                                                                                                                                                |
 
 ## Quy trình Git & Pull Request
 

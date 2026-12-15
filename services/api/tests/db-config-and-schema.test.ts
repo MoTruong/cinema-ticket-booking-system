@@ -17,7 +17,13 @@ import {
   SEAT_GRID_COLS,
 } from '../src/db/seeds/01_cinemas_screens_seats.js';
 import { CATALOG_MOVIES } from '../src/db/seeds/03_genres_and_movies.js';
-import { vnDateTime } from '../src/db/seeds/05_showtimes.js';
+import { DEMO_USERS } from '../src/db/seeds/02_users.js';
+import {
+  buildBaselinePricingRules,
+  DEMO_CONCESSIONS,
+} from '../src/db/seeds/04_pricing_holidays_concessions.js';
+import { buildDemoShowtimes, vnDateTime } from '../src/db/seeds/05_showtimes.js';
+import { classifyVnTimeSlot } from '../src/lib/time-slot.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const serviceRoot = path.resolve(__dirname, '..');
@@ -186,6 +192,105 @@ describe('@ctbs/api database config, migrations & seeds', () => {
     ]);
     expect(CATALOG_MOVIES.filter(({ status }) => status === 'now_showing')).toHaveLength(4);
     expect(CATALOG_MOVIES.filter(({ status }) => status === 'coming_soon')).toHaveLength(3);
+    expect(
+      CATALOG_MOVIES.every(
+        (movie) =>
+          Boolean(movie.director) && Boolean(movie.cast_members) && Boolean(movie.synopsis),
+      ),
+    ).toBe(true);
+  });
+
+  it('DEMO_USERS covers all 4 authenticated roles across all 5 AURA cinemas', () => {
+    expect(DEMO_USERS).toHaveLength(13);
+    expect(new Set(DEMO_USERS.map((u) => u.email)).size).toBe(13);
+    expect(new Set(DEMO_USERS.map((u) => u.role))).toEqual(
+      new Set(['admin', 'manager', 'staff', 'customer']),
+    );
+
+    const allCinemaIds = new Set(Object.values(SEED_IDS.cinemas));
+    const managerCinemas = new Set(
+      DEMO_USERS.filter((u) => u.role === 'manager').map((u) => u.cinema_id),
+    );
+    const staffCinemas = new Set(
+      DEMO_USERS.filter((u) => u.role === 'staff').map((u) => u.cinema_id),
+    );
+    expect(managerCinemas).toEqual(allCinemaIds);
+    expect(staffCinemas).toEqual(allCinemaIds);
+    expect(
+      DEMO_USERS.filter((u) => u.role === 'admin' || u.role === 'customer').every(
+        (u) => u.cinema_id === null,
+      ),
+    ).toBe(true);
+  });
+
+  it('pricing rules and concessions seeds cover 2D/3D/IMAX seat tiers and 10 AURA combos', () => {
+    const rules = buildBaselinePricingRules();
+    expect(rules).toHaveLength(29);
+    expect(new Set(rules.map((r) => r.id)).size).toBe(29);
+    for (const rule of rules) {
+      expect(rule.id).toMatch(UUID_V4_REGEX);
+      expect(rule.price_vnd).toBeGreaterThan(0);
+    }
+
+    expect(DEMO_CONCESSIONS).toHaveLength(10);
+    expect(new Set(DEMO_CONCESSIONS.map((c) => c.id)).size).toBe(10);
+    for (const item of DEMO_CONCESSIONS) {
+      expect(item.id).toMatch(UUID_V4_REGEX);
+      expect(item.image_url).toMatch(/^\/snacks\/.*\.webp$/);
+      expect(item.price_vnd).toBeGreaterThan(0);
+    }
+  });
+
+  it('buildDemoShowtimes produces 32 non-overlapping on_sale showtimes across all cinemas, formats, and screens', () => {
+    const fixedNow = new Date('2026-12-15T04:00:00.000Z');
+    const showtimes = buildDemoShowtimes(fixedNow);
+    expect(showtimes).toHaveLength(32);
+    expect(new Set(showtimes.map((s) => s.id)).size).toBe(32);
+
+    const screenById = new Map(AURA_SCREENS.map((s) => [s.id, s]));
+    const byScreen = new Map<string, Array<{ startMs: number; endMs: number }>>();
+
+    for (const st of showtimes) {
+      expect(st.id).toMatch(UUID_V4_REGEX);
+      expect(st.status).toBe('on_sale');
+      const screen = screenById.get(st.screen_id);
+      expect(screen).toBeDefined();
+      expect(screen!.cinema_id).toBe(st.cinema_id);
+      expect(screen!.supported_formats).toContain(st.format);
+
+      const startMs = Date.parse(st.starts_at);
+      const endMs = Date.parse(st.ends_at);
+      expect(endMs).toBeGreaterThan(startMs);
+      const slots = byScreen.get(st.screen_id) ?? [];
+      slots.push({ startMs, endMs });
+      byScreen.set(st.screen_id, slots);
+    }
+
+    for (const slots of byScreen.values()) {
+      slots.sort((a, b) => a.startMs - b.startMs);
+      for (let i = 1; i < slots.length; i += 1) {
+        expect(slots[i]!.startMs).toBeGreaterThanOrEqual(slots[i - 1]!.endMs);
+      }
+    }
+
+    expect(new Set(showtimes.map((s) => s.cinema_id))).toEqual(
+      new Set(Object.values(SEED_IDS.cinemas)),
+    );
+    expect(new Set(showtimes.map((s) => s.screen_id))).toEqual(
+      new Set(Object.values(SEED_IDS.screens)),
+    );
+    expect(new Set(showtimes.map((s) => s.format))).toEqual(new Set(['2D', '3D', 'IMAX']));
+    expect(new Set(showtimes.map((s) => classifyVnTimeSlot(s.starts_at)))).toEqual(
+      new Set(['morning', 'afternoon', 'evening', 'late_night']),
+    );
+    expect(new Set(showtimes.map((s) => s.movie_id))).toEqual(
+      new Set([
+        SEED_IDS.movies.traiGiamHanhPhuc,
+        SEED_IDS.movies.meMin,
+        SEED_IDS.movies.conMatThuBa,
+        SEED_IDS.movies.batCaBaTay,
+      ]),
+    );
   });
 
   it('all 6 API migrations export up and down functions', async () => {

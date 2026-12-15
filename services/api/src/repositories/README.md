@@ -7,10 +7,12 @@ Data-access layer built on Knex 3 (`cinema_api` PostgreSQL 17) using parameteriz
 - `admin-catalog.ts`: `createKnexAdminCatalogRepository` — transactional admin CRUD writes for cinemas, screens, seat layout replacement (`standard`, `vip`, `couple`), genres, movies, `movie_genres`, pricing rules, and concessions.
 - `cinemas.ts`: `createKnexCinemasRepository` — paginated cinemas (`city`, `isActive`, `q`), single cinema lookup, and cinema screens.
 - `movies.ts`: `createKnexMoviesRepository` — genres, paginated movies (`status`, `genreId`, `q`, `MOVIE_SORT_COLUMN_MAP`), `pg_trgm` autocomplete, and movie detail with batched `movie_genres` loading.
+- `pricing-context.ts`: shared `selectPricingRuleColumns`, `mapPricingRuleRow`, and batched `loadActivePricingContext` (`pricing_rules` + `holidays`) reused across catalog, booking, seat-hold, admin, and SSR repositories.
+- `share.ts`: `createKnexShareRepository` — public SSR share lookups (`findMovieByIdOrSlug` with genres & upcoming `on_sale` showtimes, `findShowtimeById` filtering active cinemas/screens and draft showtimes with resolved VND seat prices) safely rejecting non-UUID showtime IDs.
 - `showtimes.ts`: `createKnexShowtimesRepository` — paginated showtimes (`cinemaId`, `movieId`, Vietnam `date`, `format`, `timeSlot`, `status`, `SHOWTIME_SORT_COLUMN_MAP`) with batched `minPriceVnd` resolution, showtime detail, active pricing rules, and active concessions.
 - `seat-holds-showtimes.ts`: `createKnexSeatHoldsShowtimesRepository` — real-time seat map (`available`/`held`/`booked`), atomic seat holds (`SELECT ... FOR UPDATE`, `INSERT ... ON CONFLICT`, couple/orphan checks, anti-ghost caps), hold release, non-overlapping showtime scheduling (`23P01`), and lifecycle transitions (`cancelled` clears holds).
 - `bookings.ts`: `createKnexBookingsRepository` — transactional `pending_payment` booking creation from active holds with server-side pricing, batched booking listing, anti-IDOR detail reads, masked guest ticket lookup, policy-enforced cancellation, and atomic `processed_webhook_events` payment webhook handling.
-- `index.ts`: `createKnexPublicCatalogRepositories` aggregate factory and `createKnexAdminCatalogRepository` export.
+- `index.ts`: `createKnexPublicCatalogRepositories`, `createKnexAdminCatalogRepository`, and `createKnexShareRepository` exports.
 
 ## Related Tables
 
