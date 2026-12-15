@@ -1,25 +1,17 @@
-import type {
-  AgeRating,
-  DayType,
-  MovieStatus,
-  PricingRule,
-  ScreenFormat,
-  SeatType,
-  ShowtimeStatus,
-  TimeSlot,
-} from '@ctbs/shared';
+import type { AgeRating, MovieStatus, ScreenFormat, ShowtimeStatus } from '@ctbs/shared';
 import type { Knex } from 'knex';
 import {
   resolveMinShowtimePriceVnd,
   resolveShowtimeSeatPricesVnd,
 } from '../lib/pricing-resolver.js';
-import { toIsoDate, toIsoDateTime, toNullableIsoDate } from '../lib/sql.js';
+import { toIsoDate, toIsoDateTime } from '../lib/sql.js';
 import { getVnDateParts } from '../lib/time-slot.js';
 import type {
   ShareMovieData,
   ShareMovieUpcomingShowtime,
   ShareShowtimeData,
 } from '../ssr/share-template.js';
+import { loadActivePricingContext } from './pricing-context.js';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -73,93 +65,9 @@ interface ShareShowtimeJoinRow {
   status: ShowtimeStatus;
 }
 
-interface PricingRuleRow {
-  id: string;
-  name: string;
-  cinema_id: string | null;
-  format: ScreenFormat;
-  seat_type: SeatType;
-  day_type: DayType;
-  time_slot: TimeSlot;
-  price_vnd: number;
-  effective_from: Date | string;
-  effective_to: Date | string | null;
-  priority: number;
-  is_active: boolean;
-  created_at: Date | string;
-  updated_at: Date | string;
-}
-
-interface HolidayRow {
-  holiday_date: Date | string;
-}
-
 export interface ShareRepository {
   findMovieByIdOrSlug(idOrSlug: string): Promise<ShareMovieData | null>;
   findShowtimeById(showtimeId: string): Promise<ShareShowtimeData | null>;
-}
-
-function mapPricingRuleRow(row: PricingRuleRow): PricingRule {
-  return {
-    id: row.id,
-    name: row.name,
-    cinemaId: row.cinema_id,
-    format: row.format,
-    seatType: row.seat_type,
-    dayType: row.day_type,
-    timeSlot: row.time_slot,
-    priceVnd: Number(row.price_vnd),
-    effectiveFrom: toIsoDate(row.effective_from),
-    effectiveTo: toNullableIsoDate(row.effective_to),
-    priority: Number(row.priority),
-    isActive: Boolean(row.is_active),
-    createdAt: toIsoDateTime(row.created_at),
-    updatedAt: toIsoDateTime(row.updated_at),
-  };
-}
-
-async function loadPricingContext(
-  db: Knex,
-  formats: readonly ScreenFormat[],
-  cinemaIds: readonly string[],
-  vnDates: readonly string[],
-): Promise<{ pricingRules: PricingRule[]; holidayDates: Set<string> }> {
-  if (formats.length === 0 || cinemaIds.length === 0 || vnDates.length === 0) {
-    return { pricingRules: [], holidayDates: new Set() };
-  }
-
-  const [pricingRows, holidayRows] = await Promise.all([
-    db('pricing_rules')
-      .select<PricingRuleRow[]>(
-        'id',
-        'name',
-        'cinema_id',
-        'format',
-        'seat_type',
-        'day_type',
-        'time_slot',
-        'price_vnd',
-        db.raw("to_char(effective_from, 'YYYY-MM-DD') as effective_from"),
-        db.raw("to_char(effective_to, 'YYYY-MM-DD') as effective_to"),
-        'priority',
-        'is_active',
-        'created_at',
-        'updated_at',
-      )
-      .where('is_active', true)
-      .whereIn('format', formats)
-      .where((qb) => {
-        qb.whereNull('cinema_id').orWhereIn('cinema_id', cinemaIds);
-      }),
-    db('holidays')
-      .select<HolidayRow[]>(db.raw("to_char(holiday_date, 'YYYY-MM-DD') as holiday_date"))
-      .whereIn('holiday_date', vnDates),
-  ]);
-
-  return {
-    pricingRules: pricingRows.map(mapPricingRuleRow),
-    holidayDates: new Set(holidayRows.map((row) => toIsoDate(row.holiday_date))),
-  };
 }
 
 /**
@@ -231,15 +139,11 @@ export function createKnexShareRepository(db: Knex): ShareRepository {
 
       let upcomingShowtimes: ShareMovieUpcomingShowtime[] = [];
       if (showtimeRows.length > 0) {
-        const formats = [...new Set(showtimeRows.map((row) => row.format))];
-        const cinemaIds = [...new Set(showtimeRows.map((row) => row.cinema_id))];
-        const vnDates = [...new Set(showtimeRows.map((row) => getVnDateParts(row.starts_at).date))];
-        const { pricingRules, holidayDates } = await loadPricingContext(
-          db,
-          formats,
-          cinemaIds,
-          vnDates,
-        );
+        const { pricingRules, holidayDates } = await loadActivePricingContext(db, {
+          formats: showtimeRows.map((row) => row.format),
+          cinemaIds: showtimeRows.map((row) => row.cinema_id),
+          vnDates: showtimeRows.map((row) => getVnDateParts(row.starts_at).date),
+        });
 
         upcomingShowtimes = showtimeRows.map((row) => ({
           id: row.id,
@@ -307,6 +211,8 @@ export function createKnexShareRepository(db: Knex): ShareRepository {
           'showtimes.status',
         )
         .where('showtimes.id', trimmed)
+        .andWhere('cinemas.is_active', true)
+        .andWhere('screens.is_active', true)
         .first();
 
       if (!row || row.status === 'draft') {
@@ -314,12 +220,11 @@ export function createKnexShareRepository(db: Knex): ShareRepository {
       }
 
       const vnDate = getVnDateParts(row.starts_at).date;
-      const { pricingRules, holidayDates } = await loadPricingContext(
-        db,
-        [row.format],
-        [row.cinema_id],
-        [vnDate],
-      );
+      const { pricingRules, holidayDates } = await loadActivePricingContext(db, {
+        formats: [row.format],
+        cinemaIds: [row.cinema_id],
+        vnDates: [vnDate],
+      });
 
       const seatPricesVnd = resolveShowtimeSeatPricesVnd({
         cinemaId: row.cinema_id,

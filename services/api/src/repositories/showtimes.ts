@@ -1,10 +1,8 @@
 import type {
   ConcessionItem,
-  DayType,
   PaginatedShowtimesResponse,
   PricingRule,
   ScreenFormat,
-  SeatType,
   ShowtimeDetail,
   ShowtimeListQuery,
   ShowtimeSortField,
@@ -13,8 +11,14 @@ import type {
 } from '@ctbs/shared';
 import type { Knex } from 'knex';
 import { resolveMinShowtimePriceVnd } from '../lib/pricing-resolver.js';
-import { buildPaginationMeta, toIsoDate, toIsoDateTime, toNullableIsoDate } from '../lib/sql.js';
+import { buildPaginationMeta, toIsoDateTime } from '../lib/sql.js';
 import { getVnDateParts, VN_TIMEZONE, vnDateToUtcRange } from '../lib/time-slot.js';
+import {
+  loadActivePricingContext,
+  mapPricingRuleRow,
+  type PricingRuleRow,
+  selectPricingRuleColumns,
+} from './pricing-context.js';
 
 export const SHOWTIME_SORT_COLUMN_MAP: Record<ShowtimeSortField, string> = {
   startsAt: 'showtimes.starts_at',
@@ -35,27 +39,6 @@ interface ShowtimeJoinRow {
   movie_title: string;
   cinema_name: string;
   screen_name: string;
-}
-
-interface PricingRuleRow {
-  id: string;
-  name: string;
-  cinema_id: string | null;
-  format: ScreenFormat;
-  seat_type: SeatType;
-  day_type: DayType;
-  time_slot: TimeSlot;
-  price_vnd: number;
-  effective_from: Date | string;
-  effective_to: Date | string | null;
-  priority: number;
-  is_active: boolean;
-  created_at: Date | string;
-  updated_at: Date | string;
-}
-
-interface HolidayRow {
-  holiday_date: Date | string;
 }
 
 interface ConcessionRow {
@@ -96,25 +79,6 @@ function applyTimeSlotFilter(qb: Knex.QueryBuilder, timeSlot: TimeSlot): void {
   }
 }
 
-function mapPricingRuleRow(row: PricingRuleRow): PricingRule {
-  return {
-    id: row.id,
-    name: row.name,
-    cinemaId: row.cinema_id,
-    format: row.format,
-    seatType: row.seat_type,
-    dayType: row.day_type,
-    timeSlot: row.time_slot,
-    priceVnd: Number(row.price_vnd),
-    effectiveFrom: toIsoDate(row.effective_from),
-    effectiveTo: toNullableIsoDate(row.effective_to),
-    priority: Number(row.priority),
-    isActive: Boolean(row.is_active),
-    createdAt: toIsoDateTime(row.created_at),
-    updatedAt: toIsoDateTime(row.updated_at),
-  };
-}
-
 function mapConcessionRow(row: ConcessionRow): ConcessionItem {
   return {
     id: row.id,
@@ -125,25 +89,6 @@ function mapConcessionRow(row: ConcessionRow): ConcessionItem {
     priceVnd: Number(row.price_vnd),
     isActive: Boolean(row.is_active),
   };
-}
-
-function selectPricingRuleColumns(db: Knex) {
-  return [
-    'id',
-    'name',
-    'cinema_id',
-    'format',
-    'seat_type',
-    'day_type',
-    'time_slot',
-    'price_vnd',
-    db.raw("to_char(effective_from, 'YYYY-MM-DD') as effective_from"),
-    db.raw("to_char(effective_to, 'YYYY-MM-DD') as effective_to"),
-    'priority',
-    'is_active',
-    'created_at',
-    'updated_at',
-  ];
 }
 
 function selectShowtimeDetailColumns() {
@@ -172,25 +117,11 @@ async function enrichShowtimesWithMinPrice(
     return [];
   }
 
-  const formats = [...new Set(rows.map((row) => row.format))];
-  const cinemaIds = [...new Set(rows.map((row) => row.cinema_id))];
-  const vnDates = [...new Set(rows.map((row) => getVnDateParts(row.starts_at).date))];
-
-  const [pricingRows, holidayRows] = await Promise.all([
-    db<PricingRuleRow>('pricing_rules')
-      .select(...selectPricingRuleColumns(db))
-      .where('is_active', true)
-      .whereIn('format', formats)
-      .where((qb) => {
-        qb.whereNull('cinema_id').orWhereIn('cinema_id', cinemaIds);
-      }),
-    db('holidays')
-      .select<HolidayRow[]>(db.raw("to_char(holiday_date, 'YYYY-MM-DD') as holiday_date"))
-      .whereIn('holiday_date', vnDates),
-  ]);
-
-  const pricingRules = pricingRows.map(mapPricingRuleRow);
-  const holidayDates = new Set(holidayRows.map((row) => toIsoDate(row.holiday_date)));
+  const { pricingRules, holidayDates } = await loadActivePricingContext(db, {
+    formats: rows.map((row) => row.format),
+    cinemaIds: rows.map((row) => row.cinema_id),
+    vnDates: rows.map((row) => getVnDateParts(row.starts_at).date),
+  });
 
   return rows.map((row) => {
     const minPriceVnd = resolveMinShowtimePriceVnd({
@@ -296,8 +227,8 @@ export function createKnexShowtimesRepository(db: Knex): ShowtimesRepository {
     },
 
     async listPricingRules(cinemaId) {
-      const query = db<PricingRuleRow>('pricing_rules')
-        .select(...selectPricingRuleColumns(db))
+      const query = db('pricing_rules')
+        .select<PricingRuleRow[]>(...selectPricingRuleColumns(db))
         .where('is_active', true);
 
       if (cinemaId !== undefined) {

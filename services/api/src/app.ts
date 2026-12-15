@@ -126,6 +126,7 @@ export function createApp(options: CreateAppOptions): Express {
     '/share',
     createShareRouter({
       ...(env.corsOrigins[0] ? { spaBaseUrl: env.corsOrigins[0] } : {}),
+      ...(env.apiPublicUrl ? { publicBaseUrl: env.apiPublicUrl } : {}),
       ...(shareRepository ? { repository: shareRepository } : {}),
     }),
   );
