@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import {
   SeatMap,
@@ -6,87 +6,179 @@ import {
   type RegularRow,
   type RegularSeat,
   type SeatRow,
-  type SeatStatus,
 } from '@/components/seat-map/SeatMap';
 import { useBooking } from '@/contexts/booking-context';
 import { MAX_SELECTED_SEATS, type SeatType } from '@/contexts/booking-reducer';
-import { findShowtime } from '@/data/catalog.mock';
+import { useHoldSeatsMutation, useShowtimeSeatsQuery } from '@/hooks/use-booking';
+import type { ShowtimeSeatItem } from '@/lib/booking-api';
+import { validateSeatSelection, type SeatLayoutNode } from '@/lib/orphan-seat';
 
-// shortcut: fixed layout and sold/held seats for every showtime; replace with GET /showtimes/:id/seats
-// (ShowtimeSeatItem) once the seat-map query hook exists
-const SOLD_SEATS = new Set(['D08', 'D03', 'F07']);
-const HELD_SEATS = new Set(['B05', 'B06', 'G08-07']);
-const seatStatus = (id: string): SeatStatus =>
-  SOLD_SEATS.has(id) ? 'sold' : HELD_SEATS.has(id) ? 'held' : 'available';
+function buildSeatRows(items: ShowtimeSeatItem[]): SeatRow[] {
+  const byRow = new Map<string, ShowtimeSeatItem[]>();
+  for (const item of items) {
+    const list = byRow.get(item.rowLabel) ?? [];
+    list.push(item);
+    byRow.set(item.rowLabel, list);
+  }
 
-const VIP_ROWS = new Set(['D', 'E']);
-const ROWS: SeatRow[] = [
-  ...['A', 'B', 'C', 'D', 'E', 'F'].map((letter): RegularRow => ({
-    letter,
-    type: VIP_ROWS.has(letter) ? 'vip' : 'standard',
-    seats: Array.from({ length: 12 }, (_, i): RegularSeat => {
-      const col = 12 - i;
-      const id = `${letter}${String(col).padStart(2, '0')}`;
-      return { id, col, status: seatStatus(id) };
-    }),
-  })),
-  {
-    letter: 'G',
-    type: 'couple',
-    couples: ['G12-11', 'G10-09', 'G08-07', 'G06-05', 'G04-03', 'G02-01'].map((id): CoupleSeat => ({
-      id,
-      status: seatStatus(id),
-    })),
-  },
-];
+  const rows: SeatRow[] = [];
+  for (const [letter, rowItems] of byRow) {
+    const sorted = [...rowItems].sort((a, b) => b.gridCol - a.gridCol);
+    const isCoupleRow = sorted.some((s) => s.seatType === 'couple');
 
-const SEAT_TYPES = new Map<string, SeatType>(
-  ROWS.flatMap((row): [string, SeatType][] =>
-    row.type === 'couple'
-      ? row.couples.map((c) => [c.id, 'couple'])
-      : row.seats.map((s) => [s.id, row.type]),
-  ),
-);
-
-const HOLD_MS = 10 * 60 * 1000;
+    if (isCoupleRow) {
+      const coupleMap = new Map<string, ShowtimeSeatItem[]>();
+      for (const s of sorted) {
+        const key = s.pairGroupCode ?? s.seatCode;
+        const grp = coupleMap.get(key) ?? [];
+        grp.push(s);
+        coupleMap.set(key, grp);
+      }
+      const couples: CoupleSeat[] = [...coupleMap.entries()].map(([id, grp]) => {
+        const status = grp.some((s) => s.status === 'sold')
+          ? 'sold'
+          : grp.some((s) => s.status === 'held')
+            ? 'held'
+            : 'available';
+        return { id, status };
+      });
+      rows.push({ letter, type: 'couple', couples });
+    } else {
+      const type: 'standard' | 'vip' = sorted.some((s) => s.seatType === 'vip')
+        ? 'vip'
+        : 'standard';
+      const seats: RegularSeat[] = sorted.map((s) => ({
+        id: s.seatId,
+        col: s.seatNumber,
+        status: s.status,
+      }));
+      rows.push({ letter, type, seats } satisfies RegularRow);
+    }
+  }
+  return rows;
+}
 
 export function Component() {
   const { showtimeId = '' } = useParams();
   const navigate = useNavigate();
   const { state, dispatch } = useBooking();
+  const seatsQuery = useShowtimeSeatsQuery(showtimeId);
+  const holdMutation = useHoldSeatsMutation(showtimeId);
+  const [guardError, setGuardError] = useState<string | null>(null);
 
   useEffect(() => {
     dispatch({ type: 'INIT_SHOWTIME', showtimeId });
   }, [showtimeId, dispatch]);
 
-  // BookingLayout already shows "not found" for unknown showtimes
-  const showtime = findShowtime(showtimeId);
-  if (!showtime) return null;
+  const apiSeats = seatsQuery.data?.seats ?? [];
 
-  // shortcut: prices derived from the showtime's minimum price until the seat-map API returns real ones
-  const prices: Record<SeatType, number> = {
-    standard: showtime.minPriceVnd,
-    vip: showtime.minPriceVnd + 10000,
-    couple: showtime.minPriceVnd * 2,
-  };
+  // Sync seat conflicts when polling detects a selected seat was taken by another user.
+  useEffect(() => {
+    if (apiSeats.length === 0 || state.selectedSeats.length === 0) return;
+    const takenIds = apiSeats.filter((s) => s.status !== 'available').map((s) => s.seatId);
+    if (takenIds.length > 0) {
+      dispatch({ type: 'SYNC_SEAT_CONFLICT', takenSeatIds: takenIds });
+    }
+  }, [apiSeats, state.selectedSeats.length, dispatch]);
+
+  const rows = useMemo(() => buildSeatRows(apiSeats), [apiSeats]);
+
+  const seatById = useMemo(() => {
+    const map = new Map<string, ShowtimeSeatItem>();
+    for (const s of apiSeats) map.set(s.seatId, s);
+    return map;
+  }, [apiSeats]);
+
+  const layoutNodes = useMemo<SeatLayoutNode[]>(
+    () =>
+      apiSeats.map((s) => ({
+        seatId: s.seatId,
+        rowLabel: s.rowLabel,
+        seatCode: s.seatCode,
+        gridRow: s.gridRow,
+        gridCol: s.gridCol,
+        seatType: s.seatType,
+        pairGroupCode: s.pairGroupCode,
+        isOccupiedByOther: s.status !== 'available',
+      })),
+    [apiSeats],
+  );
+
+  const prices = useMemo<Record<SeatType, number>>(() => {
+    const findPrice = (type: SeatType, fallback: number) =>
+      apiSeats.find((s) => s.seatType === type)?.unitPriceVnd ?? fallback;
+    return {
+      standard: findPrice('standard', 75_000),
+      vip: findPrice('vip', 95_000),
+      couple: findPrice('couple', 180_000),
+    };
+  }, [apiSeats]);
+
   const selected = new Set(state.selectedSeats.map((s) => s.seatId));
 
   function handleToggle(seatId: string) {
-    const type = SEAT_TYPES.get(seatId) ?? 'standard';
-    dispatch({
-      type: 'TOGGLE_SEAT',
-      seat: { seatId, code: seatId, type, unitPrice: prices[type] },
-    });
+    setGuardError(null);
+    const item = seatById.get(seatId);
+    if (item) {
+      dispatch({
+        type: 'TOGGLE_SEAT',
+        seat: {
+          seatId: item.seatId,
+          code: item.seatCode,
+          type: item.seatType,
+          unitPrice: item.unitPriceVnd,
+        },
+      });
+    }
   }
 
-  function handleConfirm() {
-    // shortcut: fake 10-minute hold; S2-15 swaps in POST /holds and its HoldSeatsResponse.expiresAt
-    dispatch({
-      type: 'SEATS_HELD',
-      holdId: crypto.randomUUID(),
-      holdExpiresAt: new Date(Date.now() + HOLD_MS).toISOString(),
-    });
-    navigate('../combos');
+  async function handleConfirm() {
+    setGuardError(null);
+    const selectedIds = state.selectedSeats.map((s) => s.seatId);
+    const violation = validateSeatSelection(layoutNodes, selectedIds);
+    if (violation) {
+      setGuardError(violation.message);
+      return;
+    }
+
+    try {
+      const res = await holdMutation.mutateAsync({
+        showtimeId,
+        seatIds: selectedIds,
+      });
+      dispatch({
+        type: 'SEATS_HELD',
+        holdId: res.holdToken,
+        holdExpiresAt: res.expiresAt,
+      });
+      navigate('../combos');
+    } catch (err) {
+      setGuardError(err instanceof Error ? err.message : 'Không thể giữ ghế lúc này.');
+    }
+  }
+
+  if (seatsQuery.isLoading) {
+    return (
+      <div className="space-y-4" aria-busy="true">
+        <div className="h-10 w-1/2 animate-pulse rounded-md bg-gray-200" />
+        <div className="h-80 animate-pulse rounded-2xl bg-gray-200" />
+      </div>
+    );
+  }
+
+  if (seatsQuery.isError) {
+    return (
+      <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-6 text-center">
+        <p className="font-medium text-red-800">Không tải được sơ đồ ghế.</p>
+        <button
+          type="button"
+          onClick={() => void seatsQuery.refetch()}
+          className="mt-3 rounded-lg border border-red-300 px-4 py-1.5 text-sm font-medium text-red-700"
+        >
+          Thử lại
+        </button>
+      </div>
+    );
   }
 
   return (
@@ -98,16 +190,25 @@ export function Component() {
         </p>
         <button
           type="button"
-          disabled={selected.size === 0}
-          onClick={handleConfirm}
+          disabled={selected.size === 0 || holdMutation.isPending}
+          onClick={() => void handleConfirm()}
           className="bg-brand hover:bg-brand-dark shrink-0 rounded-xl px-6 py-2.5 text-sm font-semibold whitespace-nowrap text-white transition-colors disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-500"
         >
-          Xác nhận chỗ ngồi
+          {holdMutation.isPending ? 'Đang giữ ghế...' : 'Xác nhận chỗ ngồi'}
         </button>
       </div>
 
+      {guardError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-medium text-red-700"
+        >
+          {guardError}
+        </div>
+      )}
+
       <div className="overflow-x-auto rounded-2xl bg-white p-4 text-gray-900 shadow-sm md:p-6">
-        <SeatMap rows={ROWS} prices={prices} selectedSeats={selected} onToggle={handleToggle} />
+        <SeatMap rows={rows} prices={prices} selectedSeats={selected} onToggle={handleToggle} />
       </div>
     </div>
   );
