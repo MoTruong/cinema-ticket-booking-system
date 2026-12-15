@@ -5,7 +5,11 @@ import { HoldTimerCard } from '@/components/booking/HoldTimerCard';
 import { TWO_COLUMN } from '@/components/booking/layout';
 import { AgeRatingBadge, MoviePoster } from '@/components/movie/MovieCard';
 import { FormError, TextField, type FormProps } from '@/components/ui/form-field';
+import { z } from 'zod';
+import { useAuth } from '@/contexts/auth-context';
 import { useBooking } from '@/contexts/booking-context';
+import { useCreateBookingMutation } from '@/hooks/use-booking';
+import { useFormMutation } from '@/hooks/use-form-mutation';
 import type { GuestContact } from '@/contexts/booking-reducer';
 import {
   findCombo,
@@ -16,7 +20,6 @@ import {
 } from '@/data/catalog.mock';
 import { formatVnd, formatVnShowtime } from '@/lib/format';
 import { summarizeOrder } from '@/lib/order-summary';
-import { useDemoSubmit } from '@/pages/demo-submit';
 
 const EDIT_LINK = 'ml-3 flex shrink-0 items-center gap-1 text-sm text-purple-700 hover:underline';
 
@@ -281,15 +284,58 @@ export function CheckoutView({
   );
 }
 
+const guestContactSchema = z.object({
+  fullName: z.string().trim().min(1, 'Vui lòng nhập họ và tên').max(150),
+  email: z.string().trim().email('Email không đúng định dạng'),
+  phone: z
+    .string()
+    .trim()
+    .regex(/^(0|\+84)[0-9]{8,10}$/, 'Số điện thoại Việt Nam không hợp lệ'),
+});
+
 export function Component() {
   const { showtimeId = '' } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const { state, dispatch } = useBooking();
-  const form = useDemoSubmit<GuestContact>((contact) => {
-    dispatch({ type: 'SET_GUEST_CONTACT', contact });
-    // shortcut: fake booking code; S2-15 takes it from POST /bookings (CreateBookingResponse)
-    const bookingCode = `CS${crypto.randomUUID().replaceAll('-', '').slice(0, 6).toUpperCase()}`;
-    navigate('../payment', { state: { bookingCode } });
+  const createBookingMutation = useCreateBookingMutation();
+
+  const defaultContact: GuestContact | null =
+    state.guestContact ??
+    (user
+      ? {
+          fullName: user.fullName,
+          email: user.email,
+          phone: user.phone ?? '',
+        }
+      : null);
+
+  const form = useFormMutation<
+    GuestContact,
+    Awaited<ReturnType<typeof createBookingMutation.mutateAsync>>
+  >({
+    schema: guestContactSchema,
+    allowedFields: ['fullName', 'email', 'phone'],
+    mutateAsync: async (contact) => {
+      dispatch({ type: 'SET_GUEST_CONTACT', contact });
+      const concessions = Object.values(state.selectedCombos)
+        .filter((c) => c.quantity > 0)
+        .map((c) => ({ concessionItemId: c.comboId, quantity: c.quantity }));
+
+      return createBookingMutation.mutateAsync({
+        showtimeId,
+        holdToken: state.holdId ?? '',
+        contactName: contact.fullName,
+        contactEmail: contact.email,
+        contactPhone: contact.phone,
+        concessions: concessions.length > 0 ? concessions : undefined,
+      });
+    },
+    onSuccess: (res) => {
+      navigate('../payment', {
+        state: { bookingCode: res.bookingCode, paymentUrl: res.paymentUrl },
+      });
+    },
   });
 
   // BookingLayout guarantees the showtime and the hold before rendering this step
@@ -303,8 +349,8 @@ export function Component() {
       showtime={showtime}
       summary={summarizeOrder(state)}
       holdExpiresAt={state.holdExpiresAt}
-      defaultContact={state.guestContact}
-      onSubmit={form.submit}
+      defaultContact={defaultContact}
+      onSubmit={(values) => void form.submit(values)}
       isPending={form.isPending}
       errors={form.errors}
       formError={form.formError}
