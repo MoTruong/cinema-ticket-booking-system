@@ -57,6 +57,7 @@ export interface CreateBookingResponse {
   totalAmountVnd: number;
   paymentSessionId?: string;
   paymentUrl?: string;
+  paymentCheckoutToken?: string | null;
 }
 
 export const bookingApi = {
@@ -82,10 +83,11 @@ export const bookingApi = {
   createBooking: async (payload: CreateBookingPayload): Promise<CreateBookingResponse> => {
     const raw = await apiClient.post<
       | {
-          booking?: { bookingCode: string; status: string; totalAmountVnd: number };
-          paymentUrl?: string | null;
-          data?: CreateBookingResponse;
-        }
+        booking?: { bookingCode: string; status: string; totalAmountVnd: number };
+        paymentUrl?: string | null;
+        paymentCheckoutToken?: string | null;
+        data?: CreateBookingResponse;
+      }
       | CreateBookingResponse
     >('/bookings', payload);
     if ('booking' in raw && raw.booking) {
@@ -94,8 +96,27 @@ export const bookingApi = {
         status: raw.booking.status,
         totalAmountVnd: raw.booking.totalAmountVnd,
         paymentUrl: raw.paymentUrl ?? undefined,
+        paymentCheckoutToken: raw.paymentCheckoutToken ?? null,
       };
     }
     return 'data' in raw && raw.data ? raw.data : (raw as CreateBookingResponse);
+  },
+
+  completePaymentCheckout: async (
+    paymentUrl: string,
+    paymentCheckoutToken: string,
+    outcome: 'succeeded' | 'failed' = 'succeeded',
+  ): Promise<void> => {
+    const res = await fetch(paymentUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${paymentCheckoutToken}`,
+      },
+      body: JSON.stringify({ outcome }),
+    });
+    if (!res.ok) {
+      throw new Error(`Payment checkout failed (${res.status})`);
+    }
   },
 };

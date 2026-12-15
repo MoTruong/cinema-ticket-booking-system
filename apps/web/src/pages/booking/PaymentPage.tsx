@@ -9,7 +9,7 @@ import { summarizeOrder } from '@/lib/order-summary';
 import { useCountdown } from '@/lib/use-countdown';
 import { cn } from '@/lib/utils';
 import type { CustomerBooking } from '@/pages/account/booking-shared';
-import { useDemoSubmit } from '@/pages/demo-submit';
+import { bookingApi } from '@/lib/booking-api';
 
 type Method = 'card' | 'bank' | 'qr';
 
@@ -246,16 +246,41 @@ export function Component() {
   const demo = params.get('demo'); // 'fail' | 'timeout' to review the error states
   const { state } = useBooking();
   const [failed, setFailed] = useState(false);
-  const bookingCode = (location.state as { bookingCode?: string } | null)?.bookingCode;
+  const [isPending, setIsPending] = useState(false);
+  const locationState = location.state as {
+    bookingCode?: string;
+    paymentUrl?: string | null;
+    paymentCheckoutToken?: string | null;
+  } | null;
+  const bookingCode = locationState?.bookingCode;
   const showtimeQuery = useShowtimeDetailQuery(showtimeId);
   const showtime = showtimeQuery.data;
   const movieQuery = useMovieDetailQuery(showtime?.movieId ?? '');
   const summary = summarizeOrder(state);
 
-  // shortcut: simulated gateway (800ms, ?demo=fail fails); S2-15 swaps in the SePay checkout + webhook polling
-  const pay = useDemoSubmit<{ method: Method }>(() => {
-    if (demo === 'fail') return setFailed(true);
+  const handlePay = async () => {
+    if (demo === 'fail') {
+      setFailed(true);
+      return;
+    }
     if (!showtime || !bookingCode) return;
+
+    setIsPending(true);
+    setFailed(false);
+    try {
+      if (locationState?.paymentUrl && locationState?.paymentCheckoutToken) {
+        await bookingApi.completePaymentCheckout(
+          locationState.paymentUrl,
+          locationState.paymentCheckoutToken,
+          'succeeded',
+        );
+      }
+    } catch {
+      setFailed(true);
+      setIsPending(false);
+      return;
+    }
+
     const seats = [...state.selectedSeats].sort((a, b) => a.code.localeCompare(b.code));
     const booking: CustomerBooking = {
       bookingCode,
@@ -281,11 +306,12 @@ export function Component() {
       totalAmountVnd: summary.total,
       createdAt: new Date().toISOString(),
     };
+    setIsPending(false);
     // leaving the booking route unmounts BookingProvider, which clears the cart; no RESET needed
     navigate(`/bookings/result/${bookingCode}`, {
       state: { booking, email: state.guestContact?.email, showtimeId },
     });
-  });
+  };
 
   if (!bookingCode) return <Navigate to="../checkout" replace />;
   if (!showtime || !state.holdExpiresAt) return null;
@@ -297,8 +323,8 @@ export function Component() {
       holdExpiresAt={state.holdExpiresAt}
       failed={failed}
       timedOut={demo === 'timeout'}
-      isPending={pay.isPending}
-      onPay={(method) => pay.submit({ method })}
+      isPending={isPending}
+      onPay={() => void handlePay()}
       onRetry={() => setFailed(false)}
       onCancel={() => navigate(`/movies/${showtime.movieId}`)}
     />

@@ -335,7 +335,11 @@ export function Component() {
     },
     onSuccess: (res) => {
       navigate('../payment', {
-        state: { bookingCode: res.bookingCode, paymentUrl: res.paymentUrl },
+        state: {
+          bookingCode: res.bookingCode,
+          paymentUrl: res.paymentUrl,
+          paymentCheckoutToken: res.paymentCheckoutToken,
+        },
       });
     },
   });
