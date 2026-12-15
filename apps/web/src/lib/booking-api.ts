@@ -44,10 +44,11 @@ export interface ApiConcessionItem {
 export interface CreateBookingPayload {
   showtimeId: string;
   holdToken: string;
-  contactName: string;
-  contactEmail: string;
-  contactPhone: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
   concessions?: Array<{ concessionItemId: string; quantity: number }>;
+  paymentProvider?: 'mock_gateway' | 'sepay';
 }
 
 export interface CreateBookingResponse {
