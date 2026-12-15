@@ -44,11 +44,13 @@ app.use(
   '/share',
   createShareRouter({
     ...(env.corsOrigins[0] ? { spaBaseUrl: env.corsOrigins[0] } : {}),
+    ...(env.apiPublicUrl ? { publicBaseUrl: env.apiPublicUrl } : {}),
     ...(shareRepository ? { repository: shareRepository } : {}),
   }),
 );
 ```
 
 - `parseApiEnv` chuẩn hóa biến `CORS_ORIGIN` thành mảng `env.corsOrigins: string[]`, do đó `env.corsOrigins[0]` được truyền làm `spaBaseUrl` cho nút CTA mở lại SPA (`/movies/:movieId`, `/booking/:showtimeId/seats`).
+- Khi cấu hình `API_PUBLIC_URL`, `og:url` luôn dùng origin chuẩn này (bỏ qua header `Host` / `X-Forwarded-Host`) và phản hồi `Cache-Control: public, max-age=60`; khi không cấu hình `API_PUBLIC_URL` (môi trường local dev), server dùng fallback theo `Host` nhưng đặt `Cache-Control: private, max-age=60` và `Vary: Host` để tránh cache poisoning trên proxy dùng chung.
 - `createShareRouter` phục vụ hai route SSR `GET /share/movies/:idOrSlug` (kèm danh sách suất chiếu `on_sale` sắp tới, giờ `Asia/Ho_Chi_Minh` và giá VND) và `GET /share/showtimes/:showtimeId` (hiển thị chi tiết suất chiếu, giờ `Asia/Ho_Chi_Minh`, giá vé VND theo loại ghế và trả `404` HTML đã escape khi không tìm thấy).
 - Kiểm thử đơn vị và tích hợp tại [`services/api/tests/ssr-share.test.ts`](../services/api/tests/ssr-share.test.ts) và [`services/api/tests/ssr-share.db.test.ts`](../services/api/tests/ssr-share.db.test.ts).

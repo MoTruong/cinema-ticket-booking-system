@@ -114,6 +114,39 @@ describe('@ctbs/api env validation, logger & OpenAPI loader', () => {
     );
   });
 
+  it('parseApiEnv normalizes optional API_PUBLIC_URL and rejects unsafe or malformed values', () => {
+    expect(
+      parseApiEnv({ CORS_ORIGIN: 'http://localhost:5173', API_PUBLIC_URL: '   ' }).apiPublicUrl,
+    ).toBeUndefined();
+
+    expect(
+      parseApiEnv({
+        CORS_ORIGIN: 'http://localhost:5173',
+        API_PUBLIC_URL: 'https://api.cinema.example.com/',
+      }).apiPublicUrl,
+    ).toBe('https://api.cinema.example.com');
+
+    expect(
+      parseApiEnv({
+        CORS_ORIGIN: 'http://localhost:5173',
+        API_PUBLIC_URL: 'https://cinema.example.com/backend/',
+      }).apiPublicUrl,
+    ).toBe('https://cinema.example.com/backend');
+
+    for (const invalidUrl of [
+      'not-a-url',
+      'javascript:alert(1)',
+      'ftp://cinema.example.com',
+      'https://user:pass@cinema.example.com',
+      'https://cinema.example.com?foo=bar',
+      'https://cinema.example.com#frag',
+    ]) {
+      expect(() =>
+        parseApiEnv({ CORS_ORIGIN: 'http://localhost:5173', API_PUBLIC_URL: invalidUrl }),
+      ).toThrow(/API_PUBLIC_URL/);
+    }
+  });
+
   it('resolveRequestId preserves safe IDs and generates UUID v4 for missing or unsafe values', () => {
     expect(resolveRequestId('req-trace_123.abc')).toBe('req-trace_123.abc');
     expect(resolveRequestId(['first-id', 'second-id'])).toBe('first-id');

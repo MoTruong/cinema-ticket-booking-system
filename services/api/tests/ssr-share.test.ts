@@ -9,6 +9,7 @@ import {
   isUuid,
   type ShareRepository,
 } from '../src/repositories/share.js';
+import { createShareRouter } from '../src/routes/share.js';
 import { escapeHtml, resolveHttpUrl, sanitizeHttpUrl } from '../src/ssr/escape-html.js';
 import {
   formatVnDate,
@@ -25,12 +26,13 @@ import {
 const MOVIE_ID = '55555555-5555-4555-8555-555555555501';
 const SHOWTIME_ID = '77777777-7777-4777-8777-777777777701';
 
-function createTestEnv() {
+function createTestEnv(overrides?: Record<string, string | undefined>) {
   return parseApiEnv({
     NODE_ENV: 'test',
     LOG_LEVEL: 'silent',
     CORS_ORIGIN: 'http://localhost:5173',
     RATE_LIMIT_MAX: '1000',
+    ...overrides,
   });
 }
 
@@ -367,7 +369,8 @@ describe('Share repository guards & SSR Express routes', () => {
     expect(movieRes.headers['content-type']).toContain('text/html');
     expect(movieRes.headers['x-content-type-options']).toBe('nosniff');
     expect(movieRes.headers['content-security-policy']).toContain("script-src 'none'");
-    expect(movieRes.headers['cache-control']).toBe('public, max-age=60');
+    expect(movieRes.headers['cache-control']).toBe('private, max-age=60');
+    expect(String(movieRes.headers['vary'] ?? '').toLowerCase()).toContain('host');
     expect(movieRes.text).toContain('Trại Giam Hạnh Phúc &lt;script&gt;alert(1)&lt;/script&gt;');
     expect(movieRes.text).toContain('19:30');
     expect(movieRes.text).toContain('90.000\u00a0₫');
@@ -388,6 +391,8 @@ describe('Share repository guards & SSR Express routes', () => {
     expect(showtimeRes.headers['content-type']).toContain('text/html');
     expect(showtimeRes.headers['x-content-type-options']).toBe('nosniff');
     expect(showtimeRes.headers['content-security-policy']).toContain("script-src 'none'");
+    expect(showtimeRes.headers['cache-control']).toBe('private, max-age=60');
+    expect(String(showtimeRes.headers['vary'] ?? '').toLowerCase()).toContain('host');
     expect(showtimeRes.text).toContain('19:30 – 21:37');
     expect(showtimeRes.text).toContain('Chủ Nhật, 20/12/2026 (GMT+7)');
     expect(showtimeRes.text).toContain('90.000\u00a0₫');
@@ -404,6 +409,85 @@ describe('Share repository guards & SSR Express routes', () => {
     expect(showtime404Res.headers['cache-control']).toBe('no-store');
     expect(showtime404Res.text).toContain('&lt;img src=x onerror=alert(1)&gt;');
     expect(showtime404Res.text).not.toContain('<img src=x');
+  });
+
+  it('uses API_PUBLIC_URL for canonical og:url and public caching while ignoring spoofed Host headers', async () => {
+    const sampleMovie: ShareMovieData = {
+      id: MOVIE_ID,
+      slug: 'trai-giam-hanh-phuc',
+      title: 'Trại Giam Hạnh Phúc',
+      synopsis: 'Tóm tắt phim',
+      durationMinutes: 127,
+      ageRating: 'T16',
+      releaseDate: '2026-11-28',
+      director: 'Trung Lùn',
+      posterUrl: '/posters/trai-giam-hanh-phuc.jpg',
+    };
+
+    const sampleShowtime: ShareShowtimeData = {
+      id: SHOWTIME_ID,
+      movieId: MOVIE_ID,
+      movieSlug: 'trai-giam-hanh-phuc',
+      movieTitle: 'Trại Giam Hạnh Phúc',
+      movieSynopsis: 'Tóm tắt phim',
+      movieAgeRating: 'T16',
+      movieDurationMinutes: 127,
+      moviePosterUrl: '/posters/trai-giam-hanh-phuc.jpg',
+      cinemaId: '11111111-1111-4111-8111-111111111101',
+      cinemaName: 'AURA Làng Đại Học',
+      cinemaAddress: 'Khu phố 6, Thủ Đức',
+      cinemaCity: 'TP. Hồ Chí Minh',
+      screenName: 'Phòng 01',
+      format: '2D',
+      startsAt: '2026-12-20T12:30:00.000Z',
+      endsAt: '2026-12-20T14:37:00.000Z',
+      status: 'on_sale',
+      minPriceVnd: 90000,
+    };
+
+    const app = createApp({
+      env: createTestEnv({
+        API_PUBLIC_URL: 'https://api.aura.example.com/',
+        TRUST_PROXY: 'true',
+      }),
+      logger: createLogger({ level: 'silent' }),
+      shareRepository: {
+        findMovieByIdOrSlug: vi.fn(async () => sampleMovie),
+        findShowtimeById: vi.fn(async () => sampleShowtime),
+      },
+    });
+
+    const movieRes = await request(app)
+      .get('/share/movies/trai-giam-hanh-phuc')
+      .set('Host', 'evil.example.com')
+      .set('X-Forwarded-Host', 'evil.example.com')
+      .set('X-Forwarded-Proto', 'http');
+
+    expect(movieRes.status).toBe(200);
+    expect(movieRes.headers['cache-control']).toBe('public, max-age=60');
+    expect(String(movieRes.headers['vary'] ?? '').toLowerCase()).not.toContain('host');
+    expect(movieRes.text).toContain(
+      '<meta property="og:url" content="https://api.aura.example.com/share/movies/trai-giam-hanh-phuc" />',
+    );
+    expect(movieRes.text).not.toContain('evil.example.com');
+
+    const showtimeRes = await request(app)
+      .get(`/share/showtimes/${SHOWTIME_ID}`)
+      .set('Host', 'evil.example.com')
+      .set('X-Forwarded-Host', 'evil.example.com')
+      .set('X-Forwarded-Proto', 'http');
+
+    expect(showtimeRes.status).toBe(200);
+    expect(showtimeRes.headers['cache-control']).toBe('public, max-age=60');
+    expect(String(showtimeRes.headers['vary'] ?? '').toLowerCase()).not.toContain('host');
+    expect(showtimeRes.text).toContain(
+      `<meta property="og:url" content="https://api.aura.example.com/share/showtimes/${SHOWTIME_ID}" />`,
+    );
+    expect(showtimeRes.text).not.toContain('evil.example.com');
+
+    expect(() => createShareRouter({ publicBaseUrl: 'javascript:alert(1)' })).toThrow(
+      /ShareRouterOptions\.publicBaseUrl/,
+    );
   });
 });
 
@@ -603,7 +687,7 @@ describe('Knex ShareRepository SQL & Express integration (mock pg client)', () =
     const cinemaId = '11111111-1111-4111-8111-111111111101';
     let mockStatus: 'on_sale' | 'draft' | 'missing' = 'on_sale';
 
-    const { db } = createMockPgKnex((sql) => {
+    const { db, queries } = createMockPgKnex((sql) => {
       if (sql.includes('from "showtimes"') && sql.includes('inner join "movies"')) {
         if (mockStatus === 'missing') return [];
         return [
@@ -695,6 +779,14 @@ describe('Knex ShareRepository SQL & Express integration (mock pg client)', () =
 
     const okRes = await request(app).get(`/share/showtimes/${SHOWTIME_ID}`);
     expect(okRes.status).toBe(200);
+
+    const showtimeSelect = queries.find(
+      (q) => q.text.includes('from "showtimes"') && q.text.includes('inner join "movies"'),
+    );
+    expect(showtimeSelect).toBeDefined();
+    expect(showtimeSelect!.text).toContain('"cinemas"."is_active" = $2');
+    expect(showtimeSelect!.text).toContain('"screens"."is_active" = $3');
+    expect(showtimeSelect!.values).toEqual([SHOWTIME_ID, true, true, 1]);
     expect(okRes.text).toContain('Con Mắt Thứ Ba &lt;img src=x onerror=alert(1)&gt;');
     expect(okRes.text).toContain('19:30 – 21:34');
     expect(okRes.text).toContain('25/12/2026 (GMT+7)');

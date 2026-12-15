@@ -21,6 +21,7 @@ export interface ApiEnv {
   port: number;
   logLevel: LogLevel;
   corsOrigins: string[];
+  apiPublicUrl?: string;
   jsonBodyLimit: string;
   rateLimitWindowMs: number;
   rateLimitMax: number;
@@ -153,6 +154,63 @@ function parseCorsOrigins(raw: unknown, ctx: z.RefinementCtx): string[] {
   return normalizedOrigins;
 }
 
+/**
+ * Validate and normalize an HTTP(S) base URL (optional path prefix allowed, no credentials/query/hash).
+ */
+export function normalizePublicHttpBaseUrl(raw: string, fieldName = 'URL'): string {
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(raw.trim());
+  } catch {
+    throw new Error(`${fieldName}: must be a valid URL`);
+  }
+
+  if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+    throw new Error(`${fieldName}: must use http: or https: protocol`);
+  }
+
+  if (
+    parsedUrl.username !== '' ||
+    parsedUrl.password !== '' ||
+    parsedUrl.search !== '' ||
+    parsedUrl.hash !== ''
+  ) {
+    throw new Error(`${fieldName}: must not include credentials, queries, or hashes`);
+  }
+
+  return parsedUrl.origin + parsedUrl.pathname.replace(/\/+$/, '');
+}
+
+function parseOptionalPublicBaseUrl(raw: unknown, ctx: z.RefinementCtx): string | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (typeof raw !== 'string') {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'must be a valid http: or https: URL',
+    });
+    return z.NEVER;
+  }
+
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    return undefined;
+  }
+
+  try {
+    return normalizePublicHttpBaseUrl(trimmed);
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message.replace(/^URL:\s*/, '') : 'must be a valid URL';
+    ctx.addIssue({
+      code: 'custom',
+      message,
+    });
+    return z.NEVER;
+  }
+}
+
 function parseTrustProxy(raw: unknown, ctx: z.RefinementCtx): TrustProxySetting {
   if (raw === undefined || (typeof raw === 'string' && raw.trim().length === 0)) {
     return false;
@@ -197,6 +255,7 @@ const apiEnvSchema = z.object({
     z.enum(LOG_LEVEL_VALUES).default('info'),
   ),
   CORS_ORIGIN: z.unknown().optional().transform(parseCorsOrigins),
+  API_PUBLIC_URL: z.unknown().optional().transform(parseOptionalPublicBaseUrl),
   JSON_BODY_LIMIT: z.preprocess(
     (val) => (typeof val === 'string' ? emptyToUndefined(val) : val),
     z
@@ -318,6 +377,7 @@ export function parseApiEnv(env: Record<string, string | undefined> = process.en
     port: parsed.API_PORT,
     logLevel: parsed.LOG_LEVEL,
     corsOrigins: parsed.CORS_ORIGIN,
+    ...(parsed.API_PUBLIC_URL !== undefined ? { apiPublicUrl: parsed.API_PUBLIC_URL } : {}),
     jsonBodyLimit: parsed.JSON_BODY_LIMIT,
     rateLimitWindowMs: parsed.RATE_LIMIT_WINDOW_MS,
     rateLimitMax: parsed.RATE_LIMIT_MAX,

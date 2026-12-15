@@ -11,7 +11,7 @@ Core back-end service for Cinema Ticket Booking System (Node.js 22, Express 5, P
 
 ## HTTP Middleware Stack
 
-- **Env validation (fail-fast)**: `parseApiEnv` validates `API_PORT`, `LOG_LEVEL`, `CORS_ORIGIN` (disallows `*`), `JSON_BODY_LIMIT`, `RATE_LIMIT_*`, and `TRUST_PROXY` with Zod 4 on startup.
+- **Env validation (fail-fast)**: `parseApiEnv` validates `API_PORT`, `LOG_LEVEL`, `CORS_ORIGIN` (disallows `*`), `API_PUBLIC_URL` (optional canonical HTTP(S) base URL), `JSON_BODY_LIMIT`, `RATE_LIMIT_*`, and `TRUST_PROXY` with Zod 4 on startup.
 - **Structured logging & correlation**: `pino` + `pino-http` JSON logs with `X-Request-Id` propagation and redaction for `authorization`, `cookie`, `x-api-key`, `password`, `token`, and `secret` fields.
 - **Security & DoS protection**: `helmet` (strict CSP on API routes, Swagger-compatible CSP on `/docs`), strict `cors` allowlist with `credentials: true`, `compression`, `cookie-parser`, JSON body limit (`413 PAYLOAD_TOO_LARGE`), `express-rate-limit` (`429 RATE_LIMIT_EXCEEDED`, skipping `/health`), and a global error handler (`400`/`404`/`500` without stack trace leaks).
 
@@ -82,6 +82,7 @@ Core back-end service for Cinema Ticket Booking System (Node.js 22, Express 5, P
 | `API_PORT`                        | `3000`                       | HTTP listen port (`1`–`65535`).                                             |
 | `LOG_LEVEL`                       | `info`                       | Pino log level (`fatal`..`silent`).                                         |
 | `CORS_ORIGIN`                     | _(required)_                 | Comma-separated allowed origins (no `*` allowed).                           |
+| `API_PUBLIC_URL`                  | _(optional)_                 | Canonical HTTP(S) base URL for SSR `og:url` (`Cache-Control: public`).      |
 | `JSON_BODY_LIMIT`                 | `100kb`                      | Maximum JSON/urlencoded request body size.                                  |
 | `RATE_LIMIT_WINDOW_MS`            | `900000`                     | Global rate-limit window in milliseconds.                                   |
 | `RATE_LIMIT_MAX`                  | `300`                        | Maximum requests per window per IP.                                         |

@@ -18,6 +18,11 @@ const TEST_IDS = {
   xssScreen: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeee05',
   xssMovie: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeee06',
   xssShowtime: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeee07',
+  inactiveCinema: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeee08',
+  inactiveCinemaScreen: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeee09',
+  inactiveCinemaShowtime: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeee10',
+  inactiveScreen: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeee11',
+  inactiveScreenShowtime: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeee12',
 } as const;
 
 const UNKNOWN_UUID = '99999999-9999-4999-8999-999999999999';
@@ -35,12 +40,16 @@ describe.skipIf(!hasTestDatabase)(
           TEST_IDS.rollover2dShowtime,
           TEST_IDS.draftShowtime,
           TEST_IDS.xssShowtime,
+          TEST_IDS.inactiveCinemaShowtime,
+          TEST_IDS.inactiveScreenShowtime,
         ])
         .del();
       await db('movie_genres').where('movie_id', TEST_IDS.xssMovie).del();
       await db('movies').where('id', TEST_IDS.xssMovie).del();
-      await db('screens').where('id', TEST_IDS.xssScreen).del();
-      await db('cinemas').where('id', TEST_IDS.xssCinema).del();
+      await db('screens')
+        .whereIn('id', [TEST_IDS.xssScreen, TEST_IDS.inactiveCinemaScreen, TEST_IDS.inactiveScreen])
+        .del();
+      await db('cinemas').whereIn('id', [TEST_IDS.xssCinema, TEST_IDS.inactiveCinema]).del();
     }
 
     beforeAll(async () => {
@@ -149,6 +158,63 @@ describe.skipIf(!hasTestDatabase)(
         status: 'on_sale',
         created_by: SEED_IDS.users.admin,
       });
+
+      // Inactive cinema & inactive screen fixtures to ensure SSR hides deactivated venues
+      await db('cinemas').insert({
+        id: TEST_IDS.inactiveCinema,
+        name: 'AURA Tạm Đóng',
+        slug: 'aura-tam-dong-test',
+        address: '456 Test',
+        city: 'TP. Hồ Chí Minh',
+        phone: '02830000001',
+        is_active: false,
+      });
+
+      await db('screens').insert([
+        {
+          id: TEST_IDS.inactiveCinemaScreen,
+          cinema_id: TEST_IDS.inactiveCinema,
+          name: 'Phòng Inactive Cinema',
+          supported_formats: ['2D'],
+          row_count: 4,
+          col_count: 4,
+          is_active: true,
+        },
+        {
+          id: TEST_IDS.inactiveScreen,
+          cinema_id: SEED_IDS.cinemas.benThanh,
+          name: 'Phòng Bảo Trì',
+          supported_formats: ['2D'],
+          row_count: 4,
+          col_count: 4,
+          is_active: false,
+        },
+      ]);
+
+      await db('showtimes').insert([
+        {
+          id: TEST_IDS.inactiveCinemaShowtime,
+          movie_id: SEED_IDS.movies.traiGiamHanhPhuc,
+          cinema_id: TEST_IDS.inactiveCinema,
+          screen_id: TEST_IDS.inactiveCinemaScreen,
+          format: '2D',
+          starts_at: '2027-08-18T10:00:00.000Z',
+          ends_at: '2027-08-18T12:10:00.000Z',
+          status: 'on_sale',
+          created_by: SEED_IDS.users.admin,
+        },
+        {
+          id: TEST_IDS.inactiveScreenShowtime,
+          movie_id: SEED_IDS.movies.traiGiamHanhPhuc,
+          cinema_id: SEED_IDS.cinemas.benThanh,
+          screen_id: TEST_IDS.inactiveScreen,
+          format: '2D',
+          starts_at: '2027-08-18T13:00:00.000Z',
+          ends_at: '2027-08-18T15:10:00.000Z',
+          status: 'on_sale',
+          created_by: SEED_IDS.users.managerBenThanh,
+        },
+      ]);
 
       app = createApp({
         env: parseApiEnv({
@@ -352,6 +418,22 @@ describe.skipIf(!hasTestDatabase)(
       expect(reflectedShowtimeXss.status).toBe(404);
       expect(reflectedShowtimeXss.text).toContain('&lt;img src=x onerror=alert(1)&gt;');
       expect(reflectedShowtimeXss.text).not.toContain('<img src=x');
+    });
+
+    it('returns 404 on GET /share/showtimes/:showtimeId when cinema or screen is inactive', async () => {
+      const inactiveCinemaRes = await request(app).get(
+        `/share/showtimes/${TEST_IDS.inactiveCinemaShowtime}`,
+      );
+      expect(inactiveCinemaRes.status).toBe(404);
+      expect(inactiveCinemaRes.headers['cache-control']).toBe('no-store');
+      expect(inactiveCinemaRes.text).toContain('Không tìm thấy suất chiếu');
+
+      const inactiveScreenRes = await request(app).get(
+        `/share/showtimes/${TEST_IDS.inactiveScreenShowtime}`,
+      );
+      expect(inactiveScreenRes.status).toBe(404);
+      expect(inactiveScreenRes.headers['cache-control']).toBe('no-store');
+      expect(inactiveScreenRes.text).toContain('Không tìm thấy suất chiếu');
     });
   },
 );
