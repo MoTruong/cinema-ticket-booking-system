@@ -60,7 +60,12 @@ describe('summarizeOrder', () => {
       }),
     );
     expect(o.seatGroups).toHaveLength(1);
-    expect(o.seatGroups[0]).toMatchObject({ type: 'standard', noun: 'thường', count: 1, amount: 70000 });
+    expect(o.seatGroups[0]).toMatchObject({
+      type: 'standard',
+      noun: 'thường',
+      count: 1,
+      amount: 70000,
+    });
     expect(o.seatSummary).toBe('1 ghế thường');
     expect(o.total).toBe(70000);
   });
@@ -94,8 +99,8 @@ describe('summarizeOrder', () => {
     const o = summarizeOrder(
       cart({
         selectedCombos: {
-          'c1': { comboId: 'c1', name: 'Combo 1', unitPrice: 50000, quantity: 2 },
-          'c2': { comboId: 'c2', name: 'Combo 2', unitPrice: 80000, quantity: 3 },
+          c1: { comboId: 'c1', name: 'Combo 1', unitPrice: 50000, quantity: 2 },
+          c2: { comboId: 'c2', name: 'Combo 2', unitPrice: 80000, quantity: 3 },
         },
       }),
     );
