@@ -65,6 +65,7 @@ export function createHttpLoggerMiddleware(logger: Logger): RequestHandler[] {
       },
       genReqId: (req) => req.id ?? resolveRequestId(req.headers[REQUEST_ID_HEADER]),
       customAttributeKeys: { reqId: 'requestId' },
+      customProps: (req) => ({ requestId: req.id }),
       customLogLevel: (_req, res, err) =>
         err || res.statusCode >= 500 ? 'error' : res.statusCode >= 400 ? 'warn' : 'info',
     }),

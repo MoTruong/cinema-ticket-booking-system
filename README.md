@@ -27,7 +27,7 @@ Repository sử dụng **npm workspaces** với các thành phần sau:
 
 ## Yêu cầu môi trường
 
-- **Node.js:** `>= 22.0.0` (LTS — xem `.nvmrc`)
+- **Node.js:** `>= 22.15.0` (LTS — xem `.nvmrc` = `22.15.0`)
 - **npm:** `>= 10.0.0`
 - **Docker & Docker Compose:** dùng để chạy toàn bộ hệ thống (PostgreSQL 17, Mailpit, 3 dịch vụ + SPA) ở bước tiếp theo.
 
@@ -84,6 +84,7 @@ npm audit --audit-level=high --include=dev
   `npm run generate:openapi`, kiểm tra `git diff --exit-code` để đảm bảo không
   lệch hợp đồng, sau đó chạy `npm run lint:openapi` trên cả bốn đặc tả trong
   `redocly.yaml`.
+- **API Integration Tests (PostgreSQL 17):** Job riêng `api-integration` khởi chạy service container `postgres:17`, tạo database kiểm thử `cinema_api_test`, chạy migration/seed và thực thi toàn bộ 5 suite Supertest DB (`services/api/tests/*.db.test.ts`), đồng thời kiểm tra không có test nào bị skip.
 - **Security audit** kiểm tra dependencies của cả monorepo, bao gồm dev
   dependencies. Job thất bại khi có lỗ hổng high/critical hoặc khi npm không thể
   hoàn tất audit. Xem log để phân biệt cảnh báo bảo mật với lỗi registry.
@@ -130,7 +131,7 @@ Nhóm chốt triển khai **Vercel** cho Front-end SPA (`apps/web`) và **Render
 ### Yêu cầu
 
 - Docker Engine hoặc Docker Desktop có hỗ trợ Docker Compose.
-- Các cổng `3000`, `3001`, `3002`, `5432` và `8025` chưa được tiến trình khác sử dụng.
+- Các cổng `3000`, `3001`, `3002`, `5173`, `5432` và `8025` chưa được tiến trình khác sử dụng.
 
 ### Cấu hình
 
@@ -176,6 +177,7 @@ Nếu một job thất bại, xem log bằng `docker compose logs api-db-init pa
 | Core API      | `http://localhost:3000/health` | database `cinema_api`                |
 | Payment       | `http://localhost:3001/health` | database `cinema_payment`            |
 | Notification  | `http://localhost:3002/health` | database `cinema_notification`, SMTP |
+| Web SPA       | `http://localhost:5173`        | Core API (`VITE_API_BASE_URL`)       |
 
 Kiểm tra health endpoint bằng PowerShell:
 
@@ -232,3 +234,27 @@ docker compose exec -T postgres sh /tmp/ctbs-verify-bootstrap.sh
 - Nếu cổng bị chiếm, đổi cổng host tương ứng trong `.env` rồi chạy lại Compose.
 - Nếu service không healthy, dùng `docker compose ps` và
   `docker compose logs <service>` để xem lỗi cấu hình hoặc kết nối.
+
+### Chạy Integration Tests với PostgreSQL thật ở local
+
+Khi PostgreSQL 17 đang chạy (ví dụ qua `docker compose up -d postgres`), trỏ biến môi trường test về `127.0.0.1:5432`:
+
+```powershell
+# PowerShell — Core API integration tests
+$env:API_TEST_DATABASE_URL = "postgresql://api_user:<API_DB_PASSWORD>@127.0.0.1:5432/cinema_api_test"
+npm run db:migrate --workspace @ctbs/api -- --env test
+npm run db:seed --workspace @ctbs/api -- --env test
+npx vitest run services/api/tests/*.db.test.ts
+
+# PowerShell — Payment integration tests
+$env:PAYMENT_TEST_DATABASE_URL = "postgresql://payment_user:<PAYMENT_DB_PASSWORD>@127.0.0.1:5432/cinema_payment_test"
+npm run test:integration --workspace @ctbs/payment
+```
+
+### Truy vết `X-Request-ID` xuyên microservices trong Pino logs
+
+Mỗi request vào `api`, `payment` hoặc `notification` đều được kiểm tra header `X-Request-Id` (`/^[a-zA-Z0-9._-]{1,128}$/`). Nếu thiếu hoặc không hợp lệ, service sinh UUID v4 mới; nếu hợp lệ, service giữ nguyên và chuyển tiếp sang các lệnh gọi S2S (`X-Request-ID` / `X-Request-Id`) và webhook. Tất cả log JSON của Pino đều gắn trường `requestId` ở top-level:
+
+```bash
+docker compose logs api payment notification | grep "<request-id>"
+```
