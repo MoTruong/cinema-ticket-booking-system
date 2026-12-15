@@ -30,14 +30,16 @@ export function Component() {
 
   const apiSeats = seatMapQuery.data?.seats ?? [];
 
-  // Sync seat conflicts when polling detects a selected seat became held/sold
+  // Sync seat conflicts when polling detects a selected seat was taken by ANOTHER user
   useEffect(() => {
-    if (apiSeats.length === 0) return;
-    const takenIds = apiSeats.filter((s) => s.status !== 'available').map((s) => s.seatId);
+    if (apiSeats.length === 0 || state.holdId) return;
+    const takenIds = apiSeats
+      .filter((s) => s.status !== 'available' && !s.heldByCurrentSession)
+      .map((s) => s.seatId);
     if (takenIds.length > 0) {
       dispatch({ type: 'SYNC_SEAT_CONFLICT', takenSeatIds: takenIds });
     }
-  }, [apiSeats, dispatch]);
+  }, [apiSeats, state.holdId, dispatch]);
 
   const { rows, seatsByDisplayId, displayIdBySeatId, prices, layoutNodes } = useMemo(() => {
     const byDisplayId = new Map<string, ShowtimeSeatItem[]>();
