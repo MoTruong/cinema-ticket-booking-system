@@ -109,4 +109,29 @@ describe('SeatMap', () => {
     expect(imgs.length).toBeGreaterThan(0);
     imgs.forEach((img) => expect(img.getAttribute('alt')).toBe(''));
   });
+
+  it('toggles VIP and couple seats', () => {
+    const onToggle = renderMap();
+    fireEvent.click(seat(/^Ghế B1,/));
+    expect(onToggle).toHaveBeenCalledWith('B1');
+
+    fireEvent.click(seat(/^Ghế C1-2,/));
+    expect(onToggle).toHaveBeenCalledWith('C1-2');
+  });
+
+  it('moves focus back with ArrowLeft and ArrowUp', () => {
+    renderMap();
+    const a1 = seat(/^Ghế A1,/);
+    a1.focus();
+
+    fireEvent.keyDown(a1, { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(seat(/^Ghế A2,/));
+
+    const b1 = seat(/^Ghế B1,/);
+    b1.focus();
+    fireEvent.keyDown(b1, { key: 'ArrowUp' });
+    expect(document.activeElement?.closest('[data-seat-row]')).toBe(
+      seat(/^Ghế A1,/).closest('[data-seat-row]'),
+    );
+  });
 });
