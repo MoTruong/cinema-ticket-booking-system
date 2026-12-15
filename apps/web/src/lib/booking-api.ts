@@ -105,7 +105,7 @@ export const bookingApi = {
   completePaymentCheckout: async (
     paymentUrl: string,
     paymentCheckoutToken: string,
-    outcome: 'succeeded' | 'failed' = 'succeeded',
+    outcome: 'SUCCESS' | 'FAILED' | 'CANCELLED' = 'SUCCESS',
   ): Promise<void> => {
     const parsedUrl = new URL(paymentUrl, window.location.origin);
     if (parsedUrl.hostname === 'payment') {

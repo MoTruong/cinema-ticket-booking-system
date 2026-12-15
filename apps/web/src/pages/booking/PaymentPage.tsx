@@ -272,7 +272,7 @@ export function Component() {
         await bookingApi.completePaymentCheckout(
           locationState.paymentUrl,
           locationState.paymentCheckoutToken,
-          'succeeded',
+          'SUCCESS',
         );
       }
     } catch {
