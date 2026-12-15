@@ -1,25 +1,36 @@
 import { useSearchParams } from 'react-router';
-import {
-  CINEMAS,
-  MOVIES,
-  SCREEN_FORMATS,
-  SHOWTIME_DATES,
-  filterShowtimes,
-  foldVietnamese,
-} from '@/data/catalog.mock';
+import { SCREEN_FORMATS, foldVietnamese } from '@/data/catalog.mock';
+import { useCinemasQuery, useMoviesQuery, useShowtimesQuery } from '@/hooks/use-catalog';
+import { nextVnDates } from '@/lib/vn-time';
 import { ShowtimesView, type ShowtimeRow } from './ShowtimesView';
 import { TheatersView } from './TheatersView';
 
-// shortcut: groups the in-memory catalog; S2-16 moves this to useShowtimes with the same URL params
 export function Component() {
   const [params, setParams] = useSearchParams();
-  const cinema = CINEMAS.find((c) => c.id === params.get('cinemaId'));
-  if (!cinema) return <TheatersView cinemas={CINEMAS} />;
+  const cinemasQuery = useCinemasQuery();
+  const cinemas = cinemasQuery.data ?? [];
+  const cinema = cinemas.find((c) => c.id === params.get('cinemaId'));
 
-  const date = params.get('date') ?? SHOWTIME_DATES[0]!;
+  const dates = nextVnDates(7);
+  const date = params.get('date') ?? dates[0]!;
   const format = params.get('format') ?? '';
   const timeSlot = params.get('timeSlot') ?? '';
   const q = params.get('q') ?? '';
+
+  const showtimesQuery = useShowtimesQuery(
+    {
+      cinemaId: cinema?.id,
+      date,
+      format: format || undefined,
+      timeSlot: timeSlot || undefined,
+    },
+    Boolean(cinema),
+  );
+  const moviesQuery = useMoviesQuery({ limit: 100 });
+
+  if (!cinema) {
+    return <TheatersView cinemas={cinemas} />;
+  }
 
   const set = (key: string, value: string) =>
     setParams(
@@ -29,14 +40,17 @@ export function Component() {
         else next.delete(key);
         return next;
       },
-      { replace: true },
+      { replace: false },
     );
 
-  const showtimes = filterShowtimes({ cinemaId: cinema.id, date, format, timeSlot }).sort((a, b) =>
+  const showtimes = [...(showtimesQuery.data ?? [])].sort((a, b) =>
     a.startsAt.localeCompare(b.startsAt),
   );
   const needle = foldVietnamese(q);
-  const rows: ShowtimeRow[] = MOVIES.filter((m) => foldVietnamese(m.title).includes(needle))
+  const movies = moviesQuery.data?.items ?? [];
+
+  const rows: ShowtimeRow[] = movies
+    .filter((m) => foldVietnamese(m.title).includes(needle))
     .map((movie) => {
       const own = showtimes.filter((s) => s.movieId === movie.id);
       const groups = SCREEN_FORMATS.map((f) => ({
@@ -50,7 +64,7 @@ export function Component() {
   return (
     <ShowtimesView
       cinema={cinema}
-      dates={SHOWTIME_DATES}
+      dates={dates}
       date={date}
       onDateChange={(d) => set('date', d)}
       search={q}
