@@ -313,17 +313,19 @@ export function Component() {
     allowedFields: ['fullName', 'email', 'phone'],
     mutateAsync: async (contact) => {
       dispatch({ type: 'SET_GUEST_CONTACT', contact });
+      const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
       const concessions = Object.values(state.selectedCombos)
-        .filter((c) => c.quantity > 0)
+        .filter((c) => c.quantity > 0 && uuidRe.test(c.comboId))
         .map((c) => ({ concessionItemId: c.comboId, quantity: c.quantity }));
 
       return createBookingMutation.mutateAsync({
         showtimeId,
         holdToken: state.holdId ?? '',
-        contactName: contact.fullName,
-        contactEmail: contact.email,
-        contactPhone: contact.phone,
+        customerName: contact.fullName,
+        customerEmail: contact.email,
+        customerPhone: contact.phone,
         concessions: concessions.length > 0 ? concessions : undefined,
+        paymentProvider: 'mock_gateway',
       });
     },
     onSuccess: (res) => {
