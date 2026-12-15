@@ -1,6 +1,6 @@
 import { Menu } from 'lucide-react';
 import { useState } from 'react';
-import { Link, NavLink, Outlet, useNavigate } from 'react-router';
+import { Link, NavLink, Outlet, useMatches, useNavigate } from 'react-router';
 import { AuthModal } from '@/components/auth/AuthModal';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Sheet } from '@/components/ui/sheet';
@@ -14,11 +14,17 @@ const NAV_ITEMS = [
   { to: '/tickets/lookup', label: 'Tra cứu vé', end: false },
 ] as const;
 
+export interface FullBleedHandle {
+  fullBleed?: boolean;
+}
+
 /** Responsive main storefront layout with sticky header and mobile drawer nav. */
 export function MainLayout() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const { user, isAuthenticated, logout } = useAuth();
   const navigate = useNavigate();
+  // routes with handle { fullBleed: true } (booking flow) draw their own edge-to-edge bars and padding
+  const fullBleed = useMatches().some((m) => (m.handle as FullBleedHandle | undefined)?.fullBleed);
 
   const accountHref =
     user?.role === 'staff'
@@ -160,7 +166,13 @@ export function MainLayout() {
         </div>
       </Sheet>
 
-      <main className="mx-auto w-full flex-1 px-4 py-6 md:max-w-[90%] md:px-6">
+      <main
+        className={
+          fullBleed
+            ? 'flex flex-1 flex-col'
+            : 'mx-auto w-full flex-1 px-4 py-6 md:max-w-[90%] md:px-6'
+        }
+      >
         <Outlet />
       </main>
 

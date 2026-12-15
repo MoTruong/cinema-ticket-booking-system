@@ -1,6 +1,6 @@
 import { createBrowserRouter, Navigate } from 'react-router';
 import { AUTH_VIEWS, AuthRedirect } from '@/components/auth/AuthModal';
-import { MainLayout } from '@/layouts/MainLayout';
+import { MainLayout, type FullBleedHandle } from '@/layouts/MainLayout';
 import { RootLayout } from '@/layouts/RootLayout';
 import { createPlaceholderComponent } from '@/pages/PlaceholderPage';
 import { RouteErrorPage } from '@/pages/RouteErrorPage';
@@ -43,46 +43,19 @@ export const router = createBrowserRouter([
             // shortcut: loader tạm gỡ vì ShowtimesPage còn dùng id mock (API trả 400);
             // gắn lại bookingShowtimeLoader khi lịch chiếu chuyển sang GET /showtimes thật
             lazy: () => import('@/layouts/BookingLayout'),
+            handle: { fullBleed: true } satisfies FullBleedHandle,
             children: [
               { index: true, element: <Navigate to="seats" replace /> },
               { path: 'seats', lazy: () => import('@/pages/SeatSelectionPage') },
-              {
-                path: 'combos',
-                lazy: async () => ({
-                  Component: createPlaceholderComponent(
-                    'Chọn bắp nước',
-                    'Màn hình chọn combo bắp nước đang được hoàn thiện ở S2-14.',
-                  ),
-                }),
-              },
-              {
-                path: 'checkout',
-                lazy: async () => ({
-                  Component: createPlaceholderComponent(
-                    'Kiểm tra & Thông tin đặt vé',
-                    'Màn hình checkout đang được hoàn thiện ở S2-14.',
-                  ),
-                }),
-              },
-              {
-                path: 'payment',
-                lazy: async () => ({
-                  Component: createPlaceholderComponent(
-                    'Thanh toán giả lập',
-                    'Màn hình thanh toán đang được hoàn thiện ở S2-14.',
-                  ),
-                }),
-              },
+              { path: 'combos', lazy: () => import('@/pages/booking/ComboSelectionPage') },
+              { path: 'checkout', lazy: () => import('@/pages/booking/CheckoutPage') },
+              { path: 'payment', lazy: () => import('@/pages/booking/PaymentPage') },
             ],
           },
           {
             path: 'bookings/result/:bookingCode',
-            lazy: async () => ({
-              Component: createPlaceholderComponent(
-                'Kết quả đặt vé',
-                'Màn hình kết quả vé QR đang được hoàn thiện ở S2-14.',
-              ),
-            }),
+            lazy: () => import('@/pages/booking/BookingResultPage'),
+            handle: { fullBleed: true } satisfies FullBleedHandle,
           },
           {
             path: 'account',
