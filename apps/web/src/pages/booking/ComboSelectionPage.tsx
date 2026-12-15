@@ -1,10 +1,14 @@
 import { Info, Minus, Plus, X } from 'lucide-react';
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate, useParams } from 'react-router';
 import { HoldTimerCard } from '@/components/booking/HoldTimerCard';
 import { TWO_COLUMN } from '@/components/booking/layout';
+import { Button } from '@/components/ui/button';
 import { useBooking } from '@/contexts/booking-context';
-import { COMBOS, type CatalogCombo, type ComboCategory } from '@/data/catalog.mock';
+import type { CatalogCombo, ComboCategory } from '@/data/catalog.mock';
+import { useConcessionsQuery } from '@/hooks/use-booking';
+import { useShowtimeDetailQuery } from '@/hooks/use-catalog';
+import type { ApiConcessionItem } from '@/lib/booking-api';
 import { formatVnd } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -14,6 +18,24 @@ const TABS: { id: 'all' | ComboCategory; label: string }[] = [
   { id: 'doi', label: 'Hai người' },
   { id: 'nhom', label: 'Nhóm bạn' },
 ];
+
+function inferComboCategory(item: ApiConcessionItem): ComboCategory {
+  const haystack = `${item.name} ${item.description ?? ''}`.toLowerCase();
+  if (/nhóm|party|friends|family|gia đình|4 nước/.test(haystack)) return 'nhom';
+  if (/đôi|couple|duo|2 nước|2 pepsi|2 cola/.test(haystack)) return 'doi';
+  return 'solo';
+}
+
+function toCatalogCombo(item: ApiConcessionItem): CatalogCombo {
+  return {
+    id: item.id,
+    name: item.name,
+    description: item.description ?? '',
+    priceVnd: item.priceVnd,
+    imageUrl: item.imageUrl ?? '',
+    category: inferComboCategory(item),
+  };
+}
 
 function PopcornIcon({ height }: { height: number }) {
   return (
@@ -93,8 +115,32 @@ const SIZE_LEGEND = [
 const QTY_BUTTON =
   'flex h-8 w-8 items-center justify-center rounded-lg border border-gray-300 text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-30';
 
+function ComboThumbnail({ src }: { src: string }) {
+  const [failed, setFailed] = useState(false);
+  if (!src || failed) {
+    return (
+      <div className="flex h-14 w-20 shrink-0 items-center justify-center rounded-lg bg-purple-50 md:h-[80px] md:w-[130px]">
+        <PopcornIcon height={44} />
+      </div>
+    );
+  }
+  return (
+    <img
+      src={src}
+      alt=""
+      loading="lazy"
+      onError={() => setFailed(true)}
+      className="h-14 w-20 shrink-0 object-contain md:h-[80px] md:w-[130px]"
+      draggable={false}
+    />
+  );
+}
+
 export interface ComboSelectionViewProps {
   combos: CatalogCombo[];
+  isLoading?: boolean;
+  isError?: boolean;
+  onRetry?: () => void;
   quantities: Record<string, number>;
   holdExpiresAt: string;
   onChangeQuantity: (combo: CatalogCombo, quantity: number) => void;
@@ -104,6 +150,9 @@ export interface ComboSelectionViewProps {
 
 export function ComboSelectionView({
   combos,
+  isLoading,
+  isError,
+  onRetry,
   quantities,
   holdExpiresAt,
   onChangeQuantity,
@@ -165,63 +214,78 @@ export function ComboSelectionView({
           ))}
         </div>
 
-        <ul className="flex flex-col gap-3">
-          {visible.map((combo) => {
-            const qty = quantities[combo.id] ?? 0;
-            return (
-              <li
-                key={combo.id}
-                className={cn(
-                  'flex flex-wrap items-center gap-3 rounded-lg border-2 bg-white px-3 py-3 transition-colors md:flex-nowrap md:gap-4 md:px-4',
-                  qty > 0 ? 'border-purple-500' : 'border-transparent shadow-sm',
-                )}
-              >
-                <img
-                  src={combo.imageUrl}
-                  alt=""
-                  loading="lazy"
-                  className="h-14 w-20 shrink-0 object-contain md:h-[80px] md:w-[130px]"
-                  draggable={false}
-                />
-                <div className="min-w-0 flex-1">
-                  <p className="font-semibold text-gray-900">{combo.name}</p>
-                  <p className="mt-0.5 text-sm text-gray-500">{combo.description}</p>
-                </div>
-                {/* Phones: price + quantity on their own line; md+ back on one line */}
-                <div className="flex w-full items-center justify-between md:contents">
-                  <p className="shrink-0 font-bold text-gray-900 md:w-28 md:text-right">
-                    {formatVnd(combo.priceVnd)}
-                  </p>
-                  <div className="flex shrink-0 items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onChangeQuantity(combo, qty - 1)}
-                      disabled={qty === 0}
-                      aria-label={`Bớt 1 ${combo.name}`}
-                      className={QTY_BUTTON}
-                    >
-                      <Minus className="h-4 w-4" aria-hidden />
-                    </button>
-                    <span
-                      className="w-6 text-center text-sm font-semibold tabular-nums"
-                      aria-label={`Số lượng ${combo.name}: ${qty}`}
-                    >
-                      {qty}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onChangeQuantity(combo, qty + 1)}
-                      aria-label={`Thêm 1 ${combo.name}`}
-                      className={QTY_BUTTON}
-                    >
-                      <Plus className="h-4 w-4" aria-hidden />
-                    </button>
+        {isLoading ? (
+          <div className="space-y-3" aria-busy="true" aria-label="Đang tải danh sách combo">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="h-24 animate-pulse rounded-lg bg-white shadow-sm" />
+            ))}
+          </div>
+        ) : isError ? (
+          <div role="alert" className="space-y-3 rounded-lg bg-white p-6 text-center shadow-sm">
+            <p className="text-sm font-medium text-red-700">Không tải được danh sách bắp nước.</p>
+            {onRetry && (
+              <Button variant="outline" onClick={onRetry}>
+                Thử lại
+              </Button>
+            )}
+          </div>
+        ) : visible.length === 0 ? (
+          <div className="rounded-lg bg-white p-6 text-center text-sm text-gray-500 shadow-sm">
+            Không có combo nào trong nhóm này.
+          </div>
+        ) : (
+          <ul className="flex flex-col gap-3">
+            {visible.map((combo) => {
+              const qty = quantities[combo.id] ?? 0;
+              return (
+                <li
+                  key={combo.id}
+                  className={cn(
+                    'flex flex-wrap items-center gap-3 rounded-lg border-2 bg-white px-3 py-3 transition-colors md:flex-nowrap md:gap-4 md:px-4',
+                    qty > 0 ? 'border-purple-500' : 'border-transparent shadow-sm',
+                  )}
+                >
+                  <ComboThumbnail src={combo.imageUrl} />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold text-gray-900">{combo.name}</p>
+                    <p className="mt-0.5 text-sm text-gray-500">{combo.description}</p>
                   </div>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+                  {/* Phones: price + quantity on their own line; md+ back on one line */}
+                  <div className="flex w-full items-center justify-between md:contents">
+                    <p className="shrink-0 font-bold text-gray-900 md:w-28 md:text-right">
+                      {formatVnd(combo.priceVnd)}
+                    </p>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onChangeQuantity(combo, qty - 1)}
+                        disabled={qty === 0}
+                        aria-label={`Bớt 1 ${combo.name}`}
+                        className={QTY_BUTTON}
+                      >
+                        <Minus className="h-4 w-4" aria-hidden />
+                      </button>
+                      <span
+                        className="w-6 text-center text-sm font-semibold tabular-nums"
+                        aria-label={`Số lượng ${combo.name}: ${qty}`}
+                      >
+                        {qty}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onChangeQuantity(combo, qty + 1)}
+                        aria-label={`Thêm 1 ${combo.name}`}
+                        className={QTY_BUTTON}
+                      >
+                        <Plus className="h-4 w-4" aria-hidden />
+                      </button>
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </div>
 
       <div className="flex flex-col gap-4 lg:sticky lg:top-24 lg:w-80 lg:shrink-0">
@@ -285,8 +349,16 @@ export function ComboSelectionView({
 }
 
 export function Component() {
+  const { showtimeId = '' } = useParams();
   const navigate = useNavigate();
   const { state, dispatch } = useBooking();
+  const showtimeQuery = useShowtimeDetailQuery(showtimeId);
+  const concessionsQuery = useConcessionsQuery(showtimeQuery.data?.cinemaId);
+
+  const combos = (concessionsQuery.data ?? [])
+    .filter((item) => item.isActive !== false)
+    .map(toCatalogCombo);
+
   const quantities = Object.fromEntries(
     Object.values(state.selectedCombos).map((c) => [c.comboId, c.quantity]),
   );
@@ -300,15 +372,22 @@ export function Component() {
 
   return (
     <ComboSelectionView
-      // shortcut: mock combos; S2-15 swaps in useQuery(GET /concessions?cinemaId=)
-      combos={COMBOS}
+      combos={combos}
+      isLoading={concessionsQuery.isLoading}
+      isError={concessionsQuery.isError}
+      onRetry={() => void concessionsQuery.refetch()}
       quantities={quantities}
       // BookingLayout redirects to seats when there is no hold, so it is set here
       holdExpiresAt={state.holdExpiresAt ?? ''}
       onChangeQuantity={setQuantity}
       onConfirm={() => navigate('../checkout')}
       onSkip={() => {
-        for (const c of COMBOS) setQuantity(c, 0);
+        for (const c of Object.values(state.selectedCombos)) {
+          dispatch({
+            type: 'SET_COMBO_QUANTITY',
+            combo: { comboId: c.comboId, name: c.name, unitPrice: c.unitPrice, quantity: 0 },
+          });
+        }
         navigate('../checkout');
       }}
     />

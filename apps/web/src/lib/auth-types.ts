@@ -32,33 +32,45 @@ export interface RefreshTokenResponse {
 export interface AccountBookingSeat {
   id: string;
   seatId: string;
-  rowLabel: string;
-  seatNumber: number;
+  seatCode?: string;
+  rowLabel?: string;
+  seatNumber?: number;
   seatType: 'standard' | 'vip' | 'couple';
-  priceVnd: number;
+  unitPriceVnd?: number;
+  priceVnd?: number;
+  ticketQrCode?: string | null;
 }
 
 export interface AccountBookingConcession {
   id: string;
   concessionItemId: string;
-  name: string;
+  itemName?: string;
+  name?: string;
   quantity: number;
   unitPriceVnd: number;
-  totalPriceVnd: number;
+  lineTotalVnd?: number;
+  totalPriceVnd?: number;
 }
 
 export interface AccountBooking {
   id: string;
   bookingCode: string;
   showtimeId: string;
+  cinemaId?: string;
   userId: string | null;
-  status: 'pending_payment' | 'confirmed' | 'cancelled' | 'expired' | 'checked_in';
+  status: 'pending_payment' | 'confirmed' | 'cancelled' | 'expired' | 'refunded' | 'checked_in';
+  seatsTotalVnd?: number;
+  concessionsTotalVnd?: number;
   totalAmountVnd: number;
-  contactName: string;
-  contactEmail: string;
-  contactPhone: string;
-  qrToken: string | null;
-  checkedInAt: string | null;
+  customerName?: string;
+  customerEmail?: string;
+  customerPhone?: string;
+  contactName?: string;
+  contactEmail?: string;
+  contactPhone?: string;
+  qrToken?: string | null;
+  checkedInAt?: string | null;
+  confirmedAt?: string | null;
   cancelledAt: string | null;
   createdAt: string;
   updatedAt: string;

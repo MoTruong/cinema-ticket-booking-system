@@ -1,19 +1,25 @@
+import { useQuery } from '@tanstack/react-query';
 import { Check, Copy, Download, MapPin, CalendarDays, Monitor, Ticket } from 'lucide-react';
 import { useState } from 'react';
-import { Link, useLocation, useParams } from 'react-router';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import { BOOKING_CONTAINER, TWO_COLUMN } from '@/components/booking/layout';
 import { AgeRatingBadge, MoviePoster } from '@/components/movie/MovieCard';
-import { MOVIES, findShowtime, type CatalogMovie } from '@/data/catalog.mock';
+import { useAuth } from '@/contexts/auth-context';
+import type { CatalogMovie } from '@/data/catalog.mock';
+import { useMyBookingDetailQuery } from '@/hooks/use-account';
+import { useMovieDetailQuery, useShowtimeDetailQuery } from '@/hooks/use-catalog';
+import { catalogApi } from '@/lib/catalog-api';
 import { formatVnd, formatVnShowtime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import {
-  SAMPLE_BOOKINGS,
   SEAT_TYPE_LABELS,
+  toCustomerBooking,
+  toGuestBooking,
   type CustomerBooking,
 } from '@/pages/account/booking-shared';
 
-// shortcut: QR and barcode are fake art seeded from the ticket code, not scannable; render the real
-// ticketQrCode with a QR library once S2-15 returns it from the API
+// shortcut: QR and barcode are visual art seeded from the real server ticketQrCode; render a
+// scannable SVG matrix once a dedicated QR encoder package is added.
 function pseudoBits(seed: string, n: number): boolean[] {
   let h = 2166136261;
   for (const c of seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
@@ -86,12 +92,20 @@ export interface BookingResultViewProps {
   /** e.g. "2D · Phụ đề Việt"; omitted when the showtime is unknown. */
   formatLine?: string;
   email?: string;
+  lookupHref?: string;
 }
 
-export function BookingResultView({ booking, movie, formatLine, email }: BookingResultViewProps) {
+export function BookingResultView({
+  booking,
+  movie,
+  formatLine,
+  email,
+  lookupHref,
+}: BookingResultViewProps) {
   const [activeCode, setActiveCode] = useState(booking.seats[0]?.seatCode ?? '');
-  const active = booking.seats.find((s) => s.seatCode === activeCode);
-  const ticketCode = active?.ticketQrCode ?? `CTBS-${booking.bookingCode}-${activeCode}`;
+  const active = booking.seats.find((s) => s.seatCode === activeCode) ?? booking.seats[0];
+  const ticketCode =
+    active?.ticketQrCode ?? `CTBS-${booking.bookingCode}-${active?.seatCode ?? ''}`;
   const seatTypes = Object.entries(
     booking.seats.reduce<Record<string, number>>((acc, s) => {
       const label = SEAT_TYPE_LABELS[s.seatType];
@@ -178,11 +192,11 @@ export function BookingResultView({ booking, movie, formatLine, email }: Booking
                 <button
                   key={s.seatCode}
                   type="button"
-                  aria-pressed={s.seatCode === activeCode}
+                  aria-pressed={s.seatCode === (active?.seatCode ?? activeCode)}
                   onClick={() => setActiveCode(s.seatCode)}
                   className={cn(
                     'min-w-20 rounded-lg border px-4 py-2 text-base font-semibold md:min-w-28',
-                    s.seatCode === activeCode
+                    s.seatCode === (active?.seatCode ?? activeCode)
                       ? 'border-purple-700 bg-purple-700 text-white'
                       : 'border-gray-300 bg-white text-gray-800',
                   )}
@@ -237,10 +251,10 @@ export function BookingResultView({ booking, movie, formatLine, email }: Booking
               Tải vé điện tử
             </button>
             <Link
-              to="/"
+              to={lookupHref ?? '/'}
               className="border-brand text-brand w-full rounded-lg border bg-white py-3 text-center font-semibold sm:w-64"
             >
-              Về trang chủ
+              {lookupHref ? 'Tra cứu / Quản lý vé' : 'Về trang chủ'}
             </Link>
           </div>
         </div>
@@ -305,26 +319,81 @@ interface ResultState {
   booking?: CustomerBooking;
   email?: string;
   showtimeId?: string;
+  guestManageToken?: string | null;
 }
 
 export function Component() {
   const { bookingCode = '' } = useParams();
+  const [params] = useSearchParams();
   const location = useLocation();
+  const { user } = useAuth();
   const fromPayment = (location.state ?? {}) as ResultState;
-  // shortcut: falls back to sample bookings on reload; S2-15 reads GET /bookings/:bookingCode
-  const booking = fromPayment.booking ?? SAMPLE_BOOKINGS.find((b) => b.bookingCode === bookingCode);
-  const showtime = fromPayment.showtimeId ? findShowtime(fromPayment.showtimeId) : undefined;
-  const movie = booking && MOVIES.find((m) => m.title === booking.movieTitle);
+  const guestToken = fromPayment.guestManageToken ?? params.get('token') ?? undefined;
+
+  const needsFetch = !fromPayment.booking && bookingCode.length > 0;
+  const myDetailQuery = useMyBookingDetailQuery(needsFetch && user ? bookingCode : '');
+  const guestLookupQuery = useQuery({
+    queryKey: ['booking-result', 'guest', bookingCode, guestToken ?? ''],
+    queryFn: () =>
+      catalogApi.lookupGuestBooking({
+        bookingCode,
+        ...(guestToken ? { guestManageToken: guestToken } : {}),
+      }),
+    enabled: needsFetch && !user,
+    retry: false,
+  });
+
+  const resolvedShowtimeId =
+    fromPayment.showtimeId ??
+    myDetailQuery.data?.showtimeId ??
+    guestLookupQuery.data?.showtimeId ??
+    '';
+
+  const showtimeQuery = useShowtimeDetailQuery(resolvedShowtimeId);
+  const showtime = showtimeQuery.data;
+  const movieQuery = useMovieDetailQuery(showtime?.movieId ?? '');
+  const movie = movieQuery.data;
+
+  const showtimeMeta = {
+    movieTitle: movie?.title,
+    cinemaName: showtime?.cinemaName,
+    screenName: showtime?.screenName,
+    startsAt: showtime?.startsAt,
+  };
+
+  const booking =
+    fromPayment.booking ??
+    (myDetailQuery.data
+      ? toCustomerBooking(myDetailQuery.data, showtimeMeta)
+      : guestLookupQuery.data
+        ? toGuestBooking(guestLookupQuery.data, showtimeMeta)
+        : undefined);
+
+  const isLoading = needsFetch && (user ? myDetailQuery.isLoading : guestLookupQuery.isLoading);
+
+  const lookupHref = !user
+    ? `/tickets/lookup?code=${encodeURIComponent(bookingCode)}${guestToken ? `&token=${encodeURIComponent(guestToken)}` : ''}`
+    : undefined;
 
   return (
     <div className="flex-1 bg-[#f4efff]">
       <div className={cn(BOOKING_CONTAINER, 'py-6 md:py-10')}>
-        {booking ? (
+        {isLoading ? (
+          <div
+            className="mx-auto max-w-6xl space-y-4"
+            aria-busy="true"
+            aria-label="Đang tải đơn hàng"
+          >
+            <div className="mx-auto h-10 w-64 animate-pulse rounded-lg bg-white/80" />
+            <div className="h-80 animate-pulse rounded-xl bg-white/80" />
+          </div>
+        ) : booking ? (
           <BookingResultView
             booking={booking}
             movie={movie}
             formatLine={showtime && [showtime.format, movie?.subtitle].filter(Boolean).join(' · ')}
             email={fromPayment.email}
+            lookupHref={lookupHref}
           />
         ) : (
           <div className="mx-auto max-w-md rounded-xl bg-white p-8 text-center shadow-sm">
