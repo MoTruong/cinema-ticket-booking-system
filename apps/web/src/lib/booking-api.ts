@@ -80,10 +80,22 @@ export const bookingApi = {
   },
 
   createBooking: async (payload: CreateBookingPayload): Promise<CreateBookingResponse> => {
-    const raw = await apiClient.post<{ data?: CreateBookingResponse } | CreateBookingResponse>(
-      '/bookings',
-      payload,
-    );
+    const raw = await apiClient.post<
+      | {
+          booking?: { bookingCode: string; status: string; totalAmountVnd: number };
+          paymentUrl?: string | null;
+          data?: CreateBookingResponse;
+        }
+      | CreateBookingResponse
+    >('/bookings', payload);
+    if ('booking' in raw && raw.booking) {
+      return {
+        bookingCode: raw.booking.bookingCode,
+        status: raw.booking.status,
+        totalAmountVnd: raw.booking.totalAmountVnd,
+        paymentUrl: raw.paymentUrl ?? undefined,
+      };
+    }
     return 'data' in raw && raw.data ? raw.data : (raw as CreateBookingResponse);
   },
 };
