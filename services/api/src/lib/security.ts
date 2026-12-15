@@ -58,9 +58,34 @@ export function createSecurityHeadersMiddleware(): RequestHandler {
     referrerPolicy: { policy: 'no-referrer' },
   });
 
+  const shareHelmet = helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'none'"],
+        styleSrc: ["'unsafe-inline'"],
+        imgSrc: ["'self'", 'https:', 'http:'],
+        objectSrc: ["'none'"],
+        baseUri: ["'none'"],
+        frameAncestors: ["'none'"],
+      },
+    },
+    hsts: {
+      maxAge: 31_536_000,
+      includeSubDomains: true,
+    },
+    noSniff: true,
+    frameguard: { action: 'deny' },
+    referrerPolicy: { policy: 'no-referrer' },
+  });
+
   return (req, res, next) => {
     if (req.path === '/docs' || req.path.startsWith('/docs/')) {
       docsHelmet(req, res, next);
+      return;
+    }
+    if (req.path === '/share' || req.path.startsWith('/share/')) {
+      shareHelmet(req, res, next);
       return;
     }
     apiHelmet(req, res, next);

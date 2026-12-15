@@ -18,8 +18,10 @@ import { createKnexBookingsRepository, type BookingsRepository } from './reposit
 import {
   createKnexAdminCatalogRepository,
   createKnexPublicCatalogRepositories,
+  createKnexShareRepository,
   type AdminCatalogRepository,
   type PublicCatalogRepositories,
+  type ShareRepository,
 } from './repositories/index.js';
 import {
   createKnexSeatHoldsShowtimesRepository,
@@ -49,6 +51,7 @@ export interface CreateAppOptions {
   authClock?: () => Date;
   catalogRepositories?: PublicCatalogRepositories;
   adminCatalogRepository?: AdminCatalogRepository;
+  shareRepository?: ShareRepository;
   seatHoldsShowtimesRepo?: SeatHoldsShowtimesRepository;
   seatHoldPolicy?: SeatHoldPolicyConfig;
   bookingsRepo?: BookingsRepository;
@@ -113,10 +116,17 @@ export function createApp(options: CreateAppOptions): Express {
 
   app.use('/docs', createDocsRouter(spec));
 
+  const shareRepository =
+    options.shareRepository ??
+    (options.database && isKnexClient(options.database)
+      ? createKnexShareRepository(options.database)
+      : undefined);
+
   app.use(
     '/share',
     createShareRouter({
       ...(env.corsOrigins[0] ? { spaBaseUrl: env.corsOrigins[0] } : {}),
+      ...(shareRepository ? { repository: shareRepository } : {}),
     }),
   );
 
