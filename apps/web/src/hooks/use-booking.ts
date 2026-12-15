@@ -3,7 +3,7 @@ import { bookingApi, type CreateBookingPayload, type HoldSeatsRequest } from '..
 
 export const BOOKING_QUERY_KEYS = {
   seatMap: (showtimeId: string) => ['showtime', showtimeId, 'seats'] as const,
-  concessions: () => ['concessions'] as const,
+  concessions: (cinemaId?: string) => ['concessions', cinemaId ?? 'all'] as const,
 };
 
 export function useShowtimeSeatsQuery(showtimeId: string) {
@@ -36,10 +36,10 @@ export function useReleaseHoldMutation(showtimeId: string) {
   });
 }
 
-export function useConcessionsQuery() {
+export function useConcessionsQuery(cinemaId?: string) {
   return useQuery({
-    queryKey: BOOKING_QUERY_KEYS.concessions(),
-    queryFn: () => bookingApi.getConcessions(),
+    queryKey: BOOKING_QUERY_KEYS.concessions(cinemaId),
+    queryFn: () => bookingApi.getConcessions(cinemaId),
     staleTime: 5 * 60_000,
   });
 }

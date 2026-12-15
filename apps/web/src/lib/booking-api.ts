@@ -10,7 +10,7 @@ export interface ShowtimeSeatItem {
   gridCol: number;
   seatType: SeatType;
   pairGroupCode: string | null;
-  status: 'available' | 'held' | 'sold';
+  status: 'available' | 'held' | 'booked';
   heldByCurrentSession?: boolean;
   priceVnd?: number;
   unitPriceVnd?: number;
@@ -34,6 +34,7 @@ export interface HoldSeatsResponse {
 
 export interface ApiConcessionItem {
   id: string;
+  cinemaId?: string | null;
   name: string;
   description?: string | null;
   priceVnd: number;
@@ -48,7 +49,7 @@ export interface CreateBookingPayload {
   customerEmail: string;
   customerPhone: string;
   concessions?: Array<{ concessionItemId: string; quantity: number }>;
-  paymentProvider?: 'mock_gateway' | 'sepay';
+  paymentProvider?: 'mock_gateway' | 'mock_vnpay' | 'mock_momo' | 'mock_card';
 }
 
 export interface CreateBookingResponse {
@@ -58,6 +59,14 @@ export interface CreateBookingResponse {
   paymentSessionId?: string;
   paymentUrl?: string;
   paymentCheckoutToken?: string | null;
+  guestManageToken?: string | null;
+}
+
+export interface PaymentCheckoutResponse {
+  paymentId: string;
+  bookingCode: string;
+  status: 'PENDING' | 'SUCCESS' | 'FAILED' | 'CANCELLED' | 'EXPIRED';
+  webhookDelivered?: boolean;
 }
 
 export const bookingApi = {
@@ -72,10 +81,11 @@ export const bookingApi = {
   releaseHold: (holdToken: string) =>
     apiClient.delete<void>(`/seat-holds/${encodeURIComponent(holdToken)}`),
 
-  getConcessions: async (): Promise<ApiConcessionItem[]> => {
+  getConcessions: async (cinemaId?: string): Promise<ApiConcessionItem[]> => {
+    const qs = cinemaId ? `?cinemaId=${encodeURIComponent(cinemaId)}` : '';
     const raw = await apiClient.get<
       { data?: ApiConcessionItem[]; items?: ApiConcessionItem[] } | ApiConcessionItem[]
-    >('/concessions', { skipAuth: true });
+    >(`/concessions${qs}`, { skipAuth: true });
     if (Array.isArray(raw)) return raw;
     return raw.data ?? raw.items ?? [];
   },
@@ -83,11 +93,12 @@ export const bookingApi = {
   createBooking: async (payload: CreateBookingPayload): Promise<CreateBookingResponse> => {
     const raw = await apiClient.post<
       | {
-        booking?: { bookingCode: string; status: string; totalAmountVnd: number };
-        paymentUrl?: string | null;
-        paymentCheckoutToken?: string | null;
-        data?: CreateBookingResponse;
-      }
+          booking?: { bookingCode: string; status: string; totalAmountVnd: number };
+          paymentUrl?: string | null;
+          paymentCheckoutToken?: string | null;
+          guestManageToken?: string | null;
+          data?: CreateBookingResponse;
+        }
       | CreateBookingResponse
     >('/bookings', payload);
     if ('booking' in raw && raw.booking) {
@@ -97,6 +108,7 @@ export const bookingApi = {
         totalAmountVnd: raw.booking.totalAmountVnd,
         paymentUrl: raw.paymentUrl ?? undefined,
         paymentCheckoutToken: raw.paymentCheckoutToken ?? null,
+        guestManageToken: raw.guestManageToken ?? null,
       };
     }
     return 'data' in raw && raw.data ? raw.data : (raw as CreateBookingResponse);
@@ -106,7 +118,7 @@ export const bookingApi = {
     paymentUrl: string,
     paymentCheckoutToken: string,
     outcome: 'SUCCESS' | 'FAILED' | 'CANCELLED' = 'SUCCESS',
-  ): Promise<void> => {
+  ): Promise<PaymentCheckoutResponse> => {
     const parsedUrl = new URL(paymentUrl, window.location.origin);
     if (parsedUrl.hostname === 'payment') {
       parsedUrl.hostname = window.location.hostname || 'localhost';
@@ -122,5 +134,6 @@ export const bookingApi = {
     if (!res.ok) {
       throw new Error(`Payment checkout failed (${res.status})`);
     }
+    return (await res.json()) as PaymentCheckoutResponse;
   },
 };

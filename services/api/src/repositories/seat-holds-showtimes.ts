@@ -2,9 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
 import type {
   CreateShowtimeRequest,
-  DayType,
   HoldSeatsResponse,
-  PricingRule,
   ScreenFormat,
   SeatAvailabilityStatus,
   SeatType,
@@ -12,7 +10,6 @@ import type {
   ShowtimeSeatItem,
   ShowtimeSeatMapResponse,
   ShowtimeStatus,
-  TimeSlot,
 } from '@ctbs/shared';
 import type { Knex } from 'knex';
 import type { SeatHoldPolicyConfig } from '../config/env.js';
@@ -20,8 +17,9 @@ import { AppError } from '../lib/errors.js';
 import { validateSeatSelection, type SeatLayoutNode } from '../lib/orphan-seat.js';
 import { resolveShowtimeSeatPricesVnd } from '../lib/pricing-resolver.js';
 import { assertValidShowtimeStatusTransition } from '../lib/showtime-status.js';
-import { toIsoDate, toIsoDateTime, toNullableIsoDate } from '../lib/sql.js';
+import { toIsoDateTime } from '../lib/sql.js';
 import { getVnDateParts } from '../lib/time-slot.js';
+import { loadActivePricingContext } from './pricing-context.js';
 
 export const DEFAULT_SEAT_HOLD_POLICY: SeatHoldPolicyConfig = {
   holdTtlSeconds: 600,
@@ -94,27 +92,6 @@ interface SeatOccupancyRow {
   active_booking_seat_status: string | null;
 }
 
-interface PricingRuleRow {
-  id: string;
-  name: string;
-  cinema_id: string | null;
-  format: ScreenFormat;
-  seat_type: SeatType;
-  day_type: DayType;
-  time_slot: TimeSlot;
-  price_vnd: number;
-  effective_from: Date | string;
-  effective_to: Date | string | null;
-  priority: number;
-  is_active: boolean;
-  created_at: Date | string;
-  updated_at: Date | string;
-}
-
-interface HolidayRow {
-  holiday_date: Date | string;
-}
-
 interface CinemaLookupRow {
   id: string;
   is_active: boolean;
@@ -153,25 +130,6 @@ function normalizeClientIp(rawIp: string | undefined): string | null {
   return isIP(normalized) !== 0 ? normalized : null;
 }
 
-function mapPricingRuleRow(row: PricingRuleRow): PricingRule {
-  return {
-    id: row.id,
-    name: row.name,
-    cinemaId: row.cinema_id,
-    format: row.format,
-    seatType: row.seat_type,
-    dayType: row.day_type,
-    timeSlot: row.time_slot,
-    priceVnd: Number(row.price_vnd),
-    effectiveFrom: toIsoDate(row.effective_from),
-    effectiveTo: toNullableIsoDate(row.effective_to),
-    priority: Number(row.priority),
-    isActive: Boolean(row.is_active),
-    createdAt: toIsoDateTime(row.created_at),
-    updatedAt: toIsoDateTime(row.updated_at),
-  };
-}
-
 function mapShowtimeRow(row: ShowtimeRow): Showtime {
   return {
     id: row.id,
@@ -185,25 +143,6 @@ function mapShowtimeRow(row: ShowtimeRow): Showtime {
     createdAt: toIsoDateTime(row.created_at),
     updatedAt: toIsoDateTime(row.updated_at),
   };
-}
-
-function selectPricingRuleColumns(db: Knex) {
-  return [
-    'id',
-    'name',
-    'cinema_id',
-    'format',
-    'seat_type',
-    'day_type',
-    'time_slot',
-    'price_vnd',
-    db.raw("to_char(effective_from, 'YYYY-MM-DD') as effective_from"),
-    db.raw("to_char(effective_to, 'YYYY-MM-DD') as effective_to"),
-    'priority',
-    'is_active',
-    'created_at',
-    'updated_at',
-  ];
 }
 
 async function queryScreenSeatsWithOccupancy(
@@ -274,22 +213,15 @@ export function createKnexSeatHoldsShowtimesRepository(
       const nowIso = now.toISOString();
       const vnDate = getVnDateParts(header.starts_at).date;
 
-      const [seatRows, pricingRows, holidayRows] = await Promise.all([
+      const [seatRows, { pricingRules, holidayDates }] = await Promise.all([
         queryScreenSeatsWithOccupancy(db, showtimeId, header.screen_id, nowIso),
-        db<PricingRuleRow>('pricing_rules')
-          .select(...selectPricingRuleColumns(db))
-          .where('is_active', true)
-          .andWhere('format', header.format)
-          .where((qb) => {
-            qb.whereNull('cinema_id').orWhere('cinema_id', header.cinema_id);
-          }),
-        db('holidays')
-          .select<HolidayRow[]>(db.raw("to_char(holiday_date, 'YYYY-MM-DD') as holiday_date"))
-          .where('holiday_date', vnDate),
+        loadActivePricingContext(db, {
+          formats: [header.format],
+          cinemaIds: [header.cinema_id],
+          vnDates: [vnDate],
+        }),
       ]);
 
-      const pricingRules = pricingRows.map(mapPricingRuleRow);
-      const holidayDates = new Set(holidayRows.map((row) => toIsoDate(row.holiday_date)));
       const pricesByType = resolveShowtimeSeatPricesVnd({
         cinemaId: header.cinema_id,
         format: header.format,

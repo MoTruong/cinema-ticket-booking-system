@@ -4,6 +4,23 @@ import { pino, stdTimeFunctions, type DestinationStream, type Logger } from 'pin
 import { pinoHttp } from 'pino-http';
 
 export const NOTIFICATION_SERVICE_NAME = '@ctbs/notification';
+export const REQUEST_ID_HEADER = 'x-request-id';
+
+const SAFE_REQUEST_ID_REGEX = /^[a-zA-Z0-9._-]{1,128}$/;
+
+/**
+ * Validate an incoming X-Request-Id header or generate a safe UUID v4 fallback.
+ */
+export function resolveRequestId(headerValue: string | string[] | undefined): string {
+  const candidate = Array.isArray(headerValue) ? headerValue[0] : headerValue;
+  if (typeof candidate === 'string') {
+    const trimmed = candidate.trim();
+    if (SAFE_REQUEST_ID_REGEX.test(trimmed)) {
+      return trimmed;
+    }
+  }
+  return randomUUID();
+}
 
 const sensitiveFields = [
   'authorization',
@@ -47,9 +64,8 @@ export function createHttpLogger(logger: Logger): RequestHandler {
   return pinoHttp({
     logger,
     genReqId(req, res) {
-      const header = req.headers['x-request-id'];
-      const id =
-        typeof header === 'string' && /^[a-z0-9._-]{1,128}$/i.test(header) ? header : randomUUID();
+      const id = resolveRequestId(req.headers[REQUEST_ID_HEADER]);
+      req.id = id;
       res.setHeader('X-Request-Id', id);
       return id;
     },
