@@ -4,8 +4,13 @@ import { Link, useParams, useSearchParams } from 'react-router';
 import { AgeRatingBadge, MoviePoster } from '@/components/movie/MovieCard';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { CINEMAS, type CatalogMovie, type CatalogShowtime } from '@/data/catalog.mock';
-import { useMovieDetailQuery, useMoviesQuery, useShowtimesQuery } from '@/hooks/use-catalog';
+import type { CatalogCinema, CatalogMovie, CatalogShowtime } from '@/data/catalog.mock';
+import {
+  useCinemasQuery,
+  useMovieDetailQuery,
+  useMoviesQuery,
+  useShowtimesQuery,
+} from '@/hooks/use-catalog';
 import {
   formatVnDate,
   formatVnDayMonth,
@@ -27,6 +32,7 @@ interface MovieDetailViewProps {
   dates: string[];
   date: string;
   onDateChange: (date: string) => void;
+  cinemas: CatalogCinema[];
   cinemaId: string;
   onCinemaChange: (cinemaId: string) => void;
   /** Showtimes of this movie on `date`, already filtered by cinema. */
@@ -289,7 +295,7 @@ export function MovieDetailView(props: MovieDetailViewProps) {
                     className="focus:border-brand rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-gray-900 outline-none md:w-64"
                   >
                     <option value="">Tất cả rạp</option>
-                    {CINEMAS.map((c) => (
+                    {props.cinemas.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
                       </option>
@@ -376,6 +382,7 @@ export function Component() {
   const cinemaId = params.get('cinemaId') ?? '';
 
   const movieQuery = useMovieDetailQuery(movieId);
+  const cinemasQuery = useCinemasQuery();
   const showtimesQuery = useShowtimesQuery(
     { movieId, date, cinemaId: cinemaId || undefined },
     movieId.length > 0,
@@ -403,6 +410,7 @@ export function Component() {
       dates={dates}
       date={date}
       onDateChange={(d) => updateParam('date', d)}
+      cinemas={cinemasQuery.data ?? []}
       cinemaId={cinemaId}
       onCinemaChange={(c) => updateParam('cinemaId', c)}
       showtimes={showtimesQuery.data ?? []}

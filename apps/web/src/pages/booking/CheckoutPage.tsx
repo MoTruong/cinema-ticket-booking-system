@@ -1,39 +1,46 @@
 import { CalendarDays, MapPin, Monitor, Pencil } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
+import { z } from 'zod';
 import { HoldTimerCard } from '@/components/booking/HoldTimerCard';
 import { TWO_COLUMN } from '@/components/booking/layout';
 import { AgeRatingBadge, MoviePoster } from '@/components/movie/MovieCard';
 import { FormError, TextField, type FormProps } from '@/components/ui/form-field';
+import { useAuth } from '@/contexts/auth-context';
 import { useBooking } from '@/contexts/booking-context';
 import type { GuestContact } from '@/contexts/booking-reducer';
-import {
-  findCombo,
-  findMovie,
-  findShowtime,
-  type CatalogMovie,
-  type CatalogShowtime,
-} from '@/data/catalog.mock';
+import type { CatalogMovie, CatalogShowtime } from '@/data/catalog.mock';
+import { useConcessionsQuery, useCreateBookingMutation } from '@/hooks/use-booking';
+import { useMovieDetailQuery, useShowtimeDetailQuery } from '@/hooks/use-catalog';
+import { useFormMutation } from '@/hooks/use-form-mutation';
 import { formatVnd, formatVnShowtime } from '@/lib/format';
 import { summarizeOrder } from '@/lib/order-summary';
-import { useDemoSubmit } from '@/pages/demo-submit';
 
 const EDIT_LINK = 'ml-3 flex shrink-0 items-center gap-1 text-sm text-purple-700 hover:underline';
+
+export interface ComboMeta {
+  description?: string | null;
+  imageUrl?: string | null;
+}
 
 export interface CheckoutViewProps extends FormProps<GuestContact> {
   movie: CatalogMovie;
   showtime: CatalogShowtime;
   summary: ReturnType<typeof summarizeOrder>;
+  comboMetaById?: Record<string, ComboMeta>;
   holdExpiresAt: string;
   defaultContact: GuestContact | null;
+  isAuthenticated?: boolean;
 }
 
 export function CheckoutView({
   movie,
   showtime,
   summary,
+  comboMetaById,
   holdExpiresAt,
   defaultContact,
+  isAuthenticated,
   onSubmit,
   isPending,
   errors,
@@ -96,16 +103,19 @@ export function CheckoutView({
             autoComplete="email"
             placeholder="VD: example@gmail.com"
             required
+            readOnly={isAuthenticated}
             defaultValue={defaultContact?.email}
             error={errors?.email}
             className="mb-4"
           />
-          <p className="text-sm text-gray-500">
-            Đặt vé không cần tài khoản.{' '}
-            <Link to="?auth=login" className="text-purple-700 underline">
-              Đăng nhập.
-            </Link>
-          </p>
+          {!isAuthenticated && (
+            <p className="text-sm text-gray-500">
+              Đặt vé không cần tài khoản.{' '}
+              <Link to="?auth=login" className="text-purple-700 underline">
+                Đăng nhập.
+              </Link>
+            </p>
+          )}
         </fieldset>
 
         <section className="rounded-lg bg-white p-4 md:p-6">
@@ -162,14 +172,14 @@ export function CheckoutView({
           </div>
 
           {summary.combos.map((c, i) => {
-            const meta = findCombo(c.comboId);
+            const meta = comboMetaById?.[c.comboId];
             return (
               <div
                 key={c.comboId}
                 className="flex items-center justify-between border-t border-gray-100 py-3"
               >
                 <div className="flex min-w-0 items-center gap-3">
-                  {meta && (
+                  {meta?.imageUrl && (
                     <img
                       src={meta.imageUrl}
                       alt=""
@@ -181,7 +191,9 @@ export function CheckoutView({
                     <p className="text-sm font-semibold text-gray-900">
                       {c.name} × {c.quantity}
                     </p>
-                    {meta && <p className="text-xs text-gray-500">{meta.description}</p>}
+                    {meta?.description && (
+                      <p className="text-xs text-gray-500">{meta.description}</p>
+                    )}
                   </div>
                 </div>
                 {i === 0 && (
@@ -281,20 +293,81 @@ export function CheckoutView({
   );
 }
 
+const guestContactSchema = z.object({
+  fullName: z.string().trim().min(1, 'Vui lòng nhập họ và tên').max(150),
+  email: z.string().trim().email('Email không đúng định dạng'),
+  phone: z
+    .string()
+    .trim()
+    .regex(/^(0|\+84)[0-9]{8,10}$/, 'Số điện thoại Việt Nam không hợp lệ'),
+});
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function Component() {
   const { showtimeId = '' } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const { state, dispatch } = useBooking();
-  const form = useDemoSubmit<GuestContact>((contact) => {
-    dispatch({ type: 'SET_GUEST_CONTACT', contact });
-    // shortcut: fake booking code; S2-15 takes it from POST /bookings (CreateBookingResponse)
-    const bookingCode = `CS${crypto.randomUUID().replaceAll('-', '').slice(0, 6).toUpperCase()}`;
-    navigate('../payment', { state: { bookingCode } });
+  const createBookingMutation = useCreateBookingMutation();
+
+  const showtimeQuery = useShowtimeDetailQuery(showtimeId);
+  const showtime = showtimeQuery.data;
+  const movieQuery = useMovieDetailQuery(showtime?.movieId ?? '');
+  const movie = movieQuery.data;
+  const concessionsQuery = useConcessionsQuery(showtime?.cinemaId);
+
+  const comboMetaById: Record<string, ComboMeta> = Object.fromEntries(
+    (concessionsQuery.data ?? []).map((item) => [
+      item.id,
+      { description: item.description, imageUrl: item.imageUrl },
+    ]),
+  );
+
+  const defaultContact: GuestContact | null =
+    state.guestContact ??
+    (user
+      ? {
+          fullName: user.fullName,
+          email: user.email,
+          phone: user.phone ?? '',
+        }
+      : null);
+
+  const form = useFormMutation<
+    GuestContact,
+    Awaited<ReturnType<typeof createBookingMutation.mutateAsync>>
+  >({
+    schema: guestContactSchema,
+    allowedFields: ['fullName', 'email', 'phone'],
+    mutateAsync: async (contact) => {
+      dispatch({ type: 'SET_GUEST_CONTACT', contact });
+      const concessions = Object.values(state.selectedCombos)
+        .filter((c) => c.quantity > 0 && UUID_REGEX.test(c.comboId))
+        .map((c) => ({ concessionItemId: c.comboId, quantity: c.quantity }));
+
+      return createBookingMutation.mutateAsync({
+        showtimeId,
+        holdToken: state.holdId ?? '',
+        customerName: contact.fullName,
+        customerEmail: contact.email,
+        customerPhone: contact.phone,
+        concessions: concessions.length > 0 ? concessions : undefined,
+        paymentProvider: 'mock_gateway',
+      });
+    },
+    onSuccess: (res) => {
+      navigate('../payment', {
+        state: {
+          bookingCode: res.bookingCode,
+          paymentUrl: res.paymentUrl,
+          paymentCheckoutToken: res.paymentCheckoutToken,
+          guestManageToken: res.guestManageToken ?? null,
+        },
+      });
+    },
   });
 
-  // BookingLayout guarantees the showtime and the hold before rendering this step
-  const showtime = findShowtime(showtimeId);
-  const movie = showtime && findMovie(showtime.movieId);
   if (!showtime || !movie || !state.holdExpiresAt) return null;
 
   return (
@@ -302,9 +375,11 @@ export function Component() {
       movie={movie}
       showtime={showtime}
       summary={summarizeOrder(state)}
+      comboMetaById={comboMetaById}
       holdExpiresAt={state.holdExpiresAt}
-      defaultContact={state.guestContact}
-      onSubmit={form.submit}
+      defaultContact={defaultContact}
+      isAuthenticated={Boolean(user)}
+      onSubmit={(values) => void form.submit(values)}
       isPending={form.isPending}
       errors={form.errors}
       formError={form.formError}

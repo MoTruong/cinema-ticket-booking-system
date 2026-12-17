@@ -21,6 +21,8 @@ export const router = createBrowserRouter([
           {
             index: true,
             lazy: () => import('@/pages/HomePage'),
+            // the poster cover-flow spans the whole viewport; HomeView pads the rest itself
+            handle: { fullBleed: true } satisfies FullBleedHandle,
           },
           {
             path: 'movies',
