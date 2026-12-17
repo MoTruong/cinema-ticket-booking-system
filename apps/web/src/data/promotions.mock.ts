@@ -14,13 +14,13 @@ export const PROMOTIONS: Promotion[] = [
     id: 'u22-ve-2d-55k',
     title: 'Ưu đãi U22: vé 2D chỉ 55K, giảm 20% bắp nước',
     publishedAt: '2026-10-02T02:00:00Z',
-    color: '#16a34a',
+    color: '#15803d',
   },
   {
     id: 'dong-gia-thu-2',
     title: 'Đồng giá thứ Hai: combo bắp nước chỉ 79K',
     publishedAt: '2026-07-20T02:00:00Z',
-    color: '#d97706',
+    color: '#b45309',
   },
   {
     id: 'bang-gia-bap-nuoc-2026',
@@ -44,6 +44,6 @@ export const PROMOTIONS: Promotion[] = [
     id: 'ga-ran-combo-79k',
     title: 'Gà rán siêu mê: set gà kèm nước chỉ 79K',
     publishedAt: '2025-01-31T02:00:00Z',
-    color: '#ea580c',
+    color: '#c2410c',
   },
 ];

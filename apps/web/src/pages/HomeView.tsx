@@ -1,5 +1,5 @@
 import { CalendarDays, ChevronLeft, ChevronRight, Ticket } from 'lucide-react';
-import { useEffect, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { Link } from 'react-router';
 import { AgeRatingBadge, MoviePoster } from '@/components/movie/MovieCard';
 import type { CatalogMovie } from '@/data/catalog.mock';
@@ -14,17 +14,39 @@ const TABS = [
 ] as const;
 
 const MAX_SLIDES = 5;
-const AUTOPLAY_MS = 2500;
+const AUTOPLAY_MS = 5000;
 
 const ARROW_CLASS =
   'absolute top-1/2 z-10 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/30 text-white backdrop-blur-sm transition-colors hover:bg-black/50 focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none md:h-12 md:w-12';
 
-/** Auto-rotating banner of now-showing movies; pauses only while a keyboard user is focused inside. */
+function usePrefersReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = (e: MediaQueryListEvent) => setReduced(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  return reduced;
+}
+
+/** Auto-rotating banner of now-showing movies; pauses on hover, keyboard focus, or prefers-reduced-motion. */
 function FeaturedCarousel({ movies }: { movies: CatalogMovie[] }) {
   const slides = movies.slice(0, MAX_SLIDES);
   const count = slides.length;
   const [index, setIndex] = useState(0);
-  const [paused, setPaused] = useState(false);
+  const [hoverPaused, setHoverPaused] = useState(false);
+  const [focusPaused, setFocusPaused] = useState(false);
+  const reducedMotion = usePrefersReducedMotion();
+  const paused = hoverPaused || focusPaused || reducedMotion;
   const active = count > 0 ? index % count : 0;
 
   // keyed on `active` so a manual click restarts the countdown
@@ -42,9 +64,13 @@ function FeaturedCarousel({ movies }: { movies: CatalogMovie[] }) {
       aria-roledescription="carousel"
       aria-label="Phim nổi bật tại Aura Cinema"
       className="from-brand-dark to-brand relative overflow-hidden rounded-3xl bg-gradient-to-br text-white shadow-lg"
+      onMouseEnter={() => setHoverPaused(true)}
+      onMouseLeave={() => setHoverPaused(false)}
       // mouse clicks also focus the buttons; only keyboard focus should stop autoplay
-      onFocus={(e) => setPaused(e.target.matches(':focus-visible'))}
-      onBlur={() => setPaused(false)}
+      onFocus={(e) => setFocusPaused(e.target.matches(':focus-visible'))}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setFocusPaused(false);
+      }}
     >
       <div
         className="flex transition-transform duration-700 ease-out motion-reduce:transition-none"
@@ -175,9 +201,19 @@ const POSTER_CLASS =
 /** 3D cover-flow of posters on a mirror floor: side posters move to the centre, the centre one opens the movie. */
 function MovieCoverflow({ movies }: { movies: CatalogMovie[] }) {
   // `prev` is where the ring was drawn before the last move, to spot posters wrapping round
-  const [{ active, prev }, setView] = useState({ active: 0, prev: 0 });
+  const [{ active: rawActive, prev }, setView] = useState({ active: 0, prev: 0 });
   const [drag, setDrag] = useState<{ x: number; dx: number } | null>(null);
+  const posterRefs = useRef<(HTMLAnchorElement | null)[]>([]);
+  const shouldFocusPoster = useRef(false);
   const count = movies.length;
+  const active = count > 0 ? ((rawActive % count) + count) % count : 0;
+
+  useEffect(() => {
+    if (!shouldFocusPoster.current) return;
+    shouldFocusPoster.current = false;
+    posterRefs.current[active]?.focus();
+  }, [active]);
+
   const current = movies[active];
   if (!current) return null;
 
@@ -190,8 +226,13 @@ function MovieCoverflow({ movies }: { movies: CatalogMovie[] }) {
     setDrag(null);
   };
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === 'ArrowLeft') go(-1);
-    else if (e.key === 'ArrowRight') go(1);
+    if (count < 2) return;
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    if (posterRefs.current.includes(document.activeElement as HTMLAnchorElement | null)) {
+      shouldFocusPoster.current = true;
+    }
+    go(e.key === 'ArrowLeft' ? -1 : 1);
   };
 
   return (
@@ -202,7 +243,9 @@ function MovieCoverflow({ movies }: { movies: CatalogMovie[] }) {
         style={{ perspective: 1100, containerType: 'inline-size' }}
         onDragStart={(e) => e.preventDefault()}
         onPointerDown={(e) => {
-          if (e.button === 0 && count > 1) setDrag({ x: e.clientX, dx: 0 });
+          if (e.button !== 0 || count <= 1) return;
+          if (e.target instanceof Element && e.target.closest('button')) return;
+          setDrag({ x: e.clientX, dx: 0 });
         }}
         onPointerMove={(e) => {
           if (!drag) return;
@@ -228,6 +271,9 @@ function MovieCoverflow({ movies }: { movies: CatalogMovie[] }) {
           return (
             <Link
               key={movie.id}
+              ref={(el) => {
+                posterRefs.current[i] = el;
+              }}
               to={`/movies/${encodeURIComponent(movie.id)}`}
               aria-label={`Xem chi tiết phim ${movie.title}`}
               aria-hidden={!isActive}
@@ -317,7 +363,7 @@ interface HomeViewProps {
   promotions: Promotion[];
 }
 
-/** Home page: auto-rotating now-showing banner and a now-showing / coming-soon cover-flow. */
+/** Home page: auto-rotating now-showing banner, movie cover-flow, and promotions grid. */
 export function HomeView({ nowShowing, comingSoon, promotions }: HomeViewProps) {
   const [tab, setTab] = useState<(typeof TABS)[number]['id']>('now_showing');
   const movies = tab === 'now_showing' ? nowShowing : comingSoon;
