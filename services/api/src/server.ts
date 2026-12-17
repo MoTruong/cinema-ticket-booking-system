@@ -49,7 +49,11 @@ export async function startServer(
       database,
     });
     const server = await new Promise<Server>((resolve, reject) => {
-      const listening = app.listen(env.port, '0.0.0.0', () => {
+      const listening = app.listen(env.port, '0.0.0.0', (err?: Error) => {
+        if (err) {
+          reject(err);
+          return;
+        }
         resolve(listening);
       });
       listening.once('error', reject);
