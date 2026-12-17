@@ -1,8 +1,18 @@
-import { ShieldCheck } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import {
+  Armchair,
+  CalendarDays,
+  ClipboardCopy,
+  Mail,
+  MapPin,
+  Phone,
+  Search,
+  SearchX,
+  ShieldCheck,
+  Ticket,
+} from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
 import { FormError, SubmitButton, TextField } from '@/components/ui/form-field';
 import {
@@ -36,103 +46,191 @@ interface TicketLookupViewProps {
   cancelError?: string;
 }
 
+const LOOKUP_STEPS = [
+  { icon: Mail, title: 'Mở email xác nhận', text: 'Tìm email Aura Cinema gửi sau khi đặt vé.' },
+  { icon: ClipboardCopy, title: 'Sao chép mã', text: 'Mã đặt chỗ gồm 8 ký tự, VD: GS1A2B3C.' },
+  { icon: Ticket, title: 'Xem hoặc hủy vé', text: 'Dán mã vào ô trên và bấm Tra cứu.' },
+];
+
+const DT = 'text-muted-foreground mb-1 flex items-center gap-1.5 text-xs';
+
 export function TicketLookupView(props: TicketLookupViewProps) {
   const { booking } = props;
   const [confirmOpen, setConfirmOpen] = useState(false);
   // the API enforces the time-based policy; the UI only hides the button for non-confirmed bookings
   const canCancel = booking?.status === 'confirmed';
 
+  const inputId = useId();
+  const describedBy = props.codeError ? `${inputId}-error` : `${inputId}-hint`;
+
   return (
-    <section className="mx-auto max-w-3xl space-y-6">
-      <div className="space-y-1">
-        <h1 className="text-2xl font-bold">Tra cứu vé</h1>
-        <p className="text-muted-foreground text-sm">
-          Tra cứu và hủy vé theo mã đặt chỗ dành cho khách vãng lai.
-        </p>
+    <section className="mx-auto max-w-4xl space-y-8">
+      <div className="bg-brand-dark relative overflow-hidden rounded-3xl bg-[url(/ticket-lookup-bg.jpg)] bg-cover bg-center px-5 py-10 text-white shadow-lg md:px-10 md:py-14">
+        <div className="relative mx-auto max-w-xl space-y-6 text-center">
+          <div className="space-y-2">
+            <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-white/15 ring-1 ring-white/30">
+              <Ticket className="h-7 w-7" aria-hidden />
+            </span>
+            <h1 className="text-3xl font-extrabold md:text-4xl">Tra cứu vé</h1>
+          </div>
+
+          <form
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault();
+              props.onLookup(String(new FormData(e.currentTarget).get('bookingCode') ?? ''));
+            }}
+            className="space-y-2 text-left"
+          >
+            <label htmlFor={inputId} className="sr-only">
+              Mã đặt chỗ
+            </label>
+            <div className="flex flex-col gap-2 rounded-2xl bg-white p-2 shadow-xl sm:flex-row">
+              <div className="relative flex-1">
+                <Search
+                  className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 h-5 w-5 -translate-y-1/2"
+                  aria-hidden
+                />
+                <input
+                  id={inputId}
+                  name="bookingCode"
+                  required
+                  maxLength={20}
+                  autoComplete="off"
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  inputMode="text"
+                  placeholder="VD: GS1A2B3C"
+                  aria-invalid={props.codeError ? true : undefined}
+                  aria-describedby={describedBy}
+                  className="h-12 w-full rounded-xl bg-transparent pr-3 pl-11 font-mono text-lg tracking-widest text-gray-900 uppercase placeholder:font-sans placeholder:text-base placeholder:tracking-normal placeholder:text-gray-400 placeholder:normal-case focus-visible:ring-2 focus-visible:ring-purple-300 focus-visible:outline-none"
+                />
+              </div>
+              <SubmitButton
+                isPending={props.isLooking}
+                className="bg-brand hover:bg-brand-dark h-12 rounded-xl px-8 text-base font-semibold"
+              >
+                Tra cứu
+              </SubmitButton>
+            </div>
+            {props.codeError ? (
+              <p
+                id={`${inputId}-error`}
+                className="inline-block rounded-md bg-white px-2 py-0.5 text-xs font-medium text-red-600"
+              >
+                {props.codeError}
+              </p>
+            ) : (
+              <p id={`${inputId}-hint`} className="px-2 text-xs text-purple-100">
+                Mã gồm 8 ký tự trong email xác nhận đặt vé.
+              </p>
+            )}
+            <FormError>{props.lookupError}</FormError>
+          </form>
+        </div>
       </div>
 
-      <Card className="p-4 md:p-6">
-        <form
-          noValidate
-          onSubmit={(e) => {
-            e.preventDefault();
-            props.onLookup(String(new FormData(e.currentTarget).get('bookingCode') ?? ''));
-          }}
-          className="flex flex-col gap-3 sm:flex-row sm:items-start"
-        >
-          <TextField
-            label="Mã đặt chỗ"
-            name="bookingCode"
-            required
-            maxLength={20}
-            autoComplete="off"
-            autoCapitalize="characters"
-            spellCheck={false}
-            placeholder="VD: GS1A2B3C"
-            hint="Mã gồm 8 ký tự trong email xác nhận đặt vé."
-            error={props.codeError}
-            className="flex-1"
-            inputMode="text"
-          />
-          <SubmitButton isPending={props.isLooking} className="sm:mt-7">
-            Tra cứu
-          </SubmitButton>
-        </form>
-        <div className="mt-3">
-          <FormError>{props.lookupError}</FormError>
+      {booking === undefined && (
+        <div className="space-y-5">
+          <ol className="grid gap-4 sm:grid-cols-3">
+            {LOOKUP_STEPS.map(({ icon: Icon, title, text }, i) => (
+              <li
+                key={title}
+                className="flex items-start gap-3 rounded-2xl border border-purple-200 bg-white/70 p-4"
+              >
+                <span className="text-brand-dark grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-purple-100">
+                  <Icon className="h-5 w-5" aria-hidden />
+                </span>
+                <div>
+                  <p className="text-brand-dark font-semibold">
+                    {i + 1}. {title}
+                  </p>
+                  <p className="text-muted-foreground text-sm">{text}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+          <p className="text-muted-foreground text-center text-sm">
+            Có tài khoản?{' '}
+            <Link to="?auth=login" className="text-brand font-semibold hover:underline">
+              Đăng nhập để xem toàn bộ lịch sử vé <span aria-hidden>→</span>
+            </Link>
+          </p>
         </div>
-      </Card>
+      )}
 
       <div aria-live="polite">
         {booking === null && (
-          <Card role="alert" className="p-6 text-center">
-            <p className="font-medium">Không tìm thấy vé với mã đặt chỗ này.</p>
+          <div
+            role="alert"
+            className="flex flex-col items-center rounded-3xl border border-dashed border-purple-300 bg-white/70 px-6 py-10 text-center"
+          >
+            <span className="text-brand-dark mb-3 grid h-14 w-14 place-items-center rounded-full bg-purple-100">
+              <SearchX className="h-7 w-7" aria-hidden />
+            </span>
+            <p className="font-semibold">Không tìm thấy vé với mã đặt chỗ này.</p>
             <p className="text-muted-foreground mt-1 text-sm">
               Kiểm tra lại mã trong email xác nhận đặt vé.
             </p>
-          </Card>
+          </div>
         )}
 
         {booking && (
-          <Card>
-            <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2">
+          <article className="flex flex-col overflow-hidden rounded-3xl bg-white shadow-lg md:flex-row">
+            <div className="flex-1 space-y-5 p-6 md:p-8">
               <div>
-                <CardTitle>{booking.movieTitle}</CardTitle>
-                <p className="text-muted-foreground mt-1 text-sm">
-                  Mã đặt chỗ{' '}
-                  <span className="text-foreground font-mono">{booking.bookingCode}</span>
+                <p className="text-brand text-xs font-semibold tracking-widest uppercase">
+                  Vé xem phim
                 </p>
+                <h2 className="text-2xl font-extrabold text-gray-900">{booking.movieTitle}</h2>
               </div>
-              <BookingStatusBadge status={booking.status} />
-            </CardHeader>
-            <CardContent className="space-y-5 text-sm">
-              <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-[auto_1fr]">
-                <dt className="text-muted-foreground">Rạp</dt>
-                <dd>
-                  {booking.cinemaName} · {booking.roomName}
-                </dd>
-                <dt className="text-muted-foreground">Suất chiếu</dt>
-                <dd>{formatVnShowtime(booking.startsAt)}</dd>
-                <dt className="text-muted-foreground">Ghế</dt>
-                <dd>
-                  {booking.seats
-                    .map((s) => `${s.seatCode} (${SEAT_TYPE_LABELS[s.seatType]})`)
-                    .join(', ')}
-                </dd>
+
+              <dl className="grid gap-4 text-sm sm:grid-cols-2">
+                <div>
+                  <dt className={DT}>
+                    <MapPin className="text-brand h-4 w-4" aria-hidden /> Rạp
+                  </dt>
+                  <dd className="font-medium">
+                    {booking.cinemaName} · {booking.roomName}
+                  </dd>
+                </div>
+                <div>
+                  <dt className={DT}>
+                    <CalendarDays className="text-brand h-4 w-4" aria-hidden /> Suất chiếu
+                  </dt>
+                  <dd className="font-medium">{formatVnShowtime(booking.startsAt)}</dd>
+                </div>
+                <div className="sm:col-span-2">
+                  <dt className={DT}>
+                    <Armchair className="text-brand h-4 w-4" aria-hidden /> Ghế
+                  </dt>
+                  <dd className="flex flex-wrap gap-1.5">
+                    {booking.seats.map((s) => (
+                      <span
+                        key={s.seatCode}
+                        className="rounded-md bg-purple-100 px-2.5 py-1 text-xs font-bold text-purple-700"
+                      >
+                        {s.seatCode} ({SEAT_TYPE_LABELS[s.seatType]})
+                      </span>
+                    ))}
+                  </dd>
+                </div>
                 {booking.contactEmail && (
-                  <>
-                    <dt className="text-muted-foreground">Email</dt>
-                    <dd className="font-mono">{booking.contactEmail}</dd>
-                  </>
+                  <div className="min-w-0">
+                    <dt className={DT}>
+                      <Mail className="text-brand h-4 w-4" aria-hidden /> Email
+                    </dt>
+                    <dd className="font-mono break-all">{booking.contactEmail}</dd>
+                  </div>
                 )}
                 {booking.contactPhone && (
-                  <>
-                    <dt className="text-muted-foreground">Số điện thoại</dt>
+                  <div>
+                    <dt className={DT}>
+                      <Phone className="text-brand h-4 w-4" aria-hidden /> Số điện thoại
+                    </dt>
                     <dd className="font-mono">{booking.contactPhone}</dd>
-                  </>
+                  </div>
                 )}
-                <dt className="text-muted-foreground">Tổng cộng</dt>
-                <dd className="text-primary font-semibold">{formatVnd(booking.totalAmountVnd)}</dd>
               </dl>
 
               {(booking.contactEmail || booking.contactPhone) && (
@@ -151,8 +249,31 @@ export function TicketLookupView(props: TicketLookupViewProps) {
                   Hủy vé
                 </Button>
               )}
-            </CardContent>
-          </Card>
+            </div>
+
+            {/* perforation: dashed tear line with notches cut in the page background */}
+            <div aria-hidden className="relative h-6 shrink-0 md:h-auto md:w-6">
+              <span className="absolute inset-x-6 top-1/2 border-t-2 border-dashed border-purple-200 md:inset-x-auto md:inset-y-6 md:top-auto md:left-1/2 md:border-t-0 md:border-l-2" />
+              <span className="bg-background absolute top-0 -left-3 h-6 w-6 rounded-full md:-top-3 md:left-0" />
+              <span className="bg-background absolute top-0 -right-3 h-6 w-6 rounded-full md:top-auto md:right-auto md:-bottom-3 md:left-0" />
+            </div>
+
+            <div className="flex flex-col items-center justify-center gap-4 bg-purple-50 p-6 text-center md:w-64 md:p-8">
+              <div>
+                <p className="text-muted-foreground text-xs">Mã đặt chỗ</p>
+                <p className="text-brand-dark font-mono text-2xl font-extrabold tracking-widest">
+                  {booking.bookingCode}
+                </p>
+              </div>
+              <BookingStatusBadge status={booking.status} />
+              <div>
+                <p className="text-muted-foreground text-xs">Tổng cộng</p>
+                <p className="text-brand-dark text-xl font-extrabold tabular-nums">
+                  {formatVnd(booking.totalAmountVnd)}
+                </p>
+              </div>
+            </div>
+          </article>
         )}
       </div>
 
