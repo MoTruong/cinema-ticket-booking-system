@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Clock, Film } from 'lucide-react';
 import { Link } from 'react-router';
 import type { CatalogMovie } from '@/data/catalog.mock';
@@ -18,7 +19,9 @@ export function AgeRatingBadge({ rating, className }: { rating: string; classNam
 
 /** Poster with a fixed 2:3 frame, so the grid never shifts while images load. */
 export function MoviePoster({ movie, className }: { movie: CatalogMovie; className?: string }) {
-  if (!movie.posterUrl) {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  if (!movie.posterUrl || imgFailed) {
     return (
       <div
         role="img"
@@ -41,6 +44,7 @@ export function MoviePoster({ movie, className }: { movie: CatalogMovie; classNa
       decoding="async"
       width={400}
       height={600}
+      onError={() => setImgFailed(true)}
       className={cn('aspect-[2/3] w-full object-cover', className)}
     />
   );

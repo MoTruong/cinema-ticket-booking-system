@@ -43,7 +43,13 @@ export async function startServer(
       },
     });
     const server = await new Promise<Server>((resolve, reject) => {
-      const listening = app.listen(env.port, '0.0.0.0', () => resolve(listening));
+      const listening = app.listen(env.port, '0.0.0.0', (err?: Error) => {
+        if (err) {
+          reject(err);
+          return;
+        }
+        resolve(listening);
+      });
       listening.once('error', reject);
     });
     logger.info({ port: env.port, nodeEnv: env.nodeEnv }, 'Payment server listening');
