@@ -4,21 +4,36 @@ import { fileURLToPath } from 'node:url';
 import { createApp } from './app.js';
 import { parseNotificationEnv } from './config.js';
 import { createDbClient } from './db/client.js';
+import { createKnexNotificationLogStore } from './log-store.js';
 import { createLogger } from './logger.js';
 import { createMailer } from './mail.js';
+import { createServiceTokenVerifier } from './service-auth.js';
 
 export async function start(): Promise<Server> {
   const env = parseNotificationEnv();
   const logger = createLogger(env.level);
   const mailer = createMailer(env.smtp);
   const database = createDbClient(env.nodeEnv);
+  const verifyServiceToken = createServiceTokenVerifier(env.serviceAuth);
+  const logStore = createKnexNotificationLogStore(database);
 
   try {
     await Promise.all([database.raw('select 1'), mailer.verify()]);
-    const app = createApp({ database, checkSmtp: mailer.verify, logger });
+    const app = createApp({
+      database,
+      checkSmtp: mailer.verify,
+      logger,
+      sendMail: mailer.send,
+      verifyServiceToken,
+      logStore,
+    });
     const server = await new Promise<Server>((resolve, reject) => {
-      const listener = app.listen(env.port, '0.0.0.0', () => {
+      const listener = app.listen(env.port, '0.0.0.0', (err?: Error) => {
         listener.removeListener('error', reject);
+        if (err) {
+          reject(err);
+          return;
+        }
         resolve(listener);
       });
       listener.once('error', reject);
