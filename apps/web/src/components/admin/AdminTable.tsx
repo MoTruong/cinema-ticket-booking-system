@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { ChevronLeft, ChevronRight, Loader2, Plus, Search } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useDebouncedValue } from '@/hooks/use-catalog';
@@ -19,6 +20,32 @@ export function readTableQuery(params: URLSearchParams) {
     page: Math.max(1, Math.floor(Number(params.get('page'))) || 1),
     pageSize: (PAGE_SIZES as readonly number[]).includes(size) ? size : PAGE_SIZES[0],
   };
+}
+
+// theme has no success/warning tokens yet, so green/amber use the Tailwind palette
+const TONES = {
+  green: 'bg-emerald-100 text-emerald-700',
+  amber: 'bg-amber-100 text-amber-700',
+  red: 'bg-destructive/10 text-destructive',
+  purple: 'bg-primary/10 text-brand-dark',
+  gray: 'bg-muted text-muted-foreground',
+} as const;
+
+export type StatusTone = keyof typeof TONES;
+
+/** Status pill for table cells; each screen maps its own statuses to a tone. */
+export function StatusBadge({
+  tone = 'gray',
+  children,
+}: {
+  tone?: StatusTone;
+  children: ReactNode;
+}) {
+  return (
+    <Badge className={cn('border-transparent px-3 py-1 whitespace-nowrap', TONES[tone])}>
+      {children}
+    </Badge>
+  );
 }
 
 export interface AdminTableColumn<T> {
@@ -112,7 +139,7 @@ export function AdminTable<T>({
   }
 
   return (
-    <div className="space-y-3">
+    <section className="bg-card space-y-4 rounded-2xl border p-5 shadow-sm">
       <div className="flex flex-wrap items-center gap-2">
         {search && (
           <div className="relative min-w-[180px] flex-1">
@@ -160,7 +187,7 @@ export function AdminTable<T>({
         role="region"
         aria-label={`Bảng ${unit}`}
         tabIndex={0}
-        className="bg-card focus-visible:ring-ring overflow-x-auto rounded-lg border focus-visible:ring-2 focus-visible:outline-none"
+        className="focus-visible:ring-ring overflow-x-auto rounded-lg focus-visible:ring-2 focus-visible:outline-none"
       >
         <table className="w-full min-w-[720px] text-sm" aria-busy={isLoading || undefined}>
           <thead className="bg-secondary text-secondary-foreground">
@@ -169,7 +196,10 @@ export function AdminTable<T>({
                 <th
                   key={c.header}
                   scope="col"
-                  className={cn('px-4 py-3 text-left text-[11.5px] font-bold tracking-wide uppercase', c.className)}
+                  className={cn(
+                    'px-4 py-3 text-left text-[11.5px] font-bold tracking-wide uppercase',
+                    c.className,
+                  )}
                 >
                   {c.header}
                 </th>
@@ -253,6 +283,6 @@ export function AdminTable<T>({
           </Button>
         </div>
       </div>
-    </div>
+    </section>
   );
 }
