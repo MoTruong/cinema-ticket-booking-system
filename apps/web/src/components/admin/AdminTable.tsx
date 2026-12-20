@@ -234,7 +234,9 @@ export function AdminTable<T>({
 
       <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
         <p className="text-muted-foreground">
-          {total === 0 ? `Không có ${unit}` : `Hiển thị ${from}–${to} trên ${total} ${unit}`}
+          {total === 0
+            ? `Không có ${unit}`
+            : `Hiển thị ${from.toLocaleString('vi-VN')}–${to.toLocaleString('vi-VN')} trên ${total.toLocaleString('vi-VN')} ${unit}`}
         </p>
         <div className="flex flex-wrap items-center gap-1.5">
           <select
