@@ -115,7 +115,7 @@ function FeaturedCarousel({ movies }: { movies: CatalogMovie[] }) {
                 )}
                 <div className="flex flex-wrap gap-3 pt-2">
                   <Link
-                    to="/showtimes"
+                    to={`/movies/${movie.id}`}
                     className="text-brand-dark inline-flex items-center gap-2 rounded-xl bg-white px-5 py-2.5 text-sm font-bold transition-colors hover:bg-purple-100"
                   >
                     <Ticket className="h-4 w-4" aria-hidden />
