@@ -200,26 +200,28 @@ const POSTER_CLASS =
 
 /** 3D cover-flow of posters on a mirror floor: side posters move to the centre, the centre one opens the movie. */
 function MovieCoverflow({ movies }: { movies: CatalogMovie[] }) {
-  // `prev` is where the ring was drawn before the last move, to spot posters wrapping round
-  const [{ active: rawActive, prev }, setView] = useState({ active: 0, prev: 0 });
+  // `slot` counts moves without wrapping, so every poster keeps sliding the same way round the ring
+  const [slot, setSlot] = useState(0);
   const [drag, setDrag] = useState<{ x: number; dx: number } | null>(null);
-  const posterRefs = useRef<(HTMLAnchorElement | null)[]>([]);
+  const activePoster = useRef<HTMLAnchorElement | null>(null);
   const shouldFocusPoster = useRef(false);
   const count = movies.length;
-  const active = count > 0 ? ((rawActive % count) + count) % count : 0;
+  const active = count > 0 ? ((slot % count) + count) % count : 0;
+  // same number of posters on each side; with an even count the one opposite the centre shows on both
+  const side = Math.min(SIDE_POSTERS, Math.floor(count / 2));
 
   useEffect(() => {
     if (!shouldFocusPoster.current) return;
     shouldFocusPoster.current = false;
-    posterRefs.current[active]?.focus();
-  }, [active]);
+    activePoster.current?.focus();
+  }, [slot]);
 
   const current = movies[active];
   if (!current) return null;
 
-  const pos = drag ? active - drag.dx / DRAG_STEP_PX : active;
-  const moveTo = (next: number) => setView({ active: ((next % count) + count) % count, prev: pos });
-  const go = (step: number) => moveTo(active + step);
+  const pos = drag ? slot - drag.dx / DRAG_STEP_PX : slot;
+  const moveTo = (next: number) => setSlot(next);
+  const go = (step: number) => moveTo(slot + step);
   const endDrag = () => {
     if (!drag) return;
     moveTo(Math.round(pos));
@@ -229,7 +231,7 @@ function MovieCoverflow({ movies }: { movies: CatalogMovie[] }) {
     if (count < 2) return;
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     e.preventDefault();
-    if (posterRefs.current.includes(document.activeElement as HTMLAnchorElement | null)) {
+    if (document.activeElement === activePoster.current) {
       shouldFocusPoster.current = true;
     }
     go(e.key === 'ArrowLeft' ? -1 : 1);
@@ -260,20 +262,18 @@ function MovieCoverflow({ movies }: { movies: CatalogMovie[] }) {
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
       >
-        {movies.map((movie, i) => {
-          const offset = ringOffset(i, pos, count);
+        {/* one extra hidden slot past each edge so posters fade in/out instead of popping */}
+        {Array.from({ length: 2 * side + 3 }, (_, k) => Math.round(pos) - side - 1 + k).map((s) => {
+          const movie = movies[((s % count) + count) % count]!;
+          const offset = s - pos;
           const abs = Math.abs(offset);
           const sign = Math.sign(offset);
-          const isActive = i === active;
-          // a poster wrapping to the other end must jump, not fly across the stage
-          const wrapped = Math.abs(offset - ringOffset(i, prev, count)) > count / 2;
-          // same <Link> for every poster so React keeps the element and the move animates
+          const isActive = s === slot;
+          // keyed by slot so React keeps the element and the move animates
           return (
             <Link
-              key={movie.id}
-              ref={(el) => {
-                posterRefs.current[i] = el;
-              }}
+              key={s}
+              ref={isActive ? activePoster : undefined}
               to={`/movies/${encodeURIComponent(movie.id)}`}
               aria-label={`Xem chi tiết phim ${movie.title}`}
               aria-hidden={!isActive}
@@ -281,7 +281,7 @@ function MovieCoverflow({ movies }: { movies: CatalogMovie[] }) {
               onClick={(e) => {
                 if (isActive) return;
                 e.preventDefault();
-                moveTo(i);
+                moveTo(s);
               }}
               className={POSTER_CLASS}
               style={{
@@ -290,11 +290,11 @@ function MovieCoverflow({ movies }: { movies: CatalogMovie[] }) {
                 transform: `translateX(calc(-50% + ${sign} * max(${abs * 45 + 25 * Math.min(abs, 1)}%, ${spreadCqw(abs)}cqw))) translateZ(${-abs * 200}px) rotateY(${-Math.max(-1, Math.min(1, offset)) * 28}deg)`,
                 zIndex: SIDE_POSTERS + 1 - Math.round(abs),
                 opacity:
-                  Math.max(0, Math.min(1, SIDE_POSTERS + 1 - abs)) *
+                  Math.max(0, Math.min(1, side + 1 - abs)) *
                   (1 - Math.min(abs, SIDE_POSTERS) * 0.15),
-                pointerEvents: abs > SIDE_POSTERS ? 'none' : undefined,
+                pointerEvents: abs > side ? 'none' : undefined,
                 // follow the pointer 1:1 while dragging; animate only the snap afterwards
-                transition: drag || wrapped ? 'none' : undefined,
+                transition: drag ? 'none' : undefined,
               }}
             >
               <MoviePoster movie={movie} />
@@ -344,7 +344,7 @@ function MovieCoverflow({ movies }: { movies: CatalogMovie[] }) {
               type="button"
               aria-label={`Xem phim ${i + 1}: ${movie.title}`}
               aria-current={i === active}
-              onClick={() => moveTo(i)}
+              onClick={() => moveTo(slot + ringOffset(i, active, count))}
               className={cn(
                 'focus-visible:ring-brand h-2.5 w-2.5 rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-none',
                 i === active ? 'bg-brand' : 'bg-purple-200 hover:bg-purple-300',
