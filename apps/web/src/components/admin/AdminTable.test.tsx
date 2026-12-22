@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter, useSearchParams } from 'react-router';
+import { MemoryRouter, useNavigate, useSearchParams } from 'react-router';
 import { AdminTable, readTableQuery } from './AdminTable';
 
 interface Order {
@@ -19,6 +19,7 @@ const ORDERS: Order[] = Array.from({ length: 12 }, (_, i) => ({
 /** Stands in for a page + API: reads the URL, filters and slices like the server would. */
 function Harness({ data = ORDERS, isLoading = false, isError = false }) {
   const [params] = useSearchParams();
+  const navigate = useNavigate();
   const { q, page, pageSize } = readTableQuery(params);
   const status = params.get('status');
   const matched = data.filter(
@@ -50,6 +51,9 @@ function Harness({ data = ORDERS, isLoading = false, isError = false }) {
         ]}
       />
       <output data-testid="search">{params.toString()}</output>
+      <button onClick={() => navigate('/?q=dune')}>Đi tới tìm kiếm</button>
+      <button onClick={() => navigate(-1)}>Quay lại</button>
+      <button onClick={() => navigate(1)}>Tiến tới</button>
     </>
   );
 }
@@ -147,6 +151,25 @@ describe('AdminTable', () => {
     const region = screen.getByRole('region', { name: 'Bảng đơn' });
     expect(region.tabIndex).toBe(0);
     expect(region.className).toContain('overflow-x-auto');
+    region.focus();
+    expect(document.activeElement).toBe(region);
     expect(within(region).getByRole('table')).toBeTruthy();
+  });
+
+  it('syncs search input and rows when navigating back and forward', () => {
+    renderTable('/?q=phim');
+    const search = screen.getByLabelText('Tìm theo tên phim') as HTMLInputElement;
+    expect(search.value).toBe('phim');
+
+    fireEvent.click(screen.getByText('Đi tới tìm kiếm'));
+    expect(search.value).toBe('dune');
+    expect(bodyRows()).toHaveLength(1);
+
+    fireEvent.click(screen.getByText('Quay lại'));
+    expect(search.value).toBe('phim');
+    expect(bodyRows()).toHaveLength(5);
+
+    fireEvent.click(screen.getByText('Tiến tới'));
+    expect(search.value).toBe('dune');
   });
 });
