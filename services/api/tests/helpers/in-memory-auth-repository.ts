@@ -1,18 +1,24 @@
 import { randomUUID } from 'node:crypto';
+import type { AdminUserListQuery, UpdateAdminUserRequest } from '@ctbs/shared';
+import { resolveAdminUserUpdate } from '../../src/auth/admin-users.js';
 import type {
   RefreshTokenStore,
   RotateTokenInput,
   RotateTokenResult,
 } from '../../src/auth/refresh-token.js';
 import type {
+  AdminUserEntity,
   AuthRepository,
   ConsumeEmailVerificationTokenResult,
   ConsumePasswordResetTokenInput,
   ConsumePasswordResetTokenResult,
+  CreateAdminUserRecordInput,
+  CreateAdminUserRecordResult,
   CreatePasswordResetTokenInput,
   CreateRefreshTokenInput,
   CreateUserWithVerificationTokenInput,
   CreateUserWithVerificationTokenResult,
+  UpdateAdminUserRecordResult,
   UpdateUserProfilePatch,
   UserEntity,
 } from '../../src/auth/repository.js';
@@ -44,13 +50,20 @@ export interface StoredPasswordResetToken {
   usedAt: Date | null;
 }
 
+export interface InMemoryAuthRepositoryOptions {
+  cinemas?: Array<{ id: string; name: string }>;
+}
+
 export interface InMemoryAuthRepository extends AuthRepository {
+  seedCinema(id: string, name: string): void;
+  seedUser(user: UserEntity): void;
   getRefreshTokensForUser(userId: string): StoredRefreshToken[];
   getVerificationTokensForUser(userId: string): StoredVerificationToken[];
   getPasswordResetTokensForUser(userId: string): StoredPasswordResetToken[];
 }
 
 interface StateSnapshot {
+  cinemas: Map<string, string>;
   users: Map<string, UserEntity>;
   refreshTokens: Map<string, StoredRefreshToken>;
   verificationTokens: Map<string, StoredVerificationToken>;
@@ -59,6 +72,7 @@ interface StateSnapshot {
 
 function cloneState(state: StateSnapshot): StateSnapshot {
   return {
+    cinemas: new Map(state.cinemas),
     users: new Map(
       Array.from(state.users.entries(), ([id, user]) => [
         id,
@@ -108,13 +122,26 @@ function cloneState(state: StateSnapshot): StateSnapshot {
  * In-memory AuthRepository faithful to PostgreSQL constraints, SHA-256 token hashes,
  * single-use verification/reset tokens, and transactional refresh token rotation.
  */
-export function createInMemoryAuthRepository(): InMemoryAuthRepository {
+export function createInMemoryAuthRepository(
+  options: InMemoryAuthRepositoryOptions = {},
+): InMemoryAuthRepository {
   let state: StateSnapshot = {
+    cinemas: new Map(options.cinemas?.map((c) => [c.id, c.name]) ?? []),
     users: new Map(),
     refreshTokens: new Map(),
     verificationTokens: new Map(),
     passwordResetTokens: new Map(),
   };
+
+  function toAdminUserEntity(user: UserEntity): AdminUserEntity {
+    return {
+      ...user,
+      lockedAt: user.lockedAt ? new Date(user.lockedAt) : null,
+      createdAt: new Date(user.createdAt),
+      updatedAt: new Date(user.updatedAt),
+      cinemaName: user.cinemaId ? (state.cinemas.get(user.cinemaId) ?? null) : null,
+    };
+  }
 
   function buildStore(getState: () => StateSnapshot, allowTxWrapper: boolean): RefreshTokenStore {
     const store: RefreshTokenStore = {
@@ -413,6 +440,150 @@ export function createInMemoryAuthRepository(): InMemoryAuthRepository {
         }
       }
       return { ...user };
+    },
+
+    async listAdminUsers(
+      query: AdminUserListQuery,
+    ): Promise<{ items: AdminUserEntity[]; totalItems: number }> {
+      let filtered = Array.from(state.users.values());
+
+      if (query.role !== undefined) {
+        filtered = filtered.filter((u) => u.role === query.role);
+      }
+      if (query.cinemaId !== undefined) {
+        filtered = filtered.filter((u) => u.cinemaId === query.cinemaId);
+      }
+      if (query.isActive !== undefined) {
+        filtered = filtered.filter((u) => u.isActive === query.isActive);
+      }
+      if (query.q !== undefined) {
+        const needle = query.q.toLowerCase();
+        filtered = filtered.filter(
+          (u) =>
+            u.fullName.toLowerCase().includes(needle) ||
+            u.email.toLowerCase().includes(needle) ||
+            (u.phone?.toLowerCase().includes(needle) ?? false),
+        );
+      }
+
+      const direction = query.sortOrder === 'asc' ? 1 : -1;
+      filtered.sort((a, b) => {
+        let cmp = 0;
+        switch (query.sortBy) {
+          case 'createdAt':
+            cmp = a.createdAt.getTime() - b.createdAt.getTime();
+            break;
+          case 'fullName':
+            cmp = a.fullName < b.fullName ? -1 : a.fullName > b.fullName ? 1 : 0;
+            break;
+          case 'email':
+            cmp = a.email < b.email ? -1 : a.email > b.email ? 1 : 0;
+            break;
+          case 'role':
+            cmp = a.role < b.role ? -1 : a.role > b.role ? 1 : 0;
+            break;
+        }
+        if (cmp !== 0) {
+          return cmp * direction;
+        }
+        return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+      });
+
+      const totalItems = filtered.length;
+      const offset = (query.page - 1) * query.pageSize;
+      const pageItems = filtered.slice(offset, offset + query.pageSize).map(toAdminUserEntity);
+
+      return { items: pageItems, totalItems };
+    },
+
+    async findAdminUserById(userId: string): Promise<AdminUserEntity | null> {
+      const user = state.users.get(userId);
+      return user ? toAdminUserEntity(user) : null;
+    },
+
+    async createAdminUser(input: CreateAdminUserRecordInput): Promise<CreateAdminUserRecordResult> {
+      const normalizedEmail = input.email.trim().toLowerCase();
+      for (const existing of state.users.values()) {
+        if (existing.email.toLowerCase() === normalizedEmail) {
+          return { status: 'email_conflict' };
+        }
+      }
+
+      if (input.cinemaId !== null && !state.cinemas.has(input.cinemaId)) {
+        return { status: 'cinema_not_found' };
+      }
+
+      const user: UserEntity = {
+        id: randomUUID(),
+        email: normalizedEmail,
+        passwordHash: input.passwordHash,
+        fullName: input.fullName,
+        phone: input.phone,
+        role: input.role,
+        cinemaId: input.cinemaId,
+        isEmailVerified: input.isEmailVerified,
+        isActive: input.isActive,
+        lockedAt: input.lockedAt,
+        createdAt: input.now,
+        updatedAt: input.now,
+      };
+      state.users.set(user.id, user);
+
+      return { status: 'created', user: toAdminUserEntity(user) };
+    },
+
+    async updateAdminUser(
+      userId: string,
+      input: UpdateAdminUserRequest,
+      actorUserId: string,
+      now: Date,
+    ): Promise<UpdateAdminUserRecordResult> {
+      const existing = state.users.get(userId);
+      if (!existing) {
+        return { status: 'not_found' };
+      }
+
+      const resolved = resolveAdminUserUpdate({ ...existing }, input, actorUserId, now);
+
+      if (resolved.cinemaId !== null && !state.cinemas.has(resolved.cinemaId)) {
+        return { status: 'cinema_not_found' };
+      }
+
+      if (resolved.fullName !== undefined) {
+        existing.fullName = resolved.fullName;
+      }
+      if (resolved.phone !== undefined) {
+        existing.phone = resolved.phone;
+      }
+      existing.role = resolved.role;
+      existing.cinemaId = resolved.cinemaId;
+      existing.isActive = resolved.isActive;
+      existing.lockedAt = resolved.lockedAt;
+      existing.updatedAt = now;
+
+      if (resolved.shouldRevokeSessions) {
+        for (const token of state.refreshTokens.values()) {
+          if (token.userId === userId && token.revokedAt === null) {
+            token.revokedAt = now;
+            token.revokedReason = 'account_locked';
+          }
+        }
+      }
+
+      return { status: 'updated', user: toAdminUserEntity(existing) };
+    },
+
+    seedCinema(id: string, name: string): void {
+      state.cinemas.set(id, name);
+    },
+
+    seedUser(user: UserEntity): void {
+      state.users.set(user.id, {
+        ...user,
+        lockedAt: user.lockedAt ? new Date(user.lockedAt) : null,
+        createdAt: new Date(user.createdAt),
+        updatedAt: new Date(user.updatedAt),
+      });
     },
 
     async createRefreshToken(input: CreateRefreshTokenInput): Promise<{ id: string }> {
