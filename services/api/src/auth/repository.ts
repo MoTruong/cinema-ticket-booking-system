@@ -1,5 +1,8 @@
 import { isIP } from 'node:net';
+import type { AdminUserListQuery, UpdateAdminUserRequest } from '@ctbs/shared';
 import type { Knex } from 'knex';
+import { escapeLikePattern } from '../lib/sql.js';
+import { ADMIN_USER_SORT_COLUMN_MAP, resolveAdminUserUpdate } from './admin-users.js';
 import type { RefreshTokenStore, RotateTokenInput, RotateTokenResult } from './refresh-token.js';
 import {
   AuthError,
@@ -23,6 +26,33 @@ export interface UserEntity {
   createdAt: Date;
   updatedAt: Date;
 }
+
+export interface AdminUserEntity extends UserEntity {
+  cinemaName: string | null;
+}
+
+export interface CreateAdminUserRecordInput {
+  email: string;
+  passwordHash: string;
+  fullName: string;
+  phone: string | null;
+  role: AuthenticatedRole;
+  cinemaId: string | null;
+  isActive: boolean;
+  isEmailVerified: boolean;
+  lockedAt: Date | null;
+  now: Date;
+}
+
+export type CreateAdminUserRecordResult =
+  | { status: 'created'; user: AdminUserEntity }
+  | { status: 'email_conflict' }
+  | { status: 'cinema_not_found' };
+
+export type UpdateAdminUserRecordResult =
+  | { status: 'updated'; user: AdminUserEntity }
+  | { status: 'not_found' }
+  | { status: 'cinema_not_found' };
 
 export interface CreateUserWithVerificationTokenInput {
   email: string;
@@ -94,6 +124,17 @@ export interface AuthRepository {
     now: Date,
   ): Promise<boolean>;
   lockUserAccountAndRevokeSessions(userId: string, now: Date): Promise<UserEntity | null>;
+  listAdminUsers(
+    query: AdminUserListQuery,
+  ): Promise<{ items: AdminUserEntity[]; totalItems: number }>;
+  findAdminUserById(userId: string): Promise<AdminUserEntity | null>;
+  createAdminUser(input: CreateAdminUserRecordInput): Promise<CreateAdminUserRecordResult>;
+  updateAdminUser(
+    userId: string,
+    input: UpdateAdminUserRequest,
+    actorUserId: string,
+    now: Date,
+  ): Promise<UpdateAdminUserRecordResult>;
   createRefreshToken(input: CreateRefreshTokenInput): Promise<{ id: string }>;
   revokeRefreshTokenByHash(
     tokenHash: string,
@@ -116,6 +157,10 @@ interface UserRow {
   locked_at: Date | string | null;
   created_at: Date | string;
   updated_at: Date | string;
+}
+
+interface AdminUserRow extends UserRow {
+  cinema_name: string | null;
 }
 
 interface RefreshTokenRow {
@@ -160,6 +205,11 @@ const USER_COLUMNS = [
   'updated_at',
 ] satisfies readonly (keyof UserRow)[];
 
+const ADMIN_USER_SELECT_COLUMNS = [
+  ...USER_COLUMNS.map((col) => `users.${col}`),
+  'cinemas.name as cinema_name',
+] as const;
+
 const REFRESH_TOKEN_COLUMNS = [
   'id',
   'user_id',
@@ -197,6 +247,13 @@ function mapUserRow(row: UserRow): UserEntity {
     lockedAt: toNullableDate(row.locked_at),
     createdAt: toDate(row.created_at),
     updatedAt: toDate(row.updated_at),
+  };
+}
+
+function mapAdminUserRow(row: AdminUserRow): AdminUserEntity {
+  return {
+    ...mapUserRow(row),
+    cinemaName: row.cinema_name ?? null,
   };
 }
 
@@ -241,12 +298,20 @@ function sanitizeIpAddress(ipAddress: string | null): string | null {
   return isIP(candidate) !== 0 ? candidate : null;
 }
 
-function isUniqueViolation(err: unknown): boolean {
+function isPgErrorCode(err: unknown, code: string): boolean {
   if (typeof err !== 'object' || err === null) {
     return false;
   }
   const pgCode = (err as { code?: unknown }).code;
-  return pgCode === '23505';
+  return pgCode === code;
+}
+
+function isUniqueViolation(err: unknown): boolean {
+  return isPgErrorCode(err, '23505');
+}
+
+function isForeignKeyViolation(err: unknown): boolean {
+  return isPgErrorCode(err, '23503');
 }
 
 function buildRefreshTokenStore(
@@ -589,6 +654,197 @@ export function createKnexAuthRepository(db: Knex): AuthRepository {
 
         return mapUserRow(updated);
       });
+    },
+
+    async listAdminUsers(
+      query: AdminUserListQuery,
+    ): Promise<{ items: AdminUserEntity[]; totalItems: number }> {
+      const baseQuery = db<AdminUserRow>('users').leftJoin(
+        'cinemas',
+        'cinemas.id',
+        'users.cinema_id',
+      );
+
+      if (query.role !== undefined) {
+        baseQuery.where('users.role', query.role);
+      }
+      if (query.cinemaId !== undefined) {
+        baseQuery.where('users.cinema_id', query.cinemaId);
+      }
+      if (query.isActive !== undefined) {
+        baseQuery.where('users.is_active', query.isActive);
+      }
+      if (query.q !== undefined) {
+        const pattern = `%${escapeLikePattern(query.q)}%`;
+        baseQuery.where((qb) => {
+          qb.whereRaw("users.full_name ILIKE ? ESCAPE '\\'", [pattern])
+            .orWhereRaw("users.email ILIKE ? ESCAPE '\\'", [pattern])
+            .orWhereRaw("users.phone ILIKE ? ESCAPE '\\'", [pattern]);
+        });
+      }
+
+      const countRow = await baseQuery
+        .clone()
+        .count<{ count: string | number }>('users.id as count')
+        .first();
+      const totalItems = Number(countRow?.count ?? 0);
+
+      const sortColumn = ADMIN_USER_SORT_COLUMN_MAP[query.sortBy];
+      const offset = (query.page - 1) * query.pageSize;
+      const rows = (await baseQuery
+        .clone()
+        .select<AdminUserRow[]>([...ADMIN_USER_SELECT_COLUMNS])
+        .orderBy(sortColumn, query.sortOrder)
+        .orderBy('users.id', 'asc')
+        .limit(query.pageSize)
+        .offset(offset)) as AdminUserRow[];
+
+      return {
+        items: rows.map(mapAdminUserRow),
+        totalItems,
+      };
+    },
+
+    async findAdminUserById(userId: string): Promise<AdminUserEntity | null> {
+      const row = (await db<AdminUserRow>('users')
+        .leftJoin('cinemas', 'cinemas.id', 'users.cinema_id')
+        .select<AdminUserRow[]>([...ADMIN_USER_SELECT_COLUMNS])
+        .where('users.id', userId)
+        .first()) as AdminUserRow | undefined;
+
+      return row ? mapAdminUserRow(row) : null;
+    },
+
+    async createAdminUser(input: CreateAdminUserRecordInput): Promise<CreateAdminUserRecordResult> {
+      try {
+        return await db.transaction(async (trx) => {
+          let cinemaName: string | null = null;
+          if (input.cinemaId !== null) {
+            const cinema = await trx<{ id: string; name: string }>('cinemas')
+              .select('id', 'name')
+              .where({ id: input.cinemaId })
+              .first();
+            if (!cinema) {
+              return { status: 'cinema_not_found' } as const;
+            }
+            cinemaName = cinema.name;
+          }
+
+          const [createdRow] = await trx<UserRow>('users')
+            .insert({
+              email: input.email.trim().toLowerCase(),
+              password_hash: input.passwordHash,
+              full_name: input.fullName,
+              phone: input.phone,
+              role: input.role,
+              cinema_id: input.cinemaId,
+              is_email_verified: input.isEmailVerified,
+              is_active: input.isActive,
+              locked_at: input.lockedAt,
+              created_at: input.now,
+              updated_at: input.now,
+            })
+            .returning(USER_COLUMNS);
+
+          if (!createdRow) {
+            throw new Error('Failed to create user record');
+          }
+
+          return {
+            status: 'created',
+            user: {
+              ...mapUserRow(createdRow),
+              cinemaName,
+            },
+          } as const;
+        });
+      } catch (err) {
+        if (isUniqueViolation(err)) {
+          return { status: 'email_conflict' };
+        }
+        if (isForeignKeyViolation(err)) {
+          return { status: 'cinema_not_found' };
+        }
+        throw err;
+      }
+    },
+
+    async updateAdminUser(
+      userId: string,
+      input: UpdateAdminUserRequest,
+      actorUserId: string,
+      now: Date,
+    ): Promise<UpdateAdminUserRecordResult> {
+      try {
+        return await db.transaction(async (trx) => {
+          const existingRow = (await trx<UserRow>('users')
+            .select<UserRow[]>([...USER_COLUMNS])
+            .where({ id: userId })
+            .forUpdate()
+            .first()) as UserRow | undefined;
+
+          if (!existingRow) {
+            return { status: 'not_found' } as const;
+          }
+
+          const resolved = resolveAdminUserUpdate(mapUserRow(existingRow), input, actorUserId, now);
+
+          let cinemaName: string | null = null;
+          if (resolved.cinemaId !== null) {
+            const cinema = await trx<{ id: string; name: string }>('cinemas')
+              .select('id', 'name')
+              .where({ id: resolved.cinemaId })
+              .first();
+            if (!cinema) {
+              return { status: 'cinema_not_found' } as const;
+            }
+            cinemaName = cinema.name;
+          }
+
+          const updateFields: Record<string, unknown> = {
+            role: resolved.role,
+            cinema_id: resolved.cinemaId,
+            is_active: resolved.isActive,
+            locked_at: resolved.lockedAt,
+            updated_at: now,
+          };
+          if (resolved.fullName !== undefined) {
+            updateFields.full_name = resolved.fullName;
+          }
+          if (resolved.phone !== undefined) {
+            updateFields.phone = resolved.phone;
+          }
+
+          const [updatedRow] = await trx<UserRow>('users')
+            .where({ id: userId })
+            .update(updateFields)
+            .returning(USER_COLUMNS);
+
+          if (!updatedRow) {
+            return { status: 'not_found' } as const;
+          }
+
+          if (resolved.shouldRevokeSessions) {
+            await trx('refresh_tokens').where({ user_id: userId }).whereNull('revoked_at').update({
+              revoked_at: now,
+              revoked_reason: 'account_locked',
+            });
+          }
+
+          return {
+            status: 'updated',
+            user: {
+              ...mapUserRow(updatedRow),
+              cinemaName,
+            },
+          } as const;
+        });
+      } catch (err) {
+        if (isForeignKeyViolation(err)) {
+          return { status: 'cinema_not_found' };
+        }
+        throw err;
+      }
     },
 
     async createRefreshToken(input: CreateRefreshTokenInput): Promise<{ id: string }> {

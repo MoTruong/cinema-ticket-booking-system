@@ -28,6 +28,7 @@ import {
   type SeatHoldsShowtimesRepository,
 } from './repositories/seat-holds-showtimes.js';
 import { createAdminCatalogRouter } from './routes/admin-catalog.js';
+import { createAdminUsersRouter } from './routes/admin-users.js';
 import { createAuthRouter, type AuthRateLimitConfig } from './routes/auth.js';
 import { createBookingsRouter } from './routes/bookings.js';
 import { createHealthRouter, type HealthDatabase } from './routes/health.js';
@@ -149,6 +150,17 @@ export function createApp(options: CreateAppOptions): Express {
         rateLimits: options.authRateLimits,
         bcryptRounds: options.authBcryptRounds,
         now: options.authClock,
+      }),
+    );
+    app.use(
+      '/api/v1/users',
+      createAdminUsersRouter({
+        authConfig: options.authConfig,
+        repository: authRepository,
+        ...(options.authBcryptRounds !== undefined
+          ? { bcryptRounds: options.authBcryptRounds }
+          : {}),
+        ...(options.authClock !== undefined ? { now: options.authClock } : {}),
       }),
     );
   }
