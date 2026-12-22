@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AdminUserListQuerySchema,
+  AdminUserSchema,
   AuthTokenResponseSchema,
   AuthUserSchema,
+  CreateAdminUserRequestSchema,
   EmailSchema,
   ErrorResponseSchema,
   HealthResponseSchema,
@@ -11,6 +14,7 @@ import {
   PaginationQuerySchema,
   PhoneSchema,
   RegisterRequestSchema,
+  UpdateAdminUserRequestSchema,
   UpdateProfileRequestSchema,
   UuidSchema,
   VndAmountSchema,
@@ -218,5 +222,122 @@ describe('Common primitives and Auth schemas', () => {
         requestId: 'req-123',
       }).success,
     ).toBe(true);
+  });
+
+  it('validates AdminUserSchema, omits credential hashes, and enforces role-cinema scope', () => {
+    const validStaff = AdminUserSchema.parse({
+      id: VALID_UUID,
+      email: 'staff@example.com',
+      fullName: 'Staff One',
+      phone: '0901234567',
+      role: 'staff',
+      cinemaId: CINEMA_UUID,
+      cinemaName: 'AURA Làng Đại Học',
+      isEmailVerified: true,
+      isActive: true,
+      lockedAt: null,
+      createdAt: NOW_ISO,
+      updatedAt: NOW_ISO,
+      passwordHash: '$2b$10$secret',
+      tokenHash: 'secret_hash',
+    });
+    expect('passwordHash' in validStaff).toBe(false);
+    expect('tokenHash' in validStaff).toBe(false);
+
+    expect(
+      AdminUserSchema.safeParse({
+        ...validStaff,
+        role: 'manager',
+        cinemaId: null,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      AdminUserSchema.safeParse({
+        ...validStaff,
+        role: 'customer',
+        cinemaId: CINEMA_UUID,
+      }).success,
+    ).toBe(false);
+  });
+
+  it('validates AdminUserListQuerySchema filters, pagination bounds, and whitelisted sort fields', () => {
+    expect(AdminUserListQuerySchema.parse({})).toEqual({
+      page: 1,
+      pageSize: 20,
+      sortBy: 'createdAt',
+      sortOrder: 'desc',
+    });
+
+    expect(
+      AdminUserListQuerySchema.parse({
+        page: '2',
+        pageSize: '50',
+        role: 'staff',
+        cinemaId: CINEMA_UUID,
+        isActive: 'false',
+        q: '  nguyen  ',
+        sortBy: 'fullName',
+        sortOrder: 'asc',
+      }),
+    ).toEqual({
+      page: 2,
+      pageSize: 50,
+      role: 'staff',
+      cinemaId: CINEMA_UUID,
+      isActive: false,
+      q: 'nguyen',
+      sortBy: 'fullName',
+      sortOrder: 'asc',
+    });
+
+    expect(AdminUserListQuerySchema.safeParse({ pageSize: 101 }).success).toBe(false);
+    expect(AdminUserListQuerySchema.safeParse({ sortBy: 'passwordHash' }).success).toBe(false);
+  });
+
+  it('validates CreateAdminUserRequestSchema and UpdateAdminUserRequestSchema role-cinema rules', () => {
+    expect(
+      CreateAdminUserRequestSchema.parse({
+        email: 'staff@example.com',
+        password: 'StrongPassword1!',
+        fullName: 'Staff User',
+        role: 'staff',
+        cinemaId: CINEMA_UUID,
+      }),
+    ).toMatchObject({
+      role: 'staff',
+      cinemaId: CINEMA_UUID,
+      isActive: true,
+      isEmailVerified: true,
+    });
+
+    expect(
+      CreateAdminUserRequestSchema.safeParse({
+        email: 'staff@example.com',
+        password: 'StrongPassword1!',
+        fullName: 'Staff User',
+        role: 'staff',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      CreateAdminUserRequestSchema.safeParse({
+        email: 'admin@example.com',
+        password: 'StrongPassword1!',
+        fullName: 'Admin User',
+        role: 'admin',
+        cinemaId: CINEMA_UUID,
+      }).success,
+    ).toBe(false);
+
+    expect(UpdateAdminUserRequestSchema.safeParse({}).success).toBe(false);
+    expect(
+      UpdateAdminUserRequestSchema.safeParse({ role: 'manager', cinemaId: null }).success,
+    ).toBe(false);
+    expect(
+      UpdateAdminUserRequestSchema.safeParse({ role: 'customer', cinemaId: CINEMA_UUID }).success,
+    ).toBe(false);
+    expect(UpdateAdminUserRequestSchema.safeParse({ isActive: false }).success).toBe(true);
+    expect(UpdateAdminUserRequestSchema.safeParse({ cinemaId: CINEMA_UUID }).success).toBe(true);
   });
 });
