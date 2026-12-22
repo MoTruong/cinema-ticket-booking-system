@@ -214,6 +214,8 @@ describe('Bookings and Reports schemas', () => {
         summary: {
           totalBookings: 10,
           totalTicketsSold: 25,
+          totalSeatsRevenueVnd: 2000000,
+          totalConcessionsRevenueVnd: 500000,
           totalRevenueVnd: 2500000,
         },
         buckets: [
@@ -229,6 +231,36 @@ describe('Bookings and Reports schemas', () => {
         ],
       }).success,
     ).toBe(true);
+
+    expect(
+      RevenueReportResponseSchema.safeParse({
+        from: '2026-12-01',
+        to: '2026-12-31',
+        groupBy: 'day',
+        summary: {
+          totalBookings: 10,
+          totalTicketsSold: 25,
+          totalRevenueVnd: 2500000,
+        },
+        buckets: [],
+      }).success,
+    ).toBe(false);
+
+    expect(
+      RevenueReportResponseSchema.safeParse({
+        from: '2026-12-01',
+        to: '2026-12-31',
+        groupBy: 'day',
+        summary: {
+          totalBookings: 10,
+          totalTicketsSold: 25,
+          totalSeatsRevenueVnd: -100,
+          totalConcessionsRevenueVnd: 0,
+          totalRevenueVnd: 2500000,
+        },
+        buckets: [],
+      }).success,
+    ).toBe(false);
 
     expect(
       OccupancyReportResponseSchema.safeParse({
