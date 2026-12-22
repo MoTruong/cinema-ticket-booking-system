@@ -4585,25 +4585,7 @@ components:
           description: Aggregation dimension for revenue report
           example: day
         summary:
-          type: object
-          properties:
-            totalBookings:
-              type: integer
-              minimum: 0
-              example: 120
-            totalTicketsSold:
-              type: integer
-              minimum: 0
-              example: 290
-            totalRevenueVnd:
-              type: integer
-              minimum: 0
-              description: Monetary amount in integer VND
-              example: 95000
-          required:
-            - totalBookings
-            - totalTicketsSold
-            - totalRevenueVnd
+          $ref: '#/components/schemas/RevenueReportSummary'
         buckets:
           type: array
           items:
@@ -4614,6 +4596,38 @@ components:
         - groupBy
         - summary
         - buckets
+    RevenueReportSummary:
+      type: object
+      properties:
+        totalBookings:
+          type: integer
+          minimum: 0
+          example: 120
+        totalTicketsSold:
+          type: integer
+          minimum: 0
+          example: 290
+        totalSeatsRevenueVnd:
+          type: integer
+          minimum: 0
+          description: Monetary amount in integer VND
+          example: 95000
+        totalConcessionsRevenueVnd:
+          type: integer
+          minimum: 0
+          description: Monetary amount in integer VND
+          example: 95000
+        totalRevenueVnd:
+          type: integer
+          minimum: 0
+          description: Monetary amount in integer VND
+          example: 95000
+      required:
+        - totalBookings
+        - totalTicketsSold
+        - totalSeatsRevenueVnd
+        - totalConcessionsRevenueVnd
+        - totalRevenueVnd
     RevenueReportBucket:
       type: object
       properties:
