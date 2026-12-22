@@ -425,6 +425,220 @@
         },
         "required": ["currentPassword", "newPassword"]
       },
+      "PaginatedAdminUsersResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminUser"
+            }
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/PaginationMeta"
+          }
+        },
+        "required": ["data", "pagination"]
+      },
+      "AdminUser": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID identifier",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 255,
+            "format": "email",
+            "description": "Email address",
+            "example": "customer@example.com"
+          },
+          "fullName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 150,
+            "example": "Tran Thi Staff"
+          },
+          "phone": {
+            "type": ["string", "null"],
+            "pattern": "^[+0-9\\s-]{8,20}$",
+            "description": "Contact phone number",
+            "example": "0901234567"
+          },
+          "role": {
+            "type": "string",
+            "enum": ["customer", "staff", "manager", "admin"],
+            "description": "Database-backed authenticated user role",
+            "example": "customer"
+          },
+          "cinemaId": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "UUID identifier",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "cinemaName": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 150,
+            "example": "AURA Làng Đại Học"
+          },
+          "isEmailVerified": {
+            "type": "boolean",
+            "example": true
+          },
+          "isActive": {
+            "type": "boolean",
+            "example": true
+          },
+          "lockedAt": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "ISO 8601 timestamp",
+            "example": "2026-12-20T12:30:00Z"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 timestamp",
+            "example": "2026-12-20T12:30:00Z"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 timestamp",
+            "example": "2026-12-20T12:30:00Z"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "fullName",
+          "phone",
+          "role",
+          "cinemaId",
+          "cinemaName",
+          "isEmailVerified",
+          "isActive",
+          "lockedAt",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "PaginationMeta": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "example": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "example": 20
+          },
+          "totalItems": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 42
+          },
+          "totalPages": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 3
+          }
+        },
+        "required": ["page", "pageSize", "totalItems", "totalPages"]
+      },
+      "CreateAdminUserRequest": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 255,
+            "format": "email",
+            "description": "Email address",
+            "example": "customer@example.com"
+          },
+          "password": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 128,
+            "description": "User password (8-128 characters, never returned in responses)",
+            "example": "CinemaPass123!"
+          },
+          "fullName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 150,
+            "example": "Tran Thi Staff"
+          },
+          "phone": {
+            "type": ["string", "null"],
+            "pattern": "^[+0-9\\s-]{8,20}$",
+            "description": "Contact phone number",
+            "example": "0901234567"
+          },
+          "role": {
+            "type": "string",
+            "enum": ["customer", "staff", "manager", "admin"],
+            "description": "Database-backed authenticated user role",
+            "example": "customer"
+          },
+          "cinemaId": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "default": null,
+            "description": "UUID identifier",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "isActive": {
+            "type": "boolean",
+            "default": true
+          },
+          "isEmailVerified": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "required": ["email", "password", "fullName", "role"]
+      },
+      "UpdateAdminUserRequest": {
+        "type": "object",
+        "properties": {
+          "fullName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 150
+          },
+          "phone": {
+            "type": ["string", "null"],
+            "pattern": "^[+0-9\\s-]{8,20}$",
+            "description": "Contact phone number",
+            "example": "0901234567"
+          },
+          "role": {
+            "type": "string",
+            "enum": ["customer", "staff", "manager", "admin"],
+            "description": "Database-backed authenticated user role",
+            "example": "customer"
+          },
+          "cinemaId": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "UUID identifier",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "isActive": {
+            "type": "boolean"
+          }
+        }
+      },
       "PaginatedCinemasResponse": {
         "type": "object",
         "properties": {
@@ -509,33 +723,6 @@
           "createdAt",
           "updatedAt"
         ]
-      },
-      "PaginationMeta": {
-        "type": "object",
-        "properties": {
-          "page": {
-            "type": "integer",
-            "minimum": 1,
-            "example": 1
-          },
-          "pageSize": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 100,
-            "example": 20
-          },
-          "totalItems": {
-            "type": "integer",
-            "minimum": 0,
-            "example": 42
-          },
-          "totalPages": {
-            "type": "integer",
-            "minimum": 0,
-            "example": 3
-          }
-        },
-        "required": ["page", "pageSize", "totalItems", "totalPages"]
       },
       "CreateCinemaRequest": {
         "type": "object",
@@ -3379,6 +3566,423 @@
           },
           "401": {
             "description": "Current password is incorrect or token missing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/users": {
+      "get": {
+        "operationId": "listUsers",
+        "tags": ["Auth"],
+        "summary": "List users with filters, search, sorting, and pagination (Admin)",
+        "description": "Retrieve paginated user accounts filtered by role, cinemaId, active status, or search keyword.",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "description": "1-based page number",
+              "example": 1
+            },
+            "required": false,
+            "description": "1-based page number",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "description": "Number of items per page (max 100)",
+              "example": 20
+            },
+            "required": false,
+            "description": "Number of items per page (max 100)",
+            "name": "pageSize",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["customer", "staff", "manager", "admin"],
+              "description": "Database-backed authenticated user role",
+              "example": "customer"
+            },
+            "required": false,
+            "description": "Database-backed authenticated user role",
+            "name": "role",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "UUID identifier",
+              "example": "550e8400-e29b-41d4-a716-446655440000"
+            },
+            "required": false,
+            "description": "UUID identifier",
+            "name": "cinemaId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "boolean",
+              "description": "Boolean query flag (true/false)",
+              "example": true
+            },
+            "required": false,
+            "description": "Boolean query flag (true/false)",
+            "name": "isActive",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 150,
+              "description": "Case-insensitive search across fullName, email, or phone",
+              "example": "staff"
+            },
+            "required": false,
+            "description": "Case-insensitive search across fullName, email, or phone",
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["createdAt", "fullName", "email", "role"],
+              "default": "createdAt",
+              "description": "Allowed sort column whitelist for admin user queries",
+              "example": "createdAt"
+            },
+            "required": false,
+            "description": "Allowed sort column whitelist for admin user queries",
+            "name": "sortBy",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["asc", "desc"],
+              "default": "desc",
+              "description": "Sort direction",
+              "example": "desc"
+            },
+            "required": false,
+            "description": "Sort direction",
+            "name": "sortOrder",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated list of user accounts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedAdminUsersResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid user list query parameters.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin role required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createUser",
+        "tags": ["Auth"],
+        "summary": "Create a user account and assign role/cinema (Admin)",
+        "description": "Create a user account for any role. Staff and manager accounts require an existing cinemaId; customer and admin accounts require cinemaId = null.",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAdminUserRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "User account created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUser"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid user payload or role/cinema scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin role required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Referenced cinema not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Email is already registered.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/users/{userId}": {
+      "get": {
+        "operationId": "getUserById",
+        "tags": ["Auth"],
+        "summary": "Get user account details (Admin)",
+        "description": "Fetch a single user account and assigned cinema metadata by UUID.",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "UUID identifier",
+              "example": "550e8400-e29b-41d4-a716-446655440000"
+            },
+            "required": true,
+            "description": "UUID identifier",
+            "name": "userId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "User account details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUser"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid userId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin role required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "User not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateUser",
+        "tags": ["Auth"],
+        "summary": "Update user role, cinema assignment, or lock status (Admin)",
+        "description": "Update a user account. Enforces staff/manager cinema scope, prevents admin self-lock or self-demotion, and revokes active refresh tokens when locking.",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "UUID identifier",
+              "example": "550e8400-e29b-41d4-a716-446655440000"
+            },
+            "required": true,
+            "description": "UUID identifier",
+            "name": "userId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAdminUserRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "User account updated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUser"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid user update payload or role/cinema scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin role required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "User or referenced cinema not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Admin self-lock or self-demotion is forbidden.",
             "content": {
               "application/json": {
                 "schema": {

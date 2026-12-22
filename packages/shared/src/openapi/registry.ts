@@ -1,6 +1,9 @@
 import { OpenAPIRegistry, type ResponseConfig } from '@asteasolutions/zod-to-openapi';
 import {
+  AdminUserListQuerySchema,
+  AdminUserSchema,
   AuthTokenResponseSchema,
+  AuthUserSchema,
   BookingCodeSchema,
   BookingListQuerySchema,
   BookingSchema,
@@ -11,6 +14,7 @@ import {
   CinemaListQuerySchema,
   CinemaSchema,
   ConcessionItemSchema,
+  CreateAdminUserRequestSchema,
   CreateBookingRequestSchema,
   CreateBookingResponseSchema,
   CreateCinemaRequestSchema,
@@ -33,6 +37,7 @@ import {
   MovieListQuerySchema,
   MovieSchema,
   OccupancyReportResponseSchema,
+  PaginatedAdminUsersResponseSchema,
   PaginatedBookingsResponseSchema,
   PaginatedCinemasResponseSchema,
   PaginatedMoviesResponseSchema,
@@ -54,11 +59,11 @@ import {
   ShowtimeListQuerySchema,
   ShowtimeSchema,
   ShowtimeSeatMapResponseSchema,
+  UpdateAdminUserRequestSchema,
   UpdateCinemaRequestSchema,
   UpdateMovieRequestSchema,
   UpdateProfileRequestSchema,
   UpdateShowtimeStatusRequestSchema,
-  AuthUserSchema,
   UuidSchema,
   VerifyEmailRequestSchema,
 } from '../schemas/index.js';
@@ -340,6 +345,106 @@ export function createOpenApiRegistry(): OpenAPIRegistry {
       },
       400: errorResponse('Invalid password payload.'),
       401: errorResponse('Current password is incorrect or token missing.'),
+    },
+  });
+
+  // ---------------------------------------------------------------------------
+  // Admin User & RBAC Management
+  // ---------------------------------------------------------------------------
+  registry.registerPath({
+    method: 'get',
+    path: '/api/v1/users',
+    operationId: 'listUsers',
+    tags: ['Auth'],
+    summary: 'List users with filters, search, sorting, and pagination (Admin)',
+    description:
+      'Retrieve paginated user accounts filtered by role, cinemaId, active status, or search keyword.',
+    security: BEARER_SECURITY,
+    request: {
+      query: AdminUserListQuerySchema,
+    },
+    responses: {
+      200: {
+        description: 'Paginated list of user accounts.',
+        content: jsonContent(PaginatedAdminUsersResponseSchema),
+      },
+      400: errorResponse('Invalid user list query parameters.'),
+      401: errorResponse('Authentication required.'),
+      403: errorResponse('Admin role required.'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/users',
+    operationId: 'createUser',
+    tags: ['Auth'],
+    summary: 'Create a user account and assign role/cinema (Admin)',
+    description:
+      'Create a user account for any role. Staff and manager accounts require an existing cinemaId; customer and admin accounts require cinemaId = null.',
+    security: BEARER_SECURITY,
+    request: {
+      body: { required: true, content: jsonContent(CreateAdminUserRequestSchema) },
+    },
+    responses: {
+      201: {
+        description: 'User account created.',
+        content: jsonContent(AdminUserSchema),
+      },
+      400: errorResponse('Invalid user payload or role/cinema scope.'),
+      401: errorResponse('Authentication required.'),
+      403: errorResponse('Admin role required.'),
+      404: errorResponse('Referenced cinema not found.'),
+      409: errorResponse('Email is already registered.'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/v1/users/{userId}',
+    operationId: 'getUserById',
+    tags: ['Auth'],
+    summary: 'Get user account details (Admin)',
+    description: 'Fetch a single user account and assigned cinema metadata by UUID.',
+    security: BEARER_SECURITY,
+    request: {
+      params: z.object({ userId: UuidSchema }),
+    },
+    responses: {
+      200: {
+        description: 'User account details.',
+        content: jsonContent(AdminUserSchema),
+      },
+      400: errorResponse('Invalid userId.'),
+      401: errorResponse('Authentication required.'),
+      403: errorResponse('Admin role required.'),
+      404: errorResponse('User not found.'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'patch',
+    path: '/api/v1/users/{userId}',
+    operationId: 'updateUser',
+    tags: ['Auth'],
+    summary: 'Update user role, cinema assignment, or lock status (Admin)',
+    description:
+      'Update a user account. Enforces staff/manager cinema scope, prevents admin self-lock or self-demotion, and revokes active refresh tokens when locking.',
+    security: BEARER_SECURITY,
+    request: {
+      params: z.object({ userId: UuidSchema }),
+      body: { required: true, content: jsonContent(UpdateAdminUserRequestSchema) },
+    },
+    responses: {
+      200: {
+        description: 'User account updated.',
+        content: jsonContent(AdminUserSchema),
+      },
+      400: errorResponse('Invalid user update payload or role/cinema scope.'),
+      401: errorResponse('Authentication required.'),
+      403: errorResponse('Admin role required.'),
+      404: errorResponse('User or referenced cinema not found.'),
+      409: errorResponse('Admin self-lock or self-demotion is forbidden.'),
     },
   });
 
