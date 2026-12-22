@@ -18,9 +18,11 @@ import { createKnexBookingsRepository, type BookingsRepository } from './reposit
 import {
   createKnexAdminCatalogRepository,
   createKnexPublicCatalogRepositories,
+  createKnexReportsRepository,
   createKnexShareRepository,
   type AdminCatalogRepository,
   type PublicCatalogRepositories,
+  type ReportsRepository,
   type ShareRepository,
 } from './repositories/index.js';
 import {
@@ -32,6 +34,7 @@ import { createAuthRouter, type AuthRateLimitConfig } from './routes/auth.js';
 import { createBookingsRouter } from './routes/bookings.js';
 import { createHealthRouter, type HealthDatabase } from './routes/health.js';
 import { createPublicCatalogRouter } from './routes/public-catalog.js';
+import { createReportsRouter } from './routes/reports.js';
 import { createSeatHoldsRouter } from './routes/seat-holds.js';
 import { createShareRouter } from './routes/share.js';
 import { createShowtimeOpsRouter } from './routes/showtime-ops.js';
@@ -56,6 +59,7 @@ export interface CreateAppOptions {
   seatHoldPolicy?: SeatHoldPolicyConfig;
   bookingsRepo?: BookingsRepository;
   bookingPolicy?: BookingPolicyConfig;
+  reportsRepo?: ReportsRepository;
   paymentClient?: PaymentClient;
   paymentWebhookConfig?: PaymentWebhookConfig;
   openApiDocument?: OpenApiDocument;
@@ -228,6 +232,21 @@ export function createApp(options: CreateAppOptions): Express {
         }),
       );
     }
+  }
+
+  const reportsRepo =
+    options.reportsRepo ??
+    (options.database && isKnexClient(options.database)
+      ? createKnexReportsRepository(options.database)
+      : undefined);
+
+  if (reportsRepo) {
+    app.use(
+      '/api/v1/reports',
+      createReportsRouter(reportsRepo, {
+        ...(options.authConfig ? { authConfig: options.authConfig } : {}),
+      }),
+    );
   }
 
   options.registerRoutes?.(app);

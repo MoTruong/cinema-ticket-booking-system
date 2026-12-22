@@ -12,7 +12,8 @@ Data-access layer built on Knex 3 (`cinema_api` PostgreSQL 17) using parameteriz
 - `showtimes.ts`: `createKnexShowtimesRepository` — paginated showtimes (`cinemaId`, `movieId`, Vietnam `date`, `format`, `timeSlot`, `status`, `SHOWTIME_SORT_COLUMN_MAP`) with batched `minPriceVnd` resolution, showtime detail, active pricing rules, and active concessions.
 - `seat-holds-showtimes.ts`: `createKnexSeatHoldsShowtimesRepository` — real-time seat map (`available`/`held`/`booked`), atomic seat holds (`SELECT ... FOR UPDATE`, `INSERT ... ON CONFLICT`, couple/orphan checks, anti-ghost caps), hold release, non-overlapping showtime scheduling (`23P01`), and lifecycle transitions (`cancelled` clears holds).
 - `bookings.ts`: `createKnexBookingsRepository` — transactional `pending_payment` booking creation from active holds with server-side pricing, batched booking listing, anti-IDOR detail reads, masked guest ticket lookup, policy-enforced cancellation, and atomic `processed_webhook_events` payment webhook handling.
-- `index.ts`: `createKnexPublicCatalogRepositories`, `createKnexAdminCatalogRepository`, and `createKnexShareRepository` exports.
+- `reports.ts`: `createKnexReportsRepository` — CTE-based revenue and ticket sales aggregation in `Asia/Ho_Chi_Minh` timezone without concession row multiplication.
+- `index.ts`: `createKnexPublicCatalogRepositories`, `createKnexAdminCatalogRepository`, `createKnexShareRepository`, and `createKnexReportsRepository` exports.
 
 ## Related Tables
 
