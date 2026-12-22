@@ -4,7 +4,6 @@ import { ChevronLeft, ChevronRight, Loader2, Plus, Search } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { useDebouncedValue } from '@/hooks/use-catalog';
 import { cn } from '@/lib/utils';
 
 export const PAGE_SIZES = [5, 10, 20] as const;
@@ -91,7 +90,7 @@ export function AdminTable<T>({
   const { q, page, pageSize } = readTableQuery(params);
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
-  function update(next: Record<string, string>) {
+  function update(next: Record<string, string>, replace = false) {
     setParams(
       (prev) => {
         const p = new URLSearchParams(prev);
@@ -101,21 +100,25 @@ export function AdminTable<T>({
         }
         return p;
       },
-      { replace: true },
+      { replace },
     );
   }
 
-  // local text + debounce: writing the URL per keystroke would re-run route loaders and refetch each key
+  // Keep the input in sync when browser history or another link changes ?q=.
   const [text, setText] = useState(q);
-  const debouncedText = useDebouncedValue(text.trim(), 300);
   useEffect(() => {
-    if (debouncedText !== q) update({ q: debouncedText, page: '' });
-  }, [debouncedText]);
+    setText(q);
+  }, [q]);
+  useEffect(() => {
+    if (text.trim() === q) return;
+    const timer = setTimeout(() => update({ q: text.trim(), page: '' }, true), 300);
+    return () => clearTimeout(timer);
+  }, [text, q]);
 
   // a stale ?page= past the end (bookmark, rows deleted) jumps to the last real page
   useEffect(() => {
     if (!isLoading && !isError && total > 0 && page > totalPages) {
-      update({ page: String(totalPages) });
+      update({ page: String(totalPages) }, true);
     }
   }, [isLoading, isError, total, page, totalPages]);
 
