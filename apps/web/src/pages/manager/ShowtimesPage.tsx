@@ -89,8 +89,9 @@ function CreateShowtimeDialog({
   const screensQuery = useCinemaScreensQuery(effectiveCinemaId);
   const activeScreens = (screensQuery.data ?? []).filter((s) => s.isActive);
   const selectedScreen = activeScreens.find((s) => s.id === screenId);
-  const availableFormats: readonly ScreenFormat[] =
-    selectedScreen?.supportedFormats.length ? selectedScreen.supportedFormats : SCREEN_FORMATS;
+  const availableFormats: readonly ScreenFormat[] = selectedScreen?.supportedFormats.length
+    ? selectedScreen.supportedFormats
+    : SCREEN_FORMATS;
 
   // Reset cinemaId when dialog opens or lockedCinemaId changes
   useEffect(() => {
