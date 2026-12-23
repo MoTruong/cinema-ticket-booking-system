@@ -7,6 +7,8 @@ export const MIN_JWT_SECRET_BYTES = 32;
 export const DEFAULT_REFRESH_TOKEN_TTL_DAYS = 7;
 export const DEFAULT_REFRESH_COOKIE_NAME = 'ctbs_refresh_token';
 export const DEFAULT_REFRESH_COOKIE_PATH = '/api/v1/auth';
+export const AUTH_COOKIE_SAME_SITE_VALUES = ['strict', 'lax', 'none'] as const;
+export type AuthCookieSameSite = (typeof AUTH_COOKIE_SAME_SITE_VALUES)[number];
 
 export interface AuthConfig {
   nodeEnv: string;
@@ -18,6 +20,7 @@ export interface AuthConfig {
   cookieName: string;
   cookiePath: string;
   cookieSecure: boolean;
+  cookieSameSite: AuthCookieSameSite;
   allowedOrigins: string[];
 }
 
@@ -120,6 +123,24 @@ export function loadAuthConfig(env: EnvMap = process.env): AuthConfig {
     throw new Error('Invalid environment variable AUTH_COOKIE_SECURE: must be true in production');
   }
 
+  const rawSameSite = env.AUTH_COOKIE_SAME_SITE?.trim().toLowerCase();
+  const cookieSameSite: AuthCookieSameSite =
+    rawSameSite === undefined || rawSameSite === ''
+      ? 'strict'
+      : (AUTH_COOKIE_SAME_SITE_VALUES as readonly string[]).includes(rawSameSite)
+        ? (rawSameSite as AuthCookieSameSite)
+        : (() => {
+            throw new Error(
+              'Invalid environment variable AUTH_COOKIE_SAME_SITE: must be "strict", "lax", or "none"',
+            );
+          })();
+
+  if (cookieSameSite === 'none' && !cookieSecure) {
+    throw new Error(
+      'Invalid environment variable AUTH_COOKIE_SAME_SITE: "none" requires AUTH_COOKIE_SECURE=true',
+    );
+  }
+
   const allowedOrigins = parseAllowedOrigins(env.CORS_ORIGIN, nodeEnv);
 
   return {
@@ -132,18 +153,19 @@ export function loadAuthConfig(env: EnvMap = process.env): AuthConfig {
     cookieName,
     cookiePath,
     cookieSecure,
+    cookieSameSite,
     allowedOrigins,
   };
 }
 
 /**
- * Cookie attributes for issuing a rotated HttpOnly/SameSite=Strict refresh token.
+ * Cookie attributes for issuing a rotated HttpOnly refresh token.
  */
 export function buildRefreshCookieOptions(config: AuthConfig): CookieOptions {
   return {
     httpOnly: true,
     secure: config.cookieSecure,
-    sameSite: 'strict',
+    sameSite: config.cookieSameSite,
     path: config.cookiePath,
     maxAge: config.refreshTokenTtlDays * 24 * 60 * 60 * 1000,
   };
@@ -156,7 +178,7 @@ export function buildClearRefreshCookieOptions(config: AuthConfig): CookieOption
   return {
     httpOnly: true,
     secure: config.cookieSecure,
-    sameSite: 'strict',
+    sameSite: config.cookieSameSite,
     path: config.cookiePath,
   };
 }

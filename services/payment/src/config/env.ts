@@ -113,7 +113,12 @@ const paymentEnvSchema = z
 
 /** Parse security-sensitive runtime configuration and fail closed on invalid values. */
 export function parsePaymentEnv(env: Record<string, string | undefined> = process.env): PaymentEnv {
-  const result = paymentEnvSchema.safeParse(env);
+  const effectiveEnv =
+    emptyToUndefined(env.PAYMENT_PORT) === undefined && emptyToUndefined(env.PORT) !== undefined
+      ? { ...env, PAYMENT_PORT: env.PORT }
+      : env;
+
+  const result = paymentEnvSchema.safeParse(effectiveEnv);
   if (!result.success) {
     const details = result.error.issues
       .map((issue) => `${issue.path.join('.') || 'env'}: ${issue.message}`)

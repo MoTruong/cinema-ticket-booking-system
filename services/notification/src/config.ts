@@ -30,7 +30,13 @@ const schema = z
   });
 
 export function parseNotificationEnv(input: NodeJS.ProcessEnv = process.env) {
-  const result = schema.safeParse(input);
+  const hasNotificationPort =
+    typeof input.NOTIFICATION_PORT === 'string' && input.NOTIFICATION_PORT.trim().length > 0;
+  const hasFallbackPort = typeof input.PORT === 'string' && input.PORT.trim().length > 0;
+  const effectiveInput =
+    !hasNotificationPort && hasFallbackPort ? { ...input, NOTIFICATION_PORT: input.PORT } : input;
+
+  const result = schema.safeParse(effectiveInput);
   if (!result.success) {
     const fields = result.error.issues.map(({ path }) => path.join('/'));
     throw new Error(`Invalid Notification environment: ${fields.join(', ')}`);
