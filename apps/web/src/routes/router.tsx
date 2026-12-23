@@ -1,4 +1,4 @@
-import { createBrowserRouter, Navigate } from 'react-router';
+import { createBrowserRouter, Navigate, type RouteObject } from 'react-router';
 import { AUTH_VIEWS, AuthRedirect } from '@/components/auth/AuthModal';
 import { MainLayout, type FullBleedHandle } from '@/layouts/MainLayout';
 import { RootLayout } from '@/layouts/RootLayout';
@@ -6,8 +6,8 @@ import { createPlaceholderComponent } from '@/pages/PlaceholderPage';
 import { RouteErrorPage } from '@/pages/RouteErrorPage';
 import { guestOnlyLoader, requireAuthLoader, rootAuthLoader } from '@/routes/loaders';
 
-/** Application Data Router using React Router 8 nested route objects, loaders, and lazy chunks. */
-export const router = createBrowserRouter([
+/** Application route tree shared by createBrowserRouter and memory-router tests. */
+export const routes: RouteObject[] = [
   {
     id: 'root',
     path: '/',
@@ -170,6 +170,78 @@ export const router = createBrowserRouter([
             }),
           },
           {
+            path: 'cinemas',
+            lazy: async () => ({
+              Component: createPlaceholderComponent(
+                'Quản lý cụm rạp',
+                'Danh sách và cấu hình cụm rạp toàn hệ thống (Sprint 3).',
+              ),
+            }),
+          },
+          {
+            path: 'cinemas/:cinemaId/rooms',
+            lazy: async () => ({
+              Component: createPlaceholderComponent(
+                'Phòng chiếu & Sơ đồ ghế',
+                'Quản lý phòng chiếu và sơ đồ ghế theo cụm rạp (Sprint 3).',
+              ),
+            }),
+          },
+          {
+            path: 'genres',
+            lazy: async () => ({
+              Component: createPlaceholderComponent(
+                'Quản lý thể loại phim',
+                'Danh mục thể loại phim toàn hệ thống (Sprint 3).',
+              ),
+            }),
+          },
+          {
+            path: 'movies',
+            lazy: async () => ({
+              Component: createPlaceholderComponent(
+                'Quản lý phim',
+                'Danh sách và cấu hình phim chiếu rạp (Sprint 3).',
+              ),
+            }),
+          },
+          {
+            path: 'pricing',
+            lazy: async () => ({
+              Component: createPlaceholderComponent(
+                'Cấu hình bảng giá vé',
+                'Thiết lập giá vé theo loại ghế và định dạng (Sprint 3).',
+              ),
+            }),
+          },
+          {
+            path: 'combos',
+            lazy: async () => ({
+              Component: createPlaceholderComponent(
+                'Quản lý combo bắp nước',
+                'Danh mục combo bắp nước bán kèm (Sprint 3).',
+              ),
+            }),
+          },
+          {
+            path: 'showtimes',
+            lazy: async () => ({
+              Component: createPlaceholderComponent(
+                'Quản lý suất chiếu (Admin)',
+                'Quản lý suất chiếu toàn hệ thống (Sprint 3).',
+              ),
+            }),
+          },
+          {
+            path: 'bookings',
+            lazy: async () => ({
+              Component: createPlaceholderComponent(
+                'Quản lý đặt chỗ (Admin)',
+                'Quản lý đặt chỗ toàn hệ thống (Sprint 3).',
+              ),
+            }),
+          },
+          {
             path: 'users',
             lazy: async () => ({
               Component: createPlaceholderComponent(
@@ -188,4 +260,7 @@ export const router = createBrowserRouter([
       })),
     ],
   },
-]);
+];
+
+/** Application Data Router using React Router 8 nested route objects, loaders, and lazy chunks. */
+export const router = createBrowserRouter(routes);
