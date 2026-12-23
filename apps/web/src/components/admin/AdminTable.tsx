@@ -58,6 +58,7 @@ export interface AdminTableProps<T> {
   rows: T[];
   rowKey: (row: T) => string | number;
   columns: AdminTableColumn<T>[];
+  renderMobileRow?: (row: T) => ReactNode;
   /** Total matching rows on the server (not just this page). */
   total: number;
   /** Footer noun, e.g. "đơn", "phim". */
@@ -76,6 +77,7 @@ export function AdminTable<T>({
   rows,
   rowKey,
   columns,
+  renderMobileRow,
   total,
   unit,
   isLoading,
@@ -185,12 +187,28 @@ export function AdminTable<T>({
         )}
       </div>
 
+      {renderMobileRow && (
+        <div className="space-y-3 md:hidden">
+          {status ? (
+            <p role={isError ? 'alert' : 'status'}>{status}</p>
+          ) : (
+            rows.map((row) => (
+              <div key={rowKey(row)} className="rounded-xl border p-4">
+                {renderMobileRow(row)}
+              </div>
+            ))
+          )}
+        </div>
+      )}
       {/* focusable so keyboard users can scroll wide tables sideways (≤1023px) without the page scrolling */}
       <div
         role="region"
         aria-label={`Bảng ${unit}`}
         tabIndex={0}
-        className="focus-visible:ring-ring overflow-x-auto rounded-lg focus-visible:ring-2 focus-visible:outline-none"
+        className={cn(
+          'focus-visible:ring-ring overflow-x-auto rounded-lg focus-visible:ring-2 focus-visible:outline-none',
+          renderMobileRow && 'hidden md:block',
+        )}
       >
         <table className="w-full min-w-[720px] text-sm" aria-busy={isLoading || undefined}>
           <thead className="bg-secondary text-secondary-foreground">
