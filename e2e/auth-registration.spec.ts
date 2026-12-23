@@ -24,7 +24,7 @@ test.describe('L2: Account registration, email verification, login, and booking 
     await dialog.getByLabel('Số điện thoại').fill(phone);
     await dialog.getByLabel('Nam', { exact: true }).check();
     await dialog.getByLabel('Ngày sinh').fill('1998-05-20');
-    await dialog.getByLabel('Mật khẩu', { exact: true }).fill(password);
+    await dialog.getByLabel(/^Mật khẩu(\s*\*)?$/).fill(password);
     await dialog.getByLabel('Nhập lại mật khẩu').fill(password);
     await dialog.getByRole('checkbox', { name: /Điều khoản dịch vụ/i }).check();
 
