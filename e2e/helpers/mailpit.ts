@@ -84,8 +84,8 @@ export async function waitForEmail(options: WaitForEmailOptions): Promise<Mailpi
         });
 
         lastMatchCount = candidates.length;
-        if (candidates.length > 0) {
-          const latest = candidates[0];
+        const latest = candidates[0];
+        if (latest) {
           const msgRes = await fetch(`${baseUrl}/api/v1/message/${encodeURIComponent(latest.ID)}`, {
             signal: AbortSignal.timeout(5_000),
           });
