@@ -77,7 +77,13 @@ test.describe('L2: Account registration, email verification, login, and booking 
       .click();
     await expect(page).toHaveURL(/\/account\/bookings$/);
 
-    // 12. Kiểm tra dữ liệu hoặc empty state phù hợp
+    // 12. Tải lại trang (F5) để xác minh khôi phục phiên qua refresh cookie
+    await page.reload();
+    await expect(page).toHaveURL(/\/account\/bookings$/);
+    await expect(page.getByRole('link', { name: fullName })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Đăng xuất' })).toBeVisible();
+
+    // 13. Kiểm tra dữ liệu hoặc empty state phù hợp
     await expect(page.getByRole('heading', { name: 'Lịch sử đặt vé' })).toBeVisible();
     await expect(page.getByText('Bạn chưa đặt vé nào.')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Đặt vé ngay' })).toBeVisible();
