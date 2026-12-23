@@ -5,6 +5,7 @@ import type {
   BookingListQuery,
   BookingSeat,
   BookingStatus,
+  CheckInTicketResponse,
   PaginatedBookingsResponse,
   PaymentWebhookPayload,
   PublicBookingLookupResponse,
@@ -18,7 +19,9 @@ import type { BookingPolicyConfig } from '../config/env.js';
 import {
   buildTicketQrCode,
   DEFAULT_CANCEL_MIN_HOURS_BEFORE_SHOWTIME,
+  DEFAULT_CHECK_IN_OPEN_MINUTES_BEFORE_SHOWTIME,
   evaluateBookingCancellationPolicy,
+  evaluateTicketCheckInPolicy,
   generateBookingCode,
   generateGuestManageToken,
   maskCustomerEmail,
@@ -38,6 +41,9 @@ export const DEFAULT_BOOKING_POLICY: BookingPolicyConfig = {
   createRateLimitMax: 15,
   lookupRateLimitWindowMs: 60_000,
   lookupRateLimitMax: 20,
+  checkInOpenMinutesBeforeShowtime: DEFAULT_CHECK_IN_OPEN_MINUTES_BEFORE_SHOWTIME,
+  checkInRateLimitWindowMs: 60_000,
+  checkInRateLimitMax: 60,
 };
 
 const MAX_BOOKING_CODE_ATTEMPTS = 5;
@@ -75,6 +81,14 @@ export interface CancelBookingInput {
   actor?: BookingAccessContext;
   guestManageToken?: string;
   reason?: string;
+}
+
+export interface CheckInTicketInput {
+  showtimeId: string;
+  ticketQrCode: string;
+  actorUserId: string;
+  actorRole: 'staff' | 'manager' | 'admin';
+  scopedCinemaId: string | null;
 }
 
 export interface BookingNotificationContext {
@@ -128,6 +142,8 @@ export interface BookingsRepository {
     guestManageToken?: string,
   ): Promise<PublicBookingLookupResponse | null>;
   cancelBooking(input: CancelBookingInput): Promise<CancelBookingResult>;
+  getShowtimeCinemaId(showtimeId: string): Promise<string | null>;
+  checkInTicket(input: CheckInTicketInput): Promise<CheckInTicketResponse>;
   processPaymentWebhook(payload: PaymentWebhookPayload): Promise<ProcessPaymentWebhookResult>;
 }
 
@@ -203,7 +219,9 @@ interface ConcessionItemRow {
 
 interface ShowtimeMetadataRow {
   id: string;
+  cinema_id: string;
   starts_at: Date | string;
+  ends_at: Date | string;
   status: ShowtimeStatus;
   movie_title: string;
   cinema_name: string;
@@ -364,7 +382,9 @@ async function loadShowtimeMetadata(
     .join('screens as sc', 'sc.id', 'st.screen_id')
     .select<ShowtimeMetadataRow>(
       'st.id',
+      'st.cinema_id',
       'st.starts_at',
+      'st.ends_at',
       'st.status',
       'm.title as movie_title',
       'c.name as cinema_name',
@@ -423,8 +443,13 @@ function mergeRequestedConcessions(
  */
 export function createKnexBookingsRepository(
   db: Knex,
-  policy: BookingPolicyConfig = DEFAULT_BOOKING_POLICY,
+  policy: Partial<BookingPolicyConfig> = DEFAULT_BOOKING_POLICY,
+  now: () => Date = () => new Date(),
 ): BookingsRepository {
+  const effectivePolicy: BookingPolicyConfig = {
+    ...DEFAULT_BOOKING_POLICY,
+    ...policy,
+  };
   return {
     async createPendingBooking(input) {
       const mergedConcessions = mergeRequestedConcessions(input.concessions);
@@ -885,7 +910,7 @@ export function createKnexBookingsRepository(
           showtimeStatus: showtimeMeta.status,
           showtimeStartsAt: showtimeMeta.starts_at,
           hasCheckedInSeat,
-          minHoursBeforeShowtime: policy.cancelMinHoursBeforeShowtime,
+          minHoursBeforeShowtime: effectivePolicy.cancelMinHoursBeforeShowtime,
         });
 
         if (!decision.allowed) {
@@ -915,6 +940,142 @@ export function createKnexBookingsRepository(
         return {
           booking,
           notificationContext: buildNotificationContext(booking, showtimeMeta),
+        };
+      });
+    },
+
+    async getShowtimeCinemaId(showtimeId) {
+      const row = await db<{ cinema_id: string }>('showtimes')
+        .select('cinema_id')
+        .where('id', showtimeId)
+        .first();
+      return row?.cinema_id ?? null;
+    },
+
+    async checkInTicket(input) {
+      return db.transaction(async (trx) => {
+        const selectedShowtime = await loadShowtimeMetadata(trx, input.showtimeId);
+        if (!selectedShowtime) {
+          throw new AppError(404, 'SHOWTIME_NOT_FOUND', 'Showtime not found');
+        }
+
+        if (input.actorRole !== 'admin') {
+          if (!input.scopedCinemaId) {
+            throw new AppError(
+              403,
+              'AUTH_CINEMA_SCOPE_REQUIRED',
+              'Assigned cinema scope is required',
+            );
+          }
+          if (selectedShowtime.cinema_id !== input.scopedCinemaId) {
+            throw new AppError(
+              403,
+              'AUTH_CINEMA_SCOPE_FORBIDDEN',
+              'Access denied for the requested cinema',
+            );
+          }
+        }
+
+        const foundSeat = await trx<Pick<BookingSeatRow, 'id' | 'booking_id'>>('booking_seats')
+          .select('id', 'booking_id')
+          .where('ticket_qr_code', input.ticketQrCode)
+          .first();
+
+        if (!foundSeat) {
+          throw new AppError(404, 'TICKET_NOT_FOUND', 'Ticket QR code not found');
+        }
+
+        // Lock bookings before booking_seats to match cancelBooking/webhook lock order.
+        const bookingRow = await trx<BookingRow>('bookings')
+          .select('*')
+          .where('id', foundSeat.booking_id)
+          .forUpdate()
+          .first();
+
+        const seatRow = await trx<BookingSeatRow>('booking_seats')
+          .select('*')
+          .where('id', foundSeat.id)
+          .forUpdate()
+          .first();
+
+        if (!bookingRow || !seatRow) {
+          throw new AppError(404, 'TICKET_NOT_FOUND', 'Ticket QR code not found');
+        }
+
+        if (input.actorRole !== 'admin' && bookingRow.cinema_id !== input.scopedCinemaId) {
+          throw new AppError(
+            403,
+            'AUTH_CINEMA_SCOPE_FORBIDDEN',
+            'Ticket belongs to a different cinema',
+          );
+        }
+
+        if (
+          seatRow.showtime_id !== input.showtimeId ||
+          bookingRow.showtime_id !== input.showtimeId
+        ) {
+          throw new AppError(
+            422,
+            'TICKET_SHOWTIME_MISMATCH',
+            'Ticket does not belong to the selected showtime',
+          );
+        }
+
+        const currentTime = now();
+        const decision = evaluateTicketCheckInPolicy({
+          bookingStatus: bookingRow.status,
+          seatStatus: seatRow.status,
+          checkedInAt: seatRow.checked_in_at,
+          showtimeStatus: selectedShowtime.status,
+          showtimeStartsAt: selectedShowtime.starts_at,
+          showtimeEndsAt: selectedShowtime.ends_at,
+          now: currentTime,
+          openMinutesBeforeShowtime: effectivePolicy.checkInOpenMinutesBeforeShowtime,
+        });
+
+        if (!decision.allowed) {
+          throw new AppError(409, decision.code, decision.message);
+        }
+
+        const [updatedSeat] = await trx<BookingSeatRow>('booking_seats')
+          .where('id', seatRow.id)
+          .andWhere('status', 'confirmed')
+          .whereNull('checked_in_at')
+          .update({
+            checked_in_at: currentTime.toISOString(),
+            checked_in_by: input.actorUserId,
+          })
+          .returning('*');
+
+        if (!updatedSeat || !updatedSeat.checked_in_at || !updatedSeat.checked_in_by) {
+          throw new AppError(
+            409,
+            'TICKET_ALREADY_CHECKED_IN',
+            'Ticket has already been checked in',
+          );
+        }
+
+        const actor = await trx<{ full_name: string }>('users')
+          .select('full_name')
+          .where('id', input.actorUserId)
+          .first();
+
+        return {
+          bookingCode: bookingRow.booking_code,
+          bookingSeatId: updatedSeat.id,
+          showtimeId: updatedSeat.showtime_id,
+          cinemaId: bookingRow.cinema_id,
+          ticketQrCode: updatedSeat.ticket_qr_code ?? input.ticketQrCode,
+          seatCode: updatedSeat.seat_code_snapshot,
+          seatType: updatedSeat.seat_type_snapshot,
+          customerName: bookingRow.customer_name,
+          movieTitle: selectedShowtime.movie_title,
+          cinemaName: selectedShowtime.cinema_name,
+          screenName: selectedShowtime.screen_name,
+          startsAt: toIsoDateTime(selectedShowtime.starts_at),
+          checkedInAt: toIsoDateTime(updatedSeat.checked_in_at),
+          checkedInBy: updatedSeat.checked_in_by,
+          checkedInByName: actor?.full_name ?? null,
         };
       });
     },
