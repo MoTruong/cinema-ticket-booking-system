@@ -360,7 +360,12 @@ export function parseBookingPolicy(
  * Parse and validate API HTTP server environment variables fail-fast.
  */
 export function parseApiEnv(env: Record<string, string | undefined> = process.env): ApiEnv {
-  const result = apiEnvSchema.safeParse(env);
+  const effectiveEnv =
+    emptyToUndefined(env.API_PORT) === undefined && emptyToUndefined(env.PORT) !== undefined
+      ? { ...env, API_PORT: env.PORT }
+      : env;
+
+  const result = apiEnvSchema.safeParse(effectiveEnv);
   if (!result.success) {
     const details = result.error.issues
       .map((issue) => {
