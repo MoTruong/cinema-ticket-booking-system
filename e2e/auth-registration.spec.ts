@@ -59,7 +59,7 @@ test.describe('L2: Account registration, email verification, login, and booking 
 
     // 9. Đăng nhập bằng tài khoản vừa tạo
     await verifyDialog.getByLabel('Email hoặc số điện thoại').fill(email);
-    await verifyDialog.getByLabel('Mật khẩu').fill(password);
+    await verifyDialog.getByLabel(/^Mật khẩu(\s*\*)?$/).fill(password);
     await verifyDialog.getByRole('button', { name: 'Đăng nhập' }).click();
 
     // 10. Kiểm tra trạng thái đăng nhập thành công
