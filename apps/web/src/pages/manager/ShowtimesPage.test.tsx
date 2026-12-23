@@ -128,7 +128,9 @@ describe('Manager/Admin ShowtimesPage (S3-07)', () => {
       }
       if (path.startsWith('/movies')) {
         return {
-          data: [{ id: MOVIE_ID, title: 'Dune: Part Two', durationMinutes: 166, status: 'now_showing' }],
+          data: [
+            { id: MOVIE_ID, title: 'Dune: Part Two', durationMinutes: 166, status: 'now_showing' },
+          ],
           pagination: { page: 1, pageSize: 100, totalItems: 1, totalPages: 1 },
         };
       }
@@ -181,7 +183,9 @@ describe('Manager/Admin ShowtimesPage (S3-07)', () => {
     });
 
     expect(
-      await screen.findByText('Khung giờ này bị trùng với một suất chiếu khác trên cùng phòng chiếu.'),
+      await screen.findByText(
+        'Khung giờ này bị trùng với một suất chiếu khác trên cùng phòng chiếu.',
+      ),
     ).toBeTruthy();
   });
 
