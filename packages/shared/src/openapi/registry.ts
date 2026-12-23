@@ -1047,7 +1047,8 @@ export function createOpenApiRegistry(): OpenAPIRegistry {
     operationId: 'checkInTicket',
     tags: ['Bookings'],
     summary: 'Check in an e-ticket QR code (Staff/Manager/Admin)',
-    description: 'Validate QR code, enforce cinema scope, and mark the ticket seat as checked in.',
+    description:
+      'Validate ticket QR code against the selected showtime, enforce role/cinema scope, check-in time window, confirmed booking/seat status, and atomically mark the seat as checked in once.',
     security: BEARER_SECURITY,
     request: {
       body: { required: true, content: jsonContent(CheckInTicketRequestSchema) },
@@ -1057,11 +1058,14 @@ export function createOpenApiRegistry(): OpenAPIRegistry {
         description: 'Ticket checked in.',
         content: jsonContent(CheckInTicketResponseSchema),
       },
-      400: errorResponse('Invalid ticket QR payload.'),
+      400: errorResponse('Invalid ticket check-in payload.'),
       401: errorResponse('Authentication required.'),
       403: errorResponse('Staff, Manager, or Admin role within scoped cinema required.'),
-      404: errorResponse('Ticket QR code not found.'),
-      409: errorResponse('Ticket already checked in or booking not confirmed.'),
+      404: errorResponse('Showtime or ticket QR code not found.'),
+      409: errorResponse(
+        'Ticket already checked in, booking/seat not confirmed, or showtime outside check-in window.',
+      ),
+      422: errorResponse('Ticket does not belong to the selected showtime.'),
       429: errorResponse('Too many check-in attempts.'),
     },
   });
