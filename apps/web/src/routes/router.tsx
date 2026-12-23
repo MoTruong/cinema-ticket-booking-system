@@ -126,12 +126,7 @@ export const routes: RouteObject[] = [
           { index: true, element: <Navigate to="showtimes" replace /> },
           {
             path: 'showtimes',
-            lazy: async () => ({
-              Component: createPlaceholderComponent(
-                'Quản lý suất chiếu (Manager)',
-                'Màn hình quản lý suất chiếu cụm rạp (Sprint 3).',
-              ),
-            }),
+            lazy: () => import('@/pages/manager/ShowtimesPage'),
           },
           {
             path: 'bookings',
@@ -166,15 +161,6 @@ export const routes: RouteObject[] = [
               Component: createPlaceholderComponent(
                 'Tổng quan chuỗi rạp (Admin)',
                 'Dashboard quản trị toàn hệ thống (Sprint 3).',
-              ),
-            }),
-          },
-          {
-            path: 'cinemas',
-            lazy: async () => ({
-              Component: createPlaceholderComponent(
-                'Quản lý cụm rạp',
-                'Danh sách và cấu hình cụm rạp toàn hệ thống (Sprint 3).',
               ),
             }),
           },
@@ -225,12 +211,7 @@ export const routes: RouteObject[] = [
           },
           {
             path: 'showtimes',
-            lazy: async () => ({
-              Component: createPlaceholderComponent(
-                'Quản lý suất chiếu (Admin)',
-                'Quản lý suất chiếu toàn hệ thống (Sprint 3).',
-              ),
-            }),
+            lazy: () => import('@/pages/manager/ShowtimesPage'),
           },
           {
             path: 'bookings',
