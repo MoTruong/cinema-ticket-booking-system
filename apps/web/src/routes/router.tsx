@@ -159,6 +159,7 @@ export const routes: RouteObject[] = [
         lazy: () => import('@/layouts/OpsLayout'),
         children: [
           { index: true, element: <Navigate to="dashboard" replace /> },
+          { path: 'cinemas', lazy: () => import('@/pages/admin/AdminCinemasPage') },
           {
             path: 'dashboard',
             lazy: async () => ({
