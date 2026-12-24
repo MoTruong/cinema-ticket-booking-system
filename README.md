@@ -258,3 +258,63 @@ Mỗi request vào `api`, `payment` hoặc `notification` đều được kiểm
 ```bash
 docker compose logs api payment notification | grep "<request-id>"
 ```
+
+## Kiểm thử End-to-End (Docker Compose + Playwright)
+
+Môi trường E2E chạy độc lập hoàn toàn với môi trường phát triển bằng project name riêng (`cinema-e2e`), tệp cấu hình tự sinh (`.env.e2e`) và bộ cổng riêng (`15173`, `13000`, `13001`, `13002`, `15432`, `18025`), nên **không** làm thay đổi hay xóa volume dữ liệu phát triển (`cinema-ticket-booking_postgres_data`).
+
+### 1. Khởi động môi trường E2E
+
+```bash
+# Cài đặt trình duyệt Chromium cho Playwright (chỉ cần chạy lần đầu)
+npx playwright install chromium
+
+# Sinh tệp .env.e2e với secrets, HMAC và cặp khóa Ed25519 ngẫu nhiên
+node scripts/generate-e2e-env.mjs
+
+# Khởi động 6 service và 3 job khởi tạo trên volume mới, chờ toàn bộ healthy
+docker compose -p cinema-e2e --env-file .env.e2e up --build -d --wait
+
+# Xác nhận 3 job khởi tạo thoát với mã 0 và 6 service đều healthy
+node scripts/verify-e2e-compose.mjs cinema-e2e .env.e2e
+```
+
+### 2. Chạy Playwright E2E trên local
+
+```bash
+# Chạy toàn bộ suite E2E (headless)
+npm run test:e2e
+
+# Chạy chế độ UI tương tác
+npm run test:e2e:ui
+
+# Chạy chế độ có cửa sổ trình duyệt (headed)
+npm run test:e2e:headed
+
+# Mở báo cáo Playwright HTML sau khi chạy
+npm run test:e2e:report
+```
+
+### 3. Kiểm tra log khi CI thất bại
+
+Trong GitHub Actions (`.github/workflows/ci.yml`), job `e2e` tự động upload artifact `playwright-e2e-failure` khi test thất bại, bao gồm:
+
+- `playwright-report/`: báo cáo HTML chi tiết từng bước.
+- `test-results/`: screenshot, video và Playwright trace (`retain-on-failure`).
+- `test-results/compose-e2e-ps.txt` và `test-results/compose-e2e.log`: trạng thái container và log toàn bộ các service/init job trong Docker Compose.
+
+### 4. Dọn dẹp môi trường kiểm thử an toàn
+
+Chỉ xóa container, network và volume của project E2E (`cinema-e2e`):
+
+```powershell
+# PowerShell
+docker compose -p cinema-e2e --env-file .env.e2e down -v --remove-orphans
+Remove-Item -Force .env.e2e -ErrorAction SilentlyContinue
+```
+
+```bash
+# Linux/macOS
+docker compose -p cinema-e2e --env-file .env.e2e down -v --remove-orphans
+rm -f .env.e2e
+```

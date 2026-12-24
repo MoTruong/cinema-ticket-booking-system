@@ -69,6 +69,7 @@ services:
     environment:
       <<: *db-client
       NODE_ENV: ${NODE_ENV:-development}
+      TZ: ${TZ:-Asia/Ho_Chi_Minh}
       SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
       API_DATABASE_URL: ${API_DATABASE_URL:?Set API_DATABASE_URL in .env}
       API_TEST_DATABASE_URL: ${API_TEST_DATABASE_URL:-}
@@ -77,12 +78,11 @@ services:
       - sh
       - -ec
       - |
-        if [ "$$NODE_ENV" = development ] && [ "$$SEED_DEMO_DATA" = true ]; then
+        target_env="$${NODE_ENV:-development}"
+        npm run db:migrate --workspace @ctbs/api -- --env "$$target_env"
+        if [ "$$target_env" != production ] && [ "$$SEED_DEMO_DATA" = true ]; then
           : "$${SEED_DEMO_PASSWORD:?Set SEED_DEMO_PASSWORD to seed demo data}"
-          npm run db:migrate --workspace @ctbs/api -- --env development
-          npm run db:seed --workspace @ctbs/api -- --env development
-        else
-          npm run db:migrate --workspace @ctbs/api -- --env "$${NODE_ENV:-development}"
+          npm run db:seed --workspace @ctbs/api -- --env "$$target_env"
         fi
 
   payment-db-init:
@@ -93,6 +93,7 @@ services:
     environment:
       <<: *db-client
       NODE_ENV: ${NODE_ENV:-development}
+      TZ: ${TZ:-Asia/Ho_Chi_Minh}
       SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
       PAYMENT_DATABASE_URL: ${PAYMENT_DATABASE_URL:?Set PAYMENT_DATABASE_URL in .env}
       PAYMENT_TEST_DATABASE_URL: ${PAYMENT_TEST_DATABASE_URL:-}
@@ -100,11 +101,10 @@ services:
       - sh
       - -ec
       - |
-        if [ "$$NODE_ENV" = development ] && [ "$$SEED_DEMO_DATA" = true ]; then
-          npm run db:migrate --workspace @ctbs/payment -- --env development
-          npm run db:seed --workspace @ctbs/payment -- --env development
-        else
-          npm run db:migrate --workspace @ctbs/payment -- --env "$${NODE_ENV:-development}"
+        target_env="$${NODE_ENV:-development}"
+        npm run db:migrate --workspace @ctbs/payment -- --env "$$target_env"
+        if [ "$$target_env" != production ] && [ "$$SEED_DEMO_DATA" = true ]; then
+          npm run db:seed --workspace @ctbs/payment -- --env "$$target_env"
         fi
 
   notification-db-init:
@@ -115,6 +115,7 @@ services:
     environment:
       <<: *db-client
       NODE_ENV: ${NODE_ENV:-development}
+      TZ: ${TZ:-Asia/Ho_Chi_Minh}
       SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
       NOTIFICATION_DATABASE_URL: ${NOTIFICATION_DATABASE_URL:?Set NOTIFICATION_DATABASE_URL in .env}
       NOTIFICATION_TEST_DATABASE_URL: ${NOTIFICATION_TEST_DATABASE_URL:-}
@@ -122,11 +123,10 @@ services:
       - sh
       - -ec
       - |
-        if [ "$$NODE_ENV" = development ] && [ "$$SEED_DEMO_DATA" = true ]; then
-          npm run db:migrate --workspace @ctbs/notification -- --env development
-          npm run db:seed --workspace @ctbs/notification -- --env development
-        else
-          npm run db:migrate --workspace @ctbs/notification -- --env "$${NODE_ENV:-development}"
+        target_env="$${NODE_ENV:-development}"
+        npm run db:migrate --workspace @ctbs/notification -- --env "$$target_env"
+        if [ "$$target_env" != production ] && [ "$$SEED_DEMO_DATA" = true ]; then
+          npm run db:seed --workspace @ctbs/notification -- --env "$$target_env"
         fi
 
   api:
@@ -154,9 +154,9 @@ services:
       SERVICE_TOKEN_PRIVATE_KEY: ${SERVICE_TOKEN_PRIVATE_KEY:?Set SERVICE_TOKEN_PRIVATE_KEY in .env}
       SERVICE_TOKEN_ISSUER: ${SERVICE_TOKEN_ISSUER:-core-api}
       SERVICE_TOKEN_AUDIENCE: ${SERVICE_TOKEN_AUDIENCE:-notification}
-      PAYMENT_SERVICE_URL: ${PAYMENT_SERVICE_URL:-http://payment:3001}
+      PAYMENT_SERVICE_URL: ${PAYMENT_SERVICE_URL:-http://payment:${PAYMENT_PORT:-3001}}
       PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:?Set PAYMENT_WEBHOOK_SECRET in .env}
-      NOTIFICATION_SERVICE_URL: ${NOTIFICATION_SERVICE_URL:-http://notification:3002}
+      NOTIFICATION_SERVICE_URL: ${NOTIFICATION_SERVICE_URL:-http://notification:${NOTIFICATION_PORT:-3002}}
     ports:
       - '127.0.0.1:${API_PORT:-3000}:${API_PORT:-3000}'
     depends_on:
@@ -189,7 +189,7 @@ services:
       PAYMENT_DATABASE_URL: ${PAYMENT_DATABASE_URL:?Set PAYMENT_DATABASE_URL in .env}
       PAYMENT_TEST_DATABASE_URL: ${PAYMENT_TEST_DATABASE_URL:-}
       <<: *db-client
-      API_SERVICE_URL: ${API_SERVICE_URL:-http://api:3000}
+      API_SERVICE_URL: ${API_SERVICE_URL:-http://api:${API_PORT:-3000}}
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:?Set INTERNAL_API_KEY in .env}
       PAYMENT_CHECKOUT_TOKEN_SECRET: ${PAYMENT_CHECKOUT_TOKEN_SECRET:?Set PAYMENT_CHECKOUT_TOKEN_SECRET in .env}
       PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:?Set PAYMENT_WEBHOOK_SECRET in .env}
@@ -229,7 +229,7 @@ services:
       NOTIFICATION_DATABASE_URL: ${NOTIFICATION_DATABASE_URL:?Set NOTIFICATION_DATABASE_URL in .env}
       NOTIFICATION_TEST_DATABASE_URL: ${NOTIFICATION_TEST_DATABASE_URL:-}
       <<: *db-client
-      API_SERVICE_URL: ${API_SERVICE_URL:-http://api:3000}
+      API_SERVICE_URL: ${API_SERVICE_URL:-http://api:${API_PORT:-3000}}
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:?Set INTERNAL_API_KEY in .env}
       SERVICE_TOKEN_PUBLIC_KEY: ${SERVICE_TOKEN_PUBLIC_KEY:?Set SERVICE_TOKEN_PUBLIC_KEY in .env}
       SERVICE_TOKEN_ISSUER: ${SERVICE_TOKEN_ISSUER:-core-api}
