@@ -9,6 +9,7 @@ import {
   MovieAutocompleteQuerySchema,
   MovieListQuerySchema,
   ReplaceScreenSeatsRequestSchema,
+  ScreenSeatsResponseSchema,
   ShowtimeSeatMapResponseSchema,
   UpdateMovieRequestSchema,
 } from '../src/index.js';
@@ -196,6 +197,64 @@ describe('Cinemas, Movies, and Showtimes schemas', () => {
       ],
     });
     expect(dupCoord.success).toBe(false);
+  });
+
+  it('validates optional rowCount in ReplaceScreenSeatsRequestSchema and ScreenSeatsResponseSchema', () => {
+    const baseSeat = {
+      rowLabel: 'A',
+      seatNumber: 1,
+      seatCode: 'A1',
+      gridRow: 0,
+      gridCol: 0,
+      seatType: 'standard' as const,
+    };
+
+    expect(
+      ReplaceScreenSeatsRequestSchema.safeParse({ rowCount: 10, seats: [baseSeat] }).success,
+    ).toBe(true);
+    expect(
+      ReplaceScreenSeatsRequestSchema.safeParse({ rowCount: 1, seats: [baseSeat] }).success,
+    ).toBe(true);
+    expect(
+      ReplaceScreenSeatsRequestSchema.safeParse({ rowCount: 30, seats: [baseSeat] }).success,
+    ).toBe(true);
+    expect(
+      ReplaceScreenSeatsRequestSchema.safeParse({ rowCount: 0, seats: [baseSeat] }).success,
+    ).toBe(false);
+    expect(
+      ReplaceScreenSeatsRequestSchema.safeParse({ rowCount: 31, seats: [baseSeat] }).success,
+    ).toBe(false);
+    expect(
+      ReplaceScreenSeatsRequestSchema.safeParse({ rowCount: 10.5, seats: [baseSeat] }).success,
+    ).toBe(false);
+
+    expect(
+      ScreenSeatsResponseSchema.parse({
+        screenId: UUID_1,
+        name: 'Phòng 01',
+        rowCount: 8,
+        colCount: 13,
+        data: [
+          {
+            id: UUID_2,
+            screenId: UUID_1,
+            rowLabel: 'A',
+            seatNumber: 1,
+            seatCode: 'A1',
+            gridRow: 0,
+            gridCol: 0,
+            seatType: 'standard',
+            pairGroupCode: null,
+            isActive: true,
+          },
+        ],
+      }),
+    ).toMatchObject({
+      screenId: UUID_1,
+      name: 'Phòng 01',
+      rowCount: 8,
+      colCount: 13,
+    });
   });
 
   it('enforces endsAt > startsAt and valid formats on CreateShowtimeRequestSchema', () => {
