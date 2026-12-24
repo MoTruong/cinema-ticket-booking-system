@@ -1714,7 +1714,7 @@
             "type": ["string", "null"],
             "minLength": 8,
             "maxLength": 64,
-            "example": "QR-CNM-8X4K2P9Q-E5"
+            "example": "TKT-9F8E7D6C5B4A39281726354453627180"
           },
           "customerName": {
             "type": "string",
@@ -2339,7 +2339,8 @@
             "type": ["string", "null"],
             "minLength": 8,
             "maxLength": 64,
-            "example": "QR-CNM-8X4K2P9Q-E5"
+            "description": "Opaque per-seat check-in QR payload (non-derivable from bookingCode; null unless booking/seat are confirmed and caller is authorized to view entry tickets)",
+            "example": "TKT-9F8E7D6C5B4A39281726354453627180"
           },
           "checkedInAt": {
             "type": ["string", "null"],
@@ -2562,11 +2563,17 @@
             "description": "ISO 8601 timestamp",
             "example": "2026-12-20T12:30:00Z"
           },
+          "canManage": {
+            "type": "boolean",
+            "description": "True only when a valid guest management token was supplied for this guest booking, granting access to active entry QR codes and cancellation.",
+            "example": false
+          },
           "seats": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/BookingSeat"
-            }
+            },
+            "description": "Seat line items. ticketQrCode is always null when canManage is false or when the booking/seat status is not confirmed."
           },
           "concessions": {
             "type": "array",
@@ -2587,6 +2594,7 @@
           "concessionsTotalVnd",
           "totalAmountVnd",
           "confirmedAt",
+          "canManage",
           "seats",
           "concessions"
         ]
@@ -2604,7 +2612,7 @@
             "type": "string",
             "minLength": 16,
             "maxLength": 256,
-            "description": "Opaque guest management token emailed with the booking confirmation",
+            "description": "Guest management token from the checkout session (gst_<hex>) or expiring confirmation email link (gst_v1.<payload>.<sig>). Required to reveal active entry QR codes and authorize cancellation.",
             "example": "gst_7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c"
           }
         },
@@ -2622,7 +2630,8 @@
           "guestManageToken": {
             "type": "string",
             "minLength": 16,
-            "maxLength": 256
+            "maxLength": 256,
+            "description": "Guest management token from the checkout session (gst_<hex>) or expiring confirmation email link (gst_v1.<payload>.<sig>). Required for guest cancellations."
           }
         }
       },
@@ -2657,7 +2666,7 @@
             "type": "string",
             "minLength": 8,
             "maxLength": 64,
-            "example": "QR-CNM-8X4K2P9Q-E5"
+            "example": "TKT-9F8E7D6C5B4A39281726354453627180"
           },
           "seatCode": {
             "type": "string",
@@ -2752,7 +2761,7 @@
             "minLength": 8,
             "maxLength": 64,
             "description": "Unique e-ticket QR code for a single seat",
-            "example": "QR-CNM-8X4K2P9Q-E5"
+            "example": "TKT-9F8E7D6C5B4A39281726354453627180"
           }
         },
         "required": ["showtimeId", "ticketQrCode"]
@@ -5829,8 +5838,8 @@
       "post": {
         "operationId": "lookupPublicBooking",
         "tags": ["Bookings"],
-        "summary": "Look up booking with masked PII (Guest)",
-        "description": "Look up a booking by bookingCode with masked customer personal information for public ticket retrieval.",
+        "summary": "Look up booking with masked PII and gated QR access (Guest)",
+        "description": "Look up a booking by bookingCode with always-masked customer PII. Passing bookingCode alone returns canManage: false with ticketQrCode: null for every seat. Supplying a valid guestManageToken (checkout session token or unexpired confirmation email token for a guest booking) returns canManage: true and reveals opaque per-seat ticketQrCode values only when the booking and seat status are confirmed. Invalid/expired tokens or tokens supplied for member-owned bookings return 404.",
         "security": [],
         "requestBody": {
           "required": true,
@@ -5960,7 +5969,7 @@
         "operationId": "cancelBooking",
         "tags": ["Bookings"],
         "summary": "Cancel a booking (Customer owner or Guest with manage token)",
-        "description": "Cancel an eligible booking according to cancellation policy and release seats.",
+        "description": "Cancel an eligible booking according to cancellation policy (>= 2h before showtime by default, no checked-in seat) and release seats. Guests may authenticate with either the checkout session token or the unexpired emailed management token.",
         "security": [],
         "parameters": [
           {

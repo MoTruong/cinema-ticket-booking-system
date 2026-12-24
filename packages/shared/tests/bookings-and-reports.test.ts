@@ -148,10 +148,49 @@ describe('Bookings and Reports schemas', () => {
         concessionsTotalVnd: 0,
         totalAmountVnd: 95000,
         confirmedAt: NOW_ISO,
+        canManage: false,
         seats: [],
         concessions: [],
       }).success,
     ).toBe(true);
+
+    const parsedManaged = PublicBookingLookupResponseSchema.parse({
+      bookingCode: 'CNM-8X4K2P9Q',
+      showtimeId: UUID_1,
+      cinemaId: UUID_2,
+      status: 'confirmed',
+      maskedCustomerName: 'L* M*** C',
+      maskedCustomerEmail: 'gu***@example.com',
+      maskedCustomerPhone: '090***8777',
+      seatsTotalVnd: 95000,
+      concessionsTotalVnd: 0,
+      totalAmountVnd: 95000,
+      confirmedAt: NOW_ISO,
+      canManage: true,
+      guestManageTokenHash: 'sha256_secret_hash',
+      seats: [],
+      concessions: [],
+    });
+    expect(parsedManaged.canManage).toBe(true);
+    expect('guestManageTokenHash' in parsedManaged).toBe(false);
+
+    expect(
+      PublicBookingLookupResponseSchema.safeParse({
+        bookingCode: 'CNM-8X4K2P9Q',
+        showtimeId: UUID_1,
+        cinemaId: UUID_2,
+        status: 'confirmed',
+        maskedCustomerName: 'L* M*** C',
+        maskedCustomerEmail: 'gu***@example.com',
+        maskedCustomerPhone: '090***8777',
+        seatsTotalVnd: 95000,
+        concessionsTotalVnd: 0,
+        totalAmountVnd: 95000,
+        confirmedAt: NOW_ISO,
+        seats: [],
+        concessions: [],
+      }).success,
+    ).toBe(false);
   });
 
   it('validates CancelBookingRequestSchema and BookingListQuerySchema', () => {
