@@ -222,7 +222,25 @@ export function SeatMap({ rows, prices, selectedSeats, onToggle }: SeatMapProps)
         onKeyDown={handleKeyDown}
         onFocus={handleFocus}
       >
-        {rows.map((row) => {
+        {rows.map((row, i) => {
+          // only a couple row at the back sits centred; elsewhere it keeps the aisle like other rows
+          if (row.type === 'couple' && i < rows.length - 1) {
+            const mid = Math.ceil(row.couples.length / 2);
+            return (
+              <div key={row.letter} data-seat-row className="flex items-center gap-1.5">
+                <RowLabel letter={row.letter} />
+                <div className="flex flex-1 gap-1 justify-end">
+                  {row.couples.slice(0, mid).map((c) => renderSeat(c.id, 'couple', c.status))}
+                </div>
+                <div className="w-4 md:w-9 shrink-0" aria-hidden="true" />
+                <div className="flex flex-1 gap-1">
+                  {row.couples.slice(mid).map((c) => renderSeat(c.id, 'couple', c.status))}
+                </div>
+                <RowLabel letter={row.letter} />
+              </div>
+            );
+          }
+
           if (row.type === 'couple') {
             return (
               <div key={row.letter} data-seat-row className="flex items-center gap-1.5">

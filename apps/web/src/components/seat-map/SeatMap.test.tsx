@@ -119,6 +119,28 @@ describe('SeatMap', () => {
     expect(onToggle).toHaveBeenCalledWith('C1-2');
   });
 
+  it('keeps the aisle in a couple row unless it is the last row', () => {
+    const couples = (l: string) =>
+      ['P1', 'P2'].map((p) => ({ id: `${l}-${p}`, status: 'available' as const }));
+    render(
+      <SeatMap
+        rows={[
+          { letter: 'A', type: 'couple', couples: couples('A') },
+          { letter: 'B', type: 'couple', couples: couples('B') },
+        ]}
+        prices={prices}
+        selectedSeats={new Set()}
+        onToggle={() => {}}
+      />,
+    );
+    const groupsOf = (id: string) =>
+      seat(new RegExp(`^Ghế ${id},`))
+        .closest('[data-seat-row]')!
+        .querySelectorAll(':scope > div');
+    expect(groupsOf('A-P1')).toHaveLength(3); // left, aisle, right
+    expect(groupsOf('B-P1')).toHaveLength(1); // back row stays centred
+  });
+
   it('moves focus back with ArrowLeft and ArrowUp', () => {
     renderMap();
     const a1 = seat(/^Ghế A1,/);
