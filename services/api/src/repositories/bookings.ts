@@ -17,17 +17,19 @@ import type { Knex } from 'knex';
 import type { AuthenticatedRole } from '../auth/types.js';
 import type { BookingPolicyConfig } from '../config/env.js';
 import {
-  buildTicketQrCode,
   DEFAULT_CANCEL_MIN_HOURS_BEFORE_SHOWTIME,
   DEFAULT_CHECK_IN_OPEN_MINUTES_BEFORE_SHOWTIME,
+  DEFAULT_GUEST_MANAGE_GRACE_HOURS_AFTER_SHOWTIME,
   evaluateBookingCancellationPolicy,
   evaluateTicketCheckInPolicy,
   generateBookingCode,
   generateGuestManageToken,
+  generateTicketQrCode,
+  issueSignedGuestManageToken,
   maskCustomerEmail,
   maskCustomerName,
   maskCustomerPhone,
-  verifyGuestManageToken,
+  verifyGuestAccessToken,
 } from '../lib/booking-helpers.js';
 import { AppError } from '../lib/errors.js';
 import { resolveShowtimeSeatPricesVnd } from '../lib/pricing-resolver.js';
@@ -44,9 +46,11 @@ export const DEFAULT_BOOKING_POLICY: BookingPolicyConfig = {
   checkInOpenMinutesBeforeShowtime: DEFAULT_CHECK_IN_OPEN_MINUTES_BEFORE_SHOWTIME,
   checkInRateLimitWindowMs: 60_000,
   checkInRateLimitMax: 60,
+  guestManageGraceHoursAfterShowtime: DEFAULT_GUEST_MANAGE_GRACE_HOURS_AFTER_SHOWTIME,
 };
 
 const MAX_BOOKING_CODE_ATTEMPTS = 5;
+const MAX_TICKET_QR_ATTEMPTS = 3;
 
 export interface CreatePendingBookingInput {
   showtimeId: string;
@@ -107,6 +111,12 @@ export interface BookingNotificationContext {
     ticketQrCode: string | null;
   }>;
   cancellationReason: string | null;
+  guestManageToken?: string | null;
+  guestManageExpiresAt?: string | null;
+}
+
+export interface KnexBookingsRepositoryOptions {
+  guestManageSigningKey?: Uint8Array;
 }
 
 export interface CancelBookingResult {
@@ -264,7 +274,7 @@ function toNullableIsoDateTime(value: Date | string | null | undefined): string 
   return toIsoDateTime(value);
 }
 
-function mapBookingSeatRow(row: BookingSeatRow): BookingSeat {
+function mapBookingSeatRow(row: BookingSeatRow, bookingStatus: BookingStatus): BookingSeat {
   return {
     id: row.id,
     seatId: row.seat_id,
@@ -272,7 +282,8 @@ function mapBookingSeatRow(row: BookingSeatRow): BookingSeat {
     seatType: row.seat_type_snapshot,
     unitPriceVnd: Number(row.unit_price_vnd),
     status: row.status,
-    ticketQrCode: row.ticket_qr_code,
+    ticketQrCode:
+      bookingStatus === 'confirmed' && row.status === 'confirmed' ? row.ticket_qr_code : null,
     checkedInAt: toNullableIsoDateTime(row.checked_in_at),
   };
 }
@@ -311,7 +322,11 @@ function mapBookingRow(
     confirmedAt: toNullableIsoDateTime(row.confirmed_at),
     cancelledAt: toNullableIsoDateTime(row.cancelled_at),
     cancellationReason: row.cancellation_reason,
-    seats,
+    seats: seats.map((seat) => ({
+      ...seat,
+      ticketQrCode:
+        row.status === 'confirmed' && seat.status === 'confirmed' ? seat.ticketQrCode : null,
+    })),
     concessions,
     createdAt: toIsoDateTime(row.created_at),
     updatedAt: toIsoDateTime(row.updated_at),
@@ -321,6 +336,7 @@ function mapBookingRow(
 async function loadBookingChildrenBatched(
   db: Knex | Knex.Transaction,
   bookingIds: readonly string[],
+  bookingStatusById?: ReadonlyMap<string, BookingStatus>,
 ): Promise<{
   seatsByBookingId: Map<string, BookingSeat[]>;
   concessionsByBookingId: Map<string, BookingConcession[]>;
@@ -345,7 +361,8 @@ async function loadBookingChildrenBatched(
 
   for (const row of seatRows) {
     const list = seatsByBookingId.get(row.booking_id) ?? [];
-    list.push(mapBookingSeatRow(row));
+    const bookingStatus = bookingStatusById?.get(row.booking_id) ?? row.status;
+    list.push(mapBookingSeatRow(row, bookingStatus));
     seatsByBookingId.set(row.booking_id, list);
   }
 
@@ -362,9 +379,11 @@ async function assembleSingleBooking(
   db: Knex | Knex.Transaction,
   row: BookingRow,
 ): Promise<Booking> {
-  const { seatsByBookingId, concessionsByBookingId } = await loadBookingChildrenBatched(db, [
-    row.id,
-  ]);
+  const { seatsByBookingId, concessionsByBookingId } = await loadBookingChildrenBatched(
+    db,
+    [row.id],
+    new Map([[row.id, row.status]]),
+  );
   return mapBookingRow(
     row,
     seatsByBookingId.get(row.id) ?? [],
@@ -445,11 +464,13 @@ export function createKnexBookingsRepository(
   db: Knex,
   policy: Partial<BookingPolicyConfig> = DEFAULT_BOOKING_POLICY,
   now: () => Date = () => new Date(),
+  repoOptions: KnexBookingsRepositoryOptions = {},
 ): BookingsRepository {
   const effectivePolicy: BookingPolicyConfig = {
     ...DEFAULT_BOOKING_POLICY,
     ...policy,
   };
+  const guestManageSigningKey = repoOptions.guestManageSigningKey;
   return {
     async createPendingBooking(input) {
       const mergedConcessions = mergeRequestedConcessions(input.concessions);
@@ -681,7 +702,7 @@ export function createKnexBookingsRepository(
           .del();
 
         const sortedSeats = insertedSeats
-          .map(mapBookingSeatRow)
+          .map((seat) => mapBookingSeatRow(seat, insertedBooking.status))
           .sort((a, b) => a.seatCode.localeCompare(b.seatCode));
 
         return {
@@ -774,6 +795,7 @@ export function createKnexBookingsRepository(
       const { seatsByBookingId, concessionsByBookingId } = await loadBookingChildrenBatched(
         db,
         rows.map((row) => row.id),
+        new Map(rows.map((row) => [row.id, row.status])),
       );
 
       return {
@@ -818,16 +840,27 @@ export function createKnexBookingsRepository(
         return null;
       }
 
+      let canManage = false;
       if (guestManageToken !== undefined) {
         if (
+          row.user_id !== null ||
           !row.guest_manage_token_hash ||
-          !verifyGuestManageToken(guestManageToken, row.guest_manage_token_hash)
+          !verifyGuestAccessToken({
+            rawToken: guestManageToken,
+            bookingCode: row.booking_code,
+            storedHash: row.guest_manage_token_hash,
+            ...(guestManageSigningKey !== undefined ? { signingKey: guestManageSigningKey } : {}),
+            now: now(),
+          })
         ) {
           return null;
         }
+        canManage = true;
       }
 
       const booking = await assembleSingleBooking(db, row);
+      const exposeEntryQr = canManage && booking.status === 'confirmed';
+
       return {
         bookingCode: booking.bookingCode,
         showtimeId: booking.showtimeId,
@@ -840,7 +873,11 @@ export function createKnexBookingsRepository(
         concessionsTotalVnd: booking.concessionsTotalVnd,
         totalAmountVnd: booking.totalAmountVnd,
         confirmedAt: booking.confirmedAt,
-        seats: booking.seats,
+        canManage,
+        seats: booking.seats.map((seat) => ({
+          ...seat,
+          ticketQrCode: exposeEntryQr && seat.status === 'confirmed' ? seat.ticketQrCode : null,
+        })),
         concessions: booking.concessions,
       };
     },
@@ -857,6 +894,7 @@ export function createKnexBookingsRepository(
           throw new AppError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
         }
 
+        const currentTime = now();
         if (input.actor) {
           const { role, userId, cinemaId } = input.actor;
           if (role === 'staff') {
@@ -886,7 +924,13 @@ export function createKnexBookingsRepository(
             bookingRow.user_id !== null ||
             !bookingRow.guest_manage_token_hash ||
             typeof input.guestManageToken !== 'string' ||
-            !verifyGuestManageToken(input.guestManageToken, bookingRow.guest_manage_token_hash)
+            !verifyGuestAccessToken({
+              rawToken: input.guestManageToken,
+              bookingCode: bookingRow.booking_code,
+              storedHash: bookingRow.guest_manage_token_hash,
+              ...(guestManageSigningKey !== undefined ? { signingKey: guestManageSigningKey } : {}),
+              now: currentTime,
+            })
           ) {
             throw new AppError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
           }
@@ -910,6 +954,7 @@ export function createKnexBookingsRepository(
           showtimeStatus: showtimeMeta.status,
           showtimeStartsAt: showtimeMeta.starts_at,
           hasCheckedInSeat,
+          now: currentTime,
           minHoursBeforeShowtime: effectivePolicy.cancelMinHoursBeforeShowtime,
         });
 
@@ -1148,13 +1193,39 @@ export function createKnexBookingsRepository(
             .orderBy('seat_code_snapshot', 'asc');
 
           for (const seat of seatRows) {
-            const qrCode =
-              seat.ticket_qr_code ??
-              buildTicketQrCode(bookingRow.booking_code, seat.seat_code_snapshot);
-            await trx('booking_seats').where('id', seat.id).update({
-              status: 'confirmed',
-              ticket_qr_code: qrCode,
-            });
+            if (seat.ticket_qr_code) {
+              await trx('booking_seats').where('id', seat.id).update({
+                status: 'confirmed',
+                ticket_qr_code: seat.ticket_qr_code,
+              });
+              continue;
+            }
+
+            let updated = false;
+            for (let attempt = 0; attempt < MAX_TICKET_QR_ATTEMPTS; attempt += 1) {
+              const qrCode = generateTicketQrCode();
+              try {
+                await trx('booking_seats').where('id', seat.id).update({
+                  status: 'confirmed',
+                  ticket_qr_code: qrCode,
+                });
+                updated = true;
+                break;
+              } catch (err) {
+                const pgErr = getPgErrorInfo(err);
+                if (
+                  pgErr.code === '23505' &&
+                  pgErr.constraint?.includes('ticket_qr_code') &&
+                  attempt < MAX_TICKET_QR_ATTEMPTS - 1
+                ) {
+                  continue;
+                }
+                throw err;
+              }
+            }
+            if (!updated) {
+              throw new Error('Failed to generate unique ticket QR code');
+            }
           }
 
           const [booking, showtimeMeta] = await Promise.all([
@@ -1162,14 +1233,42 @@ export function createKnexBookingsRepository(
             loadShowtimeMetadata(trx, updatedBooking.showtime_id),
           ]);
 
+          let notificationContext: BookingNotificationContext | undefined;
+          if (showtimeMeta) {
+            const baseNotificationContext = buildNotificationContext(booking, showtimeMeta);
+            if (
+              updatedBooking.user_id === null &&
+              updatedBooking.guest_manage_token_hash &&
+              guestManageSigningKey
+            ) {
+              const issued = issueSignedGuestManageToken({
+                bookingCode: updatedBooking.booking_code,
+                storedHash: updatedBooking.guest_manage_token_hash,
+                signingKey: guestManageSigningKey,
+                showtimeEndsAt: showtimeMeta.ends_at,
+                now: now(),
+                graceHoursAfterShowtime: effectivePolicy.guestManageGraceHoursAfterShowtime,
+              });
+              notificationContext = {
+                ...baseNotificationContext,
+                guestManageToken: issued.rawToken,
+                guestManageExpiresAt: issued.expiresAt,
+              };
+            } else {
+              notificationContext = {
+                ...baseNotificationContext,
+                guestManageToken: null,
+                guestManageExpiresAt: null,
+              };
+            }
+          }
+
           return {
             status: 'processed',
             eventId: payload.eventId,
             transition: 'confirmed',
             booking,
-            ...(showtimeMeta
-              ? { notificationContext: buildNotificationContext(booking, showtimeMeta) }
-              : {}),
+            ...(notificationContext ? { notificationContext } : {}),
           };
         }
 

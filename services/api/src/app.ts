@@ -7,6 +7,7 @@ import type { AuthConfig } from './auth/config.js';
 import { createKnexAuthRepository, type AuthRepository } from './auth/repository.js';
 import type { ApiEnv, BookingPolicyConfig, SeatHoldPolicyConfig } from './config/env.js';
 import { createDocsRouter, loadOpenApiDocument, type OpenApiDocument } from './docs/openapi.js';
+import { deriveGuestManageSigningKey } from './lib/booking-helpers.js';
 import { createCorsMiddleware } from './lib/cors.js';
 import { createErrorHandler, notFoundHandler } from './lib/errors.js';
 import { API_SERVICE_NAME, createHttpLoggerMiddleware, createLogger } from './lib/logger.js';
@@ -56,8 +57,9 @@ export interface CreateAppOptions {
   seatHoldsShowtimesRepo?: SeatHoldsShowtimesRepository;
   seatHoldPolicy?: SeatHoldPolicyConfig;
   bookingsRepo?: BookingsRepository;
-  bookingPolicy?: BookingPolicyConfig;
+  bookingPolicy?: Partial<BookingPolicyConfig>;
   bookingClock?: () => Date;
+  guestManageTokenSecret?: string | Uint8Array;
   paymentClient?: PaymentClient;
   paymentWebhookConfig?: PaymentWebhookConfig;
   openApiDocument?: OpenApiDocument;
@@ -202,10 +204,24 @@ export function createApp(options: CreateAppOptions): Express {
     );
   }
 
+  const rawGuestManageSecret =
+    options.guestManageTokenSecret ??
+    options.bookingPolicy?.guestManageTokenSecret ??
+    options.authConfig?.jwtSecret ??
+    options.paymentWebhookConfig?.secret;
+  const guestManageSigningKey = rawGuestManageSecret
+    ? deriveGuestManageSigningKey(rawGuestManageSecret)
+    : undefined;
+
   const bookingsRepo =
     options.bookingsRepo ??
     (options.database && isKnexClient(options.database)
-      ? createKnexBookingsRepository(options.database, options.bookingPolicy, options.bookingClock)
+      ? createKnexBookingsRepository(
+          options.database,
+          options.bookingPolicy,
+          options.bookingClock,
+          guestManageSigningKey ? { guestManageSigningKey } : {},
+        )
       : undefined);
 
   if (bookingsRepo) {
@@ -233,6 +249,7 @@ export function createApp(options: CreateAppOptions): Express {
         '/api/v1/internal/webhooks',
         createWebhooksRouter(bookingsRepo, {
           webhookConfig: options.paymentWebhookConfig,
+          spaBaseUrl: env.corsOrigins[0] ?? 'http://localhost:5173',
           logger,
           ...(options.notificationClient ? { notificationClient: options.notificationClient } : {}),
         }),

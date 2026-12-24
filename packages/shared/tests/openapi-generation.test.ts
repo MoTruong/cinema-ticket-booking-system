@@ -124,6 +124,15 @@ describe('OpenAPI 3.1.0 specification generator', () => {
     expect(checkInPost?.responses).toHaveProperty('429');
   });
 
+  it('requires canManage and excludes raw PII fields on PublicBookingLookupResponse', () => {
+    const lookupSchema = doc.components?.schemas?.PublicBookingLookupResponse as
+      { required?: string[]; properties?: Record<string, unknown> } | undefined;
+    expect(lookupSchema?.required).toContain('canManage');
+    expect(lookupSchema?.properties).not.toHaveProperty('customerName');
+    expect(lookupSchema?.properties).not.toHaveProperty('customerEmail');
+    expect(lookupSchema?.properties).not.toHaveProperty('customerPhone');
+  });
+
   it('never leaks passwordHash, tokenHash, or guestManageTokenHash in component schemas', () => {
     const serializedSchemas = JSON.stringify(doc.components?.schemas ?? {});
     const forbiddenKeys = [
