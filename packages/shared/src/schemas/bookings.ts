@@ -5,6 +5,7 @@ import {
   createPaginatedResponseSchema,
   EmailSchema,
   IsoDateTimeSchema,
+  PaginationMetaSchema,
   PaginationQuerySchema,
   PaymentProviderSchema,
   PhoneSchema,
@@ -185,6 +186,72 @@ export const CheckInTicketResponseSchema = z
   })
   .openapi('CheckInTicketResponse');
 
+export const ATTENDEE_CHECK_IN_STATUSES = ['not_checked_in', 'checked_in'] as const;
+
+export const AttendeeCheckInStatusSchema = z.enum(ATTENDEE_CHECK_IN_STATUSES).openapi({
+  description: 'Check-in status of a confirmed seat ticket',
+  example: 'not_checked_in',
+});
+
+export const ShowtimeAttendeeListQuerySchema = PaginationQuerySchema.extend({
+  status: AttendeeCheckInStatusSchema.optional(),
+  q: z.string().trim().min(1).max(150).optional().openapi({
+    description:
+      'Case-insensitive search across ticket QR code, booking code, seat code, customer name, email, or phone',
+    example: 'Nguyen',
+  }),
+});
+
+export const ShowtimeAttendeeItemSchema = z
+  .object({
+    bookingSeatId: UuidSchema,
+    bookingId: UuidSchema,
+    bookingCode: BookingCodeSchema,
+    seatId: UuidSchema,
+    seatCode: z.string().min(1).max(10).openapi({ example: 'E5' }),
+    seatType: SeatTypeSchema,
+    ticketQrCode: z.string().min(8).max(64).nullable().openapi({ example: 'QR-CNM-8X4K2P9Q-E5' }),
+    customerName: z.string().min(1).max(150).openapi({ example: 'Nguyen Van A' }),
+    customerEmail: EmailSchema,
+    customerPhone: PhoneSchema,
+    checkInStatus: AttendeeCheckInStatusSchema,
+    checkedInAt: IsoDateTimeSchema.nullable(),
+    checkedInBy: UuidSchema.nullable(),
+    checkedInByName: z.string().min(1).max(150).nullable().openapi({ example: 'Staff Demo' }),
+    bookingConfirmedAt: IsoDateTimeSchema.nullable(),
+  })
+  .openapi('ShowtimeAttendeeItem');
+
+export const ShowtimeAttendeesSummarySchema = z
+  .object({
+    totalValidTickets: z.number().int().min(0).openapi({
+      description:
+        'Total confirmed (valid) seat tickets across the entire showtime, independent of pagination or filters',
+      example: 42,
+    }),
+    checkedInCount: z.number().int().min(0).openapi({
+      description:
+        'Total checked-in valid seat tickets across the entire showtime, independent of pagination or filters',
+      example: 18,
+    }),
+    notCheckedInCount: z.number().int().min(0).openapi({
+      description:
+        'Total valid seat tickets not yet checked in across the entire showtime, independent of pagination or filters',
+      example: 24,
+    }),
+  })
+  .openapi('ShowtimeAttendeesSummary');
+
+export const ShowtimeAttendeesResponseSchema = z
+  .object({
+    showtimeId: UuidSchema,
+    cinemaId: UuidSchema,
+    summary: ShowtimeAttendeesSummarySchema,
+    data: z.array(ShowtimeAttendeeItemSchema),
+    pagination: PaginationMetaSchema,
+  })
+  .openapi('ShowtimeAttendeesResponse');
+
 export type HoldSeatsRequest = z.infer<typeof HoldSeatsRequestSchema>;
 export type HoldSeatsResponse = z.infer<typeof HoldSeatsResponseSchema>;
 export type BookingConcessionInput = z.infer<typeof BookingConcessionInputSchema>;
@@ -200,3 +267,8 @@ export type CancelBookingRequest = z.infer<typeof CancelBookingRequestSchema>;
 export type BookingListQuery = z.infer<typeof BookingListQuerySchema>;
 export type CheckInTicketRequest = z.infer<typeof CheckInTicketRequestSchema>;
 export type CheckInTicketResponse = z.infer<typeof CheckInTicketResponseSchema>;
+export type AttendeeCheckInStatus = z.infer<typeof AttendeeCheckInStatusSchema>;
+export type ShowtimeAttendeeListQuery = z.infer<typeof ShowtimeAttendeeListQuerySchema>;
+export type ShowtimeAttendeeItem = z.infer<typeof ShowtimeAttendeeItemSchema>;
+export type ShowtimeAttendeesSummary = z.infer<typeof ShowtimeAttendeesSummarySchema>;
+export type ShowtimeAttendeesResponse = z.infer<typeof ShowtimeAttendeesResponseSchema>;
