@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils';
 
 export const PAGE_SIZES = [5, 10, 20] as const;
 
-const SELECT_CLASS =
+export const SELECT_CLASS =
   'border-input bg-background focus-visible:ring-ring h-10 rounded-md border px-3 text-sm focus-visible:ring-2 focus-visible:outline-none';
 
 /** Reads ?q=&page=&pageSize= the same way AdminTable does, so the page fetches what the table shows. */
