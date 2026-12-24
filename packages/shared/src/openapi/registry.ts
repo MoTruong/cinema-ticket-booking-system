@@ -977,9 +977,9 @@ export function createOpenApiRegistry(): OpenAPIRegistry {
     path: '/api/v1/bookings/lookup',
     operationId: 'lookupPublicBooking',
     tags: ['Bookings'],
-    summary: 'Look up booking with masked PII (Guest)',
+    summary: 'Look up booking with masked PII and gated QR access (Guest)',
     description:
-      'Look up a booking by bookingCode with masked customer personal information for public ticket retrieval.',
+      'Look up a booking by bookingCode with always-masked customer PII. Passing bookingCode alone returns canManage: false with ticketQrCode: null for every seat. Supplying a valid guestManageToken (checkout session token or unexpired confirmation email token for a guest booking) returns canManage: true and reveals opaque per-seat ticketQrCode values only when the booking and seat status are confirmed. Invalid/expired tokens or tokens supplied for member-owned bookings return 404.',
     security: PUBLIC_SECURITY,
     request: {
       body: { required: true, content: jsonContent(PublicBookingLookupRequestSchema) },
@@ -1024,7 +1024,8 @@ export function createOpenApiRegistry(): OpenAPIRegistry {
     operationId: 'cancelBooking',
     tags: ['Bookings'],
     summary: 'Cancel a booking (Customer owner or Guest with manage token)',
-    description: 'Cancel an eligible booking according to cancellation policy and release seats.',
+    description:
+      'Cancel an eligible booking according to cancellation policy (>= 2h before showtime by default, no checked-in seat) and release seats. Guests may authenticate with either the checkout session token or the unexpired emailed management token.',
     security: PUBLIC_SECURITY,
     request: {
       params: z.object({ bookingCode: BookingCodeSchema }),

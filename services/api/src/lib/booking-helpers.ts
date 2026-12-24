@@ -1,17 +1,58 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { BookingStatus, ShowtimeStatus } from '@ctbs/shared';
 
 export const DEFAULT_CANCEL_MIN_HOURS_BEFORE_SHOWTIME = 2;
 export const DEFAULT_CHECK_IN_OPEN_MINUTES_BEFORE_SHOWTIME = 30;
+export const DEFAULT_GUEST_MANAGE_GRACE_HOURS_AFTER_SHOWTIME = 24;
+export const DEFAULT_GUEST_MANAGE_MIN_TTL_HOURS = 24;
 
+const DEFAULT_GUEST_MANAGE_FALLBACK_TTL_HOURS = 72;
 const BOOKING_CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const BOOKING_CODE_RANDOM_LENGTH = 8;
 const GUEST_TOKEN_PREFIX = 'gst_';
+const SIGNED_GUEST_TOKEN_PREFIX = 'gst_v1.';
+const TICKET_QR_PREFIX = 'TKT-';
+const TICKET_QR_RANDOM_BYTES = 16;
+const GUEST_MANAGE_KEY_DOMAIN = 'ctbs:guest-manage-token:v1';
+const GUEST_HASH_FINGERPRINT_LENGTH = 16;
+const MIN_SIGNING_SECRET_BYTES = 32;
 const SHA256_HEX_REGEX = /^[0-9a-f]{64}$/;
+const BASE64URL_SEGMENT_REGEX = /^[A-Za-z0-9_-]+$/;
 
 export interface GeneratedGuestManageToken {
   rawToken: string;
   tokenHash: string;
+}
+
+export interface IssueSignedGuestManageTokenInput {
+  bookingCode: string;
+  storedHash: string;
+  signingKey: Uint8Array;
+  showtimeEndsAt?: Date | string;
+  now?: Date;
+  graceHoursAfterShowtime?: number;
+  minTtlHours?: number;
+}
+
+export interface IssuedSignedGuestManageToken {
+  rawToken: string;
+  expiresAt: string;
+}
+
+export interface VerifySignedGuestManageTokenInput {
+  rawToken: string;
+  bookingCode: string;
+  storedHash: string;
+  signingKey: Uint8Array | undefined;
+  now?: Date;
+}
+
+export interface VerifyGuestAccessTokenInput {
+  rawToken: string;
+  bookingCode: string;
+  storedHash: string | null | undefined;
+  signingKey?: Uint8Array;
+  now?: Date;
 }
 
 export interface EvaluateBookingCancellationInput {
@@ -118,20 +159,216 @@ export function verifyGuestManageToken(rawToken: string, storedHash: string): bo
 }
 
 /**
- * Build an opaque, non-PII QR code string (8..64 chars) for an individual booking seat.
+ * Derive a domain-separated 32-byte HMAC-SHA256 signing key for emailed guest manage tokens.
  */
-export function buildTicketQrCode(bookingCode: string, seatCode: string): string {
-  const normalizedBookingCode = bookingCode.trim().toUpperCase();
-  const normalizedSeatCode = seatCode.trim().toUpperCase();
-  if (!normalizedBookingCode || !normalizedSeatCode) {
-    throw new Error('bookingCode and seatCode must be non-empty');
+export function deriveGuestManageSigningKey(secret: string | Uint8Array): Buffer {
+  const secretBytes =
+    typeof secret === 'string' ? Buffer.from(secret, 'utf8') : Buffer.from(secret);
+  if (secretBytes.length < MIN_SIGNING_SECRET_BYTES) {
+    throw new Error(
+      `Guest manage signing secret must be at least ${MIN_SIGNING_SECRET_BYTES} bytes`,
+    );
+  }
+  return createHmac('sha256', secretBytes).update(GUEST_MANAGE_KEY_DOMAIN, 'utf8').digest();
+}
+
+/**
+ * Issue a stateless, expiring HMAC-SHA256 guest management token bound to bookingCode
+ * and a fingerprint of the stored checkout token hash (preserving the original DB hash).
+ */
+export function issueSignedGuestManageToken(
+  input: IssueSignedGuestManageTokenInput,
+): IssuedSignedGuestManageToken {
+  const normalizedBookingCode = input.bookingCode.trim().toUpperCase();
+  if (!normalizedBookingCode) {
+    throw new Error('bookingCode must be a non-empty string');
+  }
+  if (!SHA256_HEX_REGEX.test(input.storedHash)) {
+    throw new Error('storedHash must be a 64-character lowercase SHA-256 hex digest');
+  }
+  if (input.signingKey.length < MIN_SIGNING_SECRET_BYTES) {
+    throw new Error(`signingKey must be at least ${MIN_SIGNING_SECRET_BYTES} bytes`);
   }
 
-  const candidate = `QR-${normalizedBookingCode}-${normalizedSeatCode}`.slice(0, 64);
-  if (candidate.length < 8) {
-    throw new Error('Generated ticket QR code must be at least 8 characters');
+  const nowMs = (input.now ?? new Date()).getTime();
+  const minTtlHours = input.minTtlHours ?? DEFAULT_GUEST_MANAGE_MIN_TTL_HOURS;
+  const minExpiryMs = nowMs + minTtlHours * 3_600_000;
+
+  let expiresAtMs: number;
+  if (input.showtimeEndsAt !== undefined) {
+    const endsAtMs = new Date(input.showtimeEndsAt).getTime();
+    if (Number.isFinite(endsAtMs)) {
+      const graceHours =
+        input.graceHoursAfterShowtime ?? DEFAULT_GUEST_MANAGE_GRACE_HOURS_AFTER_SHOWTIME;
+      const graceExpiryMs = endsAtMs + graceHours * 3_600_000;
+      expiresAtMs = Math.max(minExpiryMs, graceExpiryMs);
+    } else {
+      expiresAtMs = nowMs + DEFAULT_GUEST_MANAGE_FALLBACK_TTL_HOURS * 3_600_000;
+    }
+  } else {
+    expiresAtMs = nowMs + DEFAULT_GUEST_MANAGE_FALLBACK_TTL_HOURS * 3_600_000;
   }
-  return candidate;
+
+  const expSeconds = Math.floor(expiresAtMs / 1000);
+  const payload = {
+    b: normalizedBookingCode,
+    h: input.storedHash.slice(0, GUEST_HASH_FINGERPRINT_LENGTH),
+    e: expSeconds,
+  };
+  const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sigB64 = createHmac('sha256', input.signingKey)
+    .update(`${SIGNED_GUEST_TOKEN_PREFIX}${payloadB64}`, 'utf8')
+    .digest('base64url');
+
+  return {
+    rawToken: `${SIGNED_GUEST_TOKEN_PREFIX}${payloadB64}.${sigB64}`,
+    expiresAt: new Date(expSeconds * 1000).toISOString(),
+  };
+}
+
+/**
+ * Verify a signed expiring guest management token (gst_v1.<payload>.<sig>) in constant time.
+ */
+export function verifySignedGuestManageToken(input: VerifySignedGuestManageTokenInput): boolean {
+  if (
+    !input.signingKey ||
+    input.signingKey.length < MIN_SIGNING_SECRET_BYTES ||
+    typeof input.rawToken !== 'string' ||
+    typeof input.storedHash !== 'string' ||
+    !SHA256_HEX_REGEX.test(input.storedHash) ||
+    !input.rawToken.startsWith(SIGNED_GUEST_TOKEN_PREFIX)
+  ) {
+    return false;
+  }
+
+  const normalizedBookingCode = input.bookingCode.trim().toUpperCase();
+  if (!normalizedBookingCode) {
+    return false;
+  }
+
+  const remainder = input.rawToken.slice(SIGNED_GUEST_TOKEN_PREFIX.length);
+  const parts = remainder.split('.');
+  if (parts.length !== 2) {
+    return false;
+  }
+
+  const [payloadB64, sigB64] = parts;
+  if (
+    !payloadB64 ||
+    !sigB64 ||
+    !BASE64URL_SEGMENT_REGEX.test(payloadB64) ||
+    !BASE64URL_SEGMENT_REGEX.test(sigB64)
+  ) {
+    return false;
+  }
+
+  const sigBuf = Buffer.from(sigB64, 'base64url');
+  if (sigBuf.length !== 32) {
+    return false;
+  }
+
+  const expectedSigBuf = createHmac('sha256', input.signingKey)
+    .update(`${SIGNED_GUEST_TOKEN_PREFIX}${payloadB64}`, 'utf8')
+    .digest();
+  if (expectedSigBuf.length !== sigBuf.length || !timingSafeEqual(sigBuf, expectedSigBuf)) {
+    return false;
+  }
+
+  try {
+    const decodedJson = Buffer.from(payloadB64, 'base64url').toString('utf8');
+    const parsed: unknown = JSON.parse(decodedJson);
+    if (typeof parsed !== 'object' || parsed === null) {
+      return false;
+    }
+
+    const record = parsed as { b?: unknown; h?: unknown; e?: unknown };
+    if (record.b !== normalizedBookingCode) {
+      return false;
+    }
+    if (typeof record.h !== 'string' || record.h.length !== GUEST_HASH_FINGERPRINT_LENGTH) {
+      return false;
+    }
+    const tokenFingerprint = Buffer.from(record.h, 'utf8');
+    const storedFingerprint = Buffer.from(
+      input.storedHash.slice(0, GUEST_HASH_FINGERPRINT_LENGTH),
+      'utf8',
+    );
+    if (
+      tokenFingerprint.length !== storedFingerprint.length ||
+      !timingSafeEqual(tokenFingerprint, storedFingerprint)
+    ) {
+      return false;
+    }
+
+    if (typeof record.e !== 'number' || !Number.isSafeInteger(record.e)) {
+      return false;
+    }
+    const nowSeconds = Math.floor((input.now ?? new Date()).getTime() / 1000);
+    return nowSeconds < record.e;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Verify either an opaque checkout-session guest token (gst_...) or an expiring signed email token (gst_v1....).
+ */
+export function verifyGuestAccessToken(input: VerifyGuestAccessTokenInput): boolean {
+  if (
+    typeof input.rawToken !== 'string' ||
+    input.rawToken.trim().length === 0 ||
+    typeof input.storedHash !== 'string' ||
+    input.storedHash.length === 0
+  ) {
+    return false;
+  }
+
+  if (input.rawToken.startsWith(SIGNED_GUEST_TOKEN_PREFIX)) {
+    return verifySignedGuestManageToken({
+      rawToken: input.rawToken,
+      bookingCode: input.bookingCode,
+      storedHash: input.storedHash,
+      signingKey: input.signingKey,
+      ...(input.now !== undefined ? { now: input.now } : {}),
+    });
+  }
+
+  return verifyGuestManageToken(input.rawToken, input.storedHash);
+}
+
+/**
+ * Build a public SPA lookup URL carrying a guest booking code and manage token.
+ */
+export function buildGuestManageUrl(
+  spaBaseUrl: string,
+  bookingCode: string,
+  guestManageToken: string,
+): string {
+  const parsedBase = new URL(spaBaseUrl.trim());
+  if (parsedBase.protocol !== 'http:' && parsedBase.protocol !== 'https:') {
+    throw new Error('spaBaseUrl must use http: or https: protocol');
+  }
+  const normalizedCode = bookingCode.trim().toUpperCase();
+  const trimmedToken = guestManageToken.trim();
+  if (!normalizedCode || !trimmedToken) {
+    throw new Error('bookingCode and guestManageToken must be non-empty');
+  }
+
+  const base = `${parsedBase.origin}${parsedBase.pathname.replace(/\/+$/, '')}`;
+  return `${base}/tickets/lookup?code=${encodeURIComponent(normalizedCode)}&token=${encodeURIComponent(trimmedToken)}`;
+}
+
+/**
+ * Generate a 128-bit CSPRNG opaque, non-PII QR payload per seat (non-derivable from bookingCode/seatCode).
+ */
+export function generateTicketQrCode(
+  randomBytesImpl: (size: number) => Buffer = randomBytes,
+): string {
+  const bytes = randomBytesImpl(TICKET_QR_RANDOM_BYTES);
+  if (!Buffer.isBuffer(bytes) || bytes.length < TICKET_QR_RANDOM_BYTES) {
+    throw new Error(`Ticket QR generator requires at least ${TICKET_QR_RANDOM_BYTES} random bytes`);
+  }
+  return `${TICKET_QR_PREFIX}${bytes.subarray(0, TICKET_QR_RANDOM_BYTES).toString('hex').toUpperCase()}`;
 }
 
 /**
