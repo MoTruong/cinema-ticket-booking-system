@@ -51,6 +51,8 @@ describe('OpenAPI 3.1.0 specification generator', () => {
         '/api/v1/auth/login',
         '/api/v1/auth/refresh',
         '/api/v1/auth/logout',
+        '/api/v1/users',
+        '/api/v1/users/{userId}',
         '/api/v1/cinemas',
         '/api/v1/screens/{screenId}/seats',
         '/api/v1/movies',
@@ -102,6 +104,11 @@ describe('OpenAPI 3.1.0 specification generator', () => {
       { parameters?: Array<{ name: string; schema?: { maximum?: number } }> } | undefined;
     const pageSizeParam = moviesGet?.parameters?.find((param) => param.name === 'pageSize');
     expect(pageSizeParam?.schema?.maximum).toBe(100);
+
+    const usersGet = doc.paths?.['/api/v1/users']?.get as
+      { parameters?: Array<{ name: string; schema?: { maximum?: number } }> } | undefined;
+    const usersPageSizeParam = usersGet?.parameters?.find((param) => param.name === 'pageSize');
+    expect(usersPageSizeParam?.schema?.maximum).toBe(100);
 
     const attendeesGet = doc.paths?.['/api/v1/showtimes/{showtimeId}/attendees']?.get as
       { parameters?: Array<{ name: string; schema?: { maximum?: number } }> } | undefined;
