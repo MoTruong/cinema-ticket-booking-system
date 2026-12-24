@@ -33,16 +33,22 @@ export const RevenueReportBucketSchema = z
   })
   .openapi('RevenueReportBucket');
 
+export const RevenueReportSummarySchema = z
+  .object({
+    totalBookings: z.number().int().min(0).openapi({ example: 120 }),
+    totalTicketsSold: z.number().int().min(0).openapi({ example: 290 }),
+    totalSeatsRevenueVnd: VndAmountSchema,
+    totalConcessionsRevenueVnd: VndAmountSchema,
+    totalRevenueVnd: VndAmountSchema,
+  })
+  .openapi('RevenueReportSummary');
+
 export const RevenueReportResponseSchema = z
   .object({
     from: IsoDateSchema,
     to: IsoDateSchema,
     groupBy: ReportGroupBySchema,
-    summary: z.object({
-      totalBookings: z.number().int().min(0).openapi({ example: 120 }),
-      totalTicketsSold: z.number().int().min(0).openapi({ example: 290 }),
-      totalRevenueVnd: VndAmountSchema,
-    }),
+    summary: RevenueReportSummarySchema,
     buckets: z.array(RevenueReportBucketSchema),
   })
   .openapi('RevenueReportResponse');
@@ -73,6 +79,7 @@ export const OccupancyReportResponseSchema = z
 export type ReportGroupBy = z.infer<typeof ReportGroupBySchema>;
 export type ReportQuery = z.infer<typeof ReportQuerySchema>;
 export type RevenueReportBucket = z.infer<typeof RevenueReportBucketSchema>;
+export type RevenueReportSummary = z.infer<typeof RevenueReportSummarySchema>;
 export type RevenueReportResponse = z.infer<typeof RevenueReportResponseSchema>;
 export type OccupancyReportItem = z.infer<typeof OccupancyReportItemSchema>;
 export type OccupancyReportResponse = z.infer<typeof OccupancyReportResponseSchema>;

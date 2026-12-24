@@ -79,6 +79,7 @@ Core back-end service for Cinema Ticket Booking System (Node.js 22, Express 5, P
 | `POST`   | `/api/v1/pricing-rules`                   | `[admin]` Create a pricing rule (`201`, `404` if specified `cinemaId` does not exist).                                                                                                                                      |
 | `GET`    | `/api/v1/concessions`                     | Active popcorn/drink combos (optionally filtered by `cinemaId`, including chain-wide items).                                                                                                                                |
 | `POST`   | `/api/v1/concessions`                     | `[admin]` Create a concession combo (`201`, `404` if specified `cinemaId` does not exist).                                                                                                                                  |
+| `GET`    | `/api/v1/reports/revenue`                 | `[manager/admin]` Aggregate ticket & concession revenue by VN day, month, cinema, or movie (`Cache-Control: no-store`).                                                                                                     |
 
 ## Environment Variables
 
