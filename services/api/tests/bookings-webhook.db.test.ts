@@ -1,3 +1,5 @@
+import { Writable } from 'node:stream';
+import type { SendNotificationRequest } from '@ctbs/shared';
 import type { Express } from 'express';
 import type { Knex } from 'knex';
 import request from 'supertest';
@@ -21,7 +23,54 @@ const TEST_IDS = {
   showtime: 'cccccccc-cccc-4ccc-8ccc-cccccccccc01',
   paymentId: 'cccccccc-cccc-4ccc-8ccc-cccccccccc02',
   webhookEventSuccess: 'cccccccc-cccc-4ccc-8ccc-cccccccccc03',
+  webhookEventGuestB: 'cccccccc-cccc-4ccc-8ccc-cccccccccc04',
+  webhookEventMember: 'cccccccc-cccc-4ccc-8ccc-cccccccccc05',
+  webhookEventPolicy: 'cccccccc-cccc-4ccc-8ccc-cccccccccc06',
+  webhookEventCheckedIn: 'cccccccc-cccc-4ccc-8ccc-cccccccccc07',
 } as const;
+
+const SHOWTIME_STARTS_AT = '2027-07-15T19:30:00+07:00';
+const SHOWTIME_ENDS_AT = '2027-07-15T22:00:00+07:00';
+
+function sendSignedPaymentWebhook(
+  app: Express,
+  params: {
+    eventId: string;
+    transactionId: string;
+    bookingId: string;
+    bookingCode: string;
+    amountVnd: number;
+  },
+) {
+  const timestamp = Math.floor(Date.now() / 1000);
+  const rawBody = Buffer.from(
+    JSON.stringify({
+      eventId: params.eventId,
+      eventType: 'payment.succeeded',
+      transactionId: params.transactionId,
+      bookingId: params.bookingId,
+      bookingCode: params.bookingCode,
+      amountVnd: params.amountVnd,
+      currency: 'VND',
+      provider: 'mock_gateway',
+      status: 'succeeded',
+      occurredAt: new Date().toISOString(),
+      failureReason: null,
+    }),
+    'utf8',
+  );
+  const signature = signPaymentWebhook(
+    { timestamp, eventId: params.eventId, rawBody },
+    WEBHOOK_SECRET,
+  );
+  return request(app)
+    .post('/api/v1/internal/webhooks/payment')
+    .set('Content-Type', 'application/json')
+    .set('X-Webhook-Timestamp', String(timestamp))
+    .set('X-Webhook-Event-Id', params.eventId)
+    .set('X-Webhook-Signature', signature)
+    .send(rawBody.toString('utf8'));
+}
 
 describe.skipIf(!hasTestDatabase)(
   'Bookings, Guest Lookup, Cancellation & Payment Webhook (PostgreSQL 17 integration)',
@@ -31,8 +80,12 @@ describe.skipIf(!hasTestDatabase)(
     let authConfig: AuthConfig;
     let customerToken: string;
     let otherCustomerToken: string;
+    let staffToken: string;
     let seatIdsByCode: Map<string, string>;
     let notificationClient: NotificationClient;
+    let sentNotifications: SendNotificationRequest[];
+    let logChunks: string[];
+    let currentBookingClock: Date;
 
     beforeAll(async () => {
       if (!process.env.SEED_DEMO_PASSWORD) {
@@ -43,7 +96,15 @@ describe.skipIf(!hasTestDatabase)(
       await db.migrate.latest();
       await db.seed.run();
 
-      await db('processed_webhook_events').where('event_id', TEST_IDS.webhookEventSuccess).del();
+      await db('processed_webhook_events')
+        .whereIn('event_id', [
+          TEST_IDS.webhookEventSuccess,
+          TEST_IDS.webhookEventGuestB,
+          TEST_IDS.webhookEventMember,
+          TEST_IDS.webhookEventPolicy,
+          TEST_IDS.webhookEventCheckedIn,
+        ])
+        .del();
       await db('seat_holds').where('showtime_id', TEST_IDS.showtime).del();
       await db('bookings').where('showtime_id', TEST_IDS.showtime).del();
       await db('showtimes').where('id', TEST_IDS.showtime).del();
@@ -59,8 +120,8 @@ describe.skipIf(!hasTestDatabase)(
         cinema_id: SEED_IDS.cinemas.langDaiHoc,
         screen_id: SEED_IDS.screens.langDaiHocRoom1,
         format: '2D',
-        starts_at: '2027-07-15T19:30:00+07:00',
-        ends_at: '2027-07-15T22:00:00+07:00',
+        starts_at: SHOWTIME_STARTS_AT,
+        ends_at: SHOWTIME_ENDS_AT,
         status: 'on_sale',
         created_by: SEED_IDS.users.managerLangDaiHoc,
       });
@@ -85,6 +146,16 @@ describe.skipIf(!hasTestDatabase)(
           authConfig,
         )
       ).token;
+      staffToken = (
+        await signAccessToken(
+          {
+            userId: SEED_IDS.users.staffLangDaiHoc,
+            role: 'staff',
+            cinemaId: SEED_IDS.cinemas.langDaiHoc,
+          },
+          authConfig,
+        )
+      ).token;
 
       const paymentClient: PaymentClient = {
         createSession: vi.fn(async () => ({
@@ -96,16 +167,29 @@ describe.skipIf(!hasTestDatabase)(
         })),
       };
 
+      sentNotifications = [];
       notificationClient = {
-        sendNotification: vi.fn(async () => ({
-          notificationId: 'dddddddd-dddd-4ddd-8ddd-dddddddddd01',
-          status: 'sent' as const,
-        })),
+        sendNotification: vi.fn(async (payload) => {
+          sentNotifications.push(payload);
+          return {
+            notificationId: 'dddddddd-dddd-4ddd-8ddd-dddddddddd01',
+            status: 'sent' as const,
+          };
+        }),
       };
+
+      logChunks = [];
+      const logDestination = new Writable({
+        write(chunk, _encoding, callback) {
+          logChunks.push(String(chunk));
+          callback();
+        },
+      });
+      currentBookingClock = new Date('2027-07-10T10:00:00.000Z');
 
       const env = parseApiEnv({
         NODE_ENV: 'test',
-        LOG_LEVEL: 'silent',
+        LOG_LEVEL: 'info',
         CORS_ORIGIN: 'http://localhost:5173',
         RATE_LIMIT_MAX: '500',
       });
@@ -113,8 +197,14 @@ describe.skipIf(!hasTestDatabase)(
       app = createApp({
         env,
         authConfig,
-        logger: createLogger({ level: 'silent' }),
+        logger: createLogger({ level: 'info', destination: logDestination }),
         database: db,
+        bookingClock: () => currentBookingClock,
+        bookingPolicy: {
+          createRateLimitMax: 100,
+          lookupRateLimitMax: 100,
+          checkInRateLimitMax: 100,
+        },
         paymentClient,
         notificationClient,
         paymentWebhookConfig: {
@@ -126,7 +216,15 @@ describe.skipIf(!hasTestDatabase)(
 
     afterAll(async () => {
       if (db) {
-        await db('processed_webhook_events').where('event_id', TEST_IDS.webhookEventSuccess).del();
+        await db('processed_webhook_events')
+          .whereIn('event_id', [
+            TEST_IDS.webhookEventSuccess,
+            TEST_IDS.webhookEventGuestB,
+            TEST_IDS.webhookEventMember,
+            TEST_IDS.webhookEventPolicy,
+            TEST_IDS.webhookEventCheckedIn,
+          ])
+          .del();
         await db('seat_holds').where('showtime_id', TEST_IDS.showtime).del();
         await db('bookings').where('showtime_id', TEST_IDS.showtime).del();
         await db('showtimes').where('id', TEST_IDS.showtime).del();
@@ -134,7 +232,8 @@ describe.skipIf(!hasTestDatabase)(
       }
     });
 
-    it('runs end-to-end DB flow: hold -> booking -> webhook confirm & dedupe -> masked lookup -> anti-IDOR -> cancel & seat release', async () => {
+    it('runs end-to-end DB flow: hold -> booking -> webhook opaque QR & email token -> gated lookup -> cancel & seat release -> no token leakage', async () => {
+      currentBookingClock = new Date('2027-07-10T10:00:00.000Z');
       const seatA1 = seatIdsByCode.get('A1')!;
       const seatA2 = seatIdsByCode.get('A2')!;
 
@@ -159,11 +258,11 @@ describe.skipIf(!hasTestDatabase)(
         });
       expect(createRes.status).toBe(201);
       const booking = createRes.body.booking;
-      const guestManageToken = createRes.body.guestManageToken as string;
+      const checkoutGuestToken = createRes.body.guestManageToken as string;
       expect(booking.status).toBe('pending_payment');
       expect(booking.seats).toHaveLength(2);
       expect(booking.concessions).toHaveLength(1);
-      expect(guestManageToken).toMatch(/^gst_/);
+      expect(checkoutGuestToken).toMatch(/^gst_/);
 
       // Hold has been consumed and seats cannot be held by someone else
       const conflictHoldRes = await request(app)
@@ -172,59 +271,107 @@ describe.skipIf(!hasTestDatabase)(
       expect(conflictHoldRes.status).toBe(409);
 
       // Sign and send payment.succeeded webhook
-      const timestamp = Math.floor(Date.now() / 1000);
-      const rawBody = Buffer.from(
-        JSON.stringify({
-          eventId: TEST_IDS.webhookEventSuccess,
-          eventType: 'payment.succeeded',
-          transactionId: TEST_IDS.paymentId,
-          bookingId: booking.id,
-          bookingCode: booking.bookingCode,
-          amountVnd: booking.totalAmountVnd,
-          currency: 'VND',
-          provider: 'mock_gateway',
-          status: 'succeeded',
-          occurredAt: new Date().toISOString(),
-          failureReason: null,
-        }),
-        'utf8',
-      );
-      const signature = signPaymentWebhook(
-        { timestamp, eventId: TEST_IDS.webhookEventSuccess, rawBody },
-        WEBHOOK_SECRET,
-      );
-
-      const whRes = await request(app)
-        .post('/api/v1/internal/webhooks/payment')
-        .set('Content-Type', 'application/json')
-        .set('X-Webhook-Timestamp', String(timestamp))
-        .set('X-Webhook-Event-Id', TEST_IDS.webhookEventSuccess)
-        .set('X-Webhook-Signature', signature)
-        .send(rawBody.toString('utf8'));
+      const notifCountBefore = sentNotifications.length;
+      const whRes = await sendSignedPaymentWebhook(app, {
+        eventId: TEST_IDS.webhookEventSuccess,
+        transactionId: TEST_IDS.paymentId,
+        bookingId: booking.id,
+        bookingCode: booking.bookingCode,
+        amountVnd: booking.totalAmountVnd,
+      });
       expect(whRes.status).toBe(200);
       expect(whRes.body.status).toBe('processed');
 
-      // Duplicate webhook delivery returns duplicate
-      const dupWhRes = await request(app)
-        .post('/api/v1/internal/webhooks/payment')
-        .set('Content-Type', 'application/json')
-        .set('X-Webhook-Timestamp', String(timestamp))
-        .set('X-Webhook-Event-Id', TEST_IDS.webhookEventSuccess)
-        .set('X-Webhook-Signature', signature)
-        .send(rawBody.toString('utf8'));
+      // Check confirmation email received opaque per-seat QR codes and an expiring guest manage link
+      expect(sentNotifications.length).toBe(notifCountBefore + 1);
+      const ticketEmail = sentNotifications[sentNotifications.length - 1]!;
+      expect(ticketEmail.type).toBe('booking_ticket');
+      const emailQrCodes = ticketEmail.payload.ticketQrCodes as string[];
+      const emailGuestToken = ticketEmail.payload.guestManageToken as string;
+      const emailGuestUrl = ticketEmail.payload.guestManageUrl as string;
+      const emailGuestExpiresAt = ticketEmail.payload.guestManageExpiresAt as string;
+
+      expect(emailQrCodes).toHaveLength(2);
+      expect(new Set(emailQrCodes).size).toBe(2);
+      for (const qr of emailQrCodes) {
+        expect(qr).toMatch(/^TKT-[0-9A-F]{32}$/);
+        expect(qr).not.toContain(booking.bookingCode);
+        expect(qr).not.toMatch(/-(?:A1|A2)$/);
+      }
+      expect(emailGuestToken).toMatch(/^gst_v1\./);
+      expect(emailGuestUrl).toContain(`/tickets/lookup?code=${booking.bookingCode}&token=`);
+      expect(Number.isFinite(Date.parse(emailGuestExpiresAt))).toBe(true);
+
+      // DB must never store raw checkout or emailed tokens
+      const storedBookingRow = await db<{ guest_manage_token_hash: string | null }>('bookings')
+        .select('guest_manage_token_hash')
+        .where('id', booking.id)
+        .first();
+      expect(storedBookingRow?.guest_manage_token_hash).toMatch(/^[0-9a-f]{64}$/);
+      expect(storedBookingRow?.guest_manage_token_hash).not.toBe(checkoutGuestToken);
+      expect(storedBookingRow?.guest_manage_token_hash).not.toBe(emailGuestToken);
+
+      // Duplicate webhook delivery returns duplicate and sends no second notification
+      const dupWhRes = await sendSignedPaymentWebhook(app, {
+        eventId: TEST_IDS.webhookEventSuccess,
+        transactionId: TEST_IDS.paymentId,
+        bookingId: booking.id,
+        bookingCode: booking.bookingCode,
+        amountVnd: booking.totalAmountVnd,
+      });
       expect(dupWhRes.status).toBe(200);
       expect(dupWhRes.body.status).toBe('duplicate');
+      expect(sentNotifications.length).toBe(notifCountBefore + 1);
 
-      // Guest lookup masks PII and shows QR codes
-      const lookupRes = await request(app)
+      // Public lookup with bookingCode alone masks PII, sets canManage: false, and hides QR codes
+      const publicLookupRes = await request(app)
         .post('/api/v1/bookings/lookup')
-        .send({ bookingCode: booking.bookingCode, guestManageToken });
-      expect(lookupRes.status).toBe(200);
-      expect(lookupRes.body.status).toBe('confirmed');
-      expect(lookupRes.body.maskedCustomerEmail).toBe('gu***@example.com');
+        .send({ bookingCode: booking.bookingCode });
+      expect(publicLookupRes.status).toBe(200);
+      expect(publicLookupRes.body.canManage).toBe(false);
+      expect(publicLookupRes.body.maskedCustomerEmail).toBe('gu***@example.com');
       expect(
-        lookupRes.body.seats.every((s: { ticketQrCode: string | null }) => Boolean(s.ticketQrCode)),
+        publicLookupRes.body.seats.every(
+          (s: { ticketQrCode: string | null }) => s.ticketQrCode === null,
+        ),
       ).toBe(true);
+
+      // Checkout session token remains compatible and returns canManage: true + opaque QR codes
+      const checkoutLookupRes = await request(app)
+        .post('/api/v1/bookings/lookup')
+        .send({ bookingCode: booking.bookingCode, guestManageToken: checkoutGuestToken });
+      expect(checkoutLookupRes.status).toBe(200);
+      expect(checkoutLookupRes.body.canManage).toBe(true);
+      expect(
+        checkoutLookupRes.body.seats.map((s: { ticketQrCode: string | null }) => s.ticketQrCode),
+      ).toEqual(emailQrCodes);
+
+      // Emailed manage token also works for lookup and returns identical opaque QR codes
+      const emailLookupRes = await request(app)
+        .post('/api/v1/bookings/lookup')
+        .send({ bookingCode: booking.bookingCode, guestManageToken: emailGuestToken });
+      expect(emailLookupRes.status).toBe(200);
+      expect(emailLookupRes.body.canManage).toBe(true);
+      expect(
+        emailLookupRes.body.seats.map((s: { ticketQrCode: string | null }) => s.ticketQrCode),
+      ).toEqual(emailQrCodes);
+
+      // Invalid token fails with 404 on lookup and cancel; cancel without token fails with 404
+      const wrongTokenLookup = await request(app).post('/api/v1/bookings/lookup').send({
+        bookingCode: booking.bookingCode,
+        guestManageToken: 'gst_wrong_invalid_token_12345',
+      });
+      expect(wrongTokenLookup.status).toBe(404);
+
+      const noTokenCancel = await request(app)
+        .post(`/api/v1/bookings/${booking.bookingCode}/cancel`)
+        .send({ reason: 'Unauthorized attempt' });
+      expect(noTokenCancel.status).toBe(404);
+
+      const wrongTokenCancel = await request(app)
+        .post(`/api/v1/bookings/${booking.bookingCode}/cancel`)
+        .send({ guestManageToken: 'gst_wrong_invalid_token_12345' });
+      expect(wrongTokenCancel.status).toBe(404);
 
       // Customer anti-IDOR check on guest booking returns 404
       const idorRes = await request(app)
@@ -232,12 +379,36 @@ describe.skipIf(!hasTestDatabase)(
         .set('Authorization', `Bearer ${customerToken}`);
       expect(idorRes.status).toBe(404);
 
-      // Guest cancel with valid token cancels booking and releases seats
+      // Guest cancel with valid emailed token cancels booking, clears QR from API responses, and releases seats
       const cancelRes = await request(app)
         .post(`/api/v1/bookings/${booking.bookingCode}/cancel`)
-        .send({ guestManageToken, reason: 'Plans changed' });
+        .send({ guestManageToken: emailGuestToken, reason: 'Plans changed' });
       expect(cancelRes.status).toBe(200);
       expect(cancelRes.body.status).toBe('cancelled');
+      expect(
+        cancelRes.body.seats.every((s: { ticketQrCode: string | null }) => s.ticketQrCode === null),
+      ).toBe(true);
+
+      // Subsequent lookup with valid token still hides QR on cancelled booking
+      const afterCancelLookup = await request(app)
+        .post('/api/v1/bookings/lookup')
+        .send({ bookingCode: booking.bookingCode, guestManageToken: emailGuestToken });
+      expect(afterCancelLookup.status).toBe(200);
+      expect(afterCancelLookup.body.status).toBe('cancelled');
+      expect(
+        afterCancelLookup.body.seats.every(
+          (s: { ticketQrCode: string | null }) => s.ticketQrCode === null,
+        ),
+      ).toBe(true);
+
+      // Previously issued opaque QR code is still rejected at check-in with 409 TICKET_CANCELLED
+      currentBookingClock = new Date('2027-07-15T12:15:00.000Z');
+      const cancelledCheckInRes = await request(app)
+        .post('/api/v1/tickets/check-in')
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({ showtimeId: TEST_IDS.showtime, ticketQrCode: emailQrCodes[0] });
+      expect(cancelledCheckInRes.status).toBe(409);
+      expect(cancelledCheckInRes.body.error.code).toBe('TICKET_CANCELLED');
 
       // Released seat A1 can now be held by a customer, and another customer cannot read it (404)
       const reHoldRes = await request(app)
@@ -257,12 +428,144 @@ describe.skipIf(!hasTestDatabase)(
           customerPhone: '0909876543',
         });
       expect(custCreateRes.status).toBe(201);
-      const custCode = custCreateRes.body.booking.bookingCode as string;
+      expect(custCreateRes.body.guestManageToken).toBeNull();
+      const custBooking = custCreateRes.body.booking;
 
       const otherUserRead = await request(app)
-        .get(`/api/v1/bookings/${custCode}`)
+        .get(`/api/v1/bookings/${custBooking.bookingCode}`)
         .set('Authorization', `Bearer ${otherCustomerToken}`);
       expect(otherUserRead.status).toBe(404);
+
+      // Confirm member booking via webhook and verify no guest manage token/url is emailed
+      const memberWhRes = await sendSignedPaymentWebhook(app, {
+        eventId: TEST_IDS.webhookEventMember,
+        transactionId: TEST_IDS.paymentId,
+        bookingId: custBooking.id,
+        bookingCode: custBooking.bookingCode,
+        amountVnd: custBooking.totalAmountVnd,
+      });
+      expect(memberWhRes.status).toBe(200);
+      const memberEmail = sentNotifications[sentNotifications.length - 1]!;
+      expect(memberEmail.bookingCode).toBe(custBooking.bookingCode);
+      expect(memberEmail.payload).not.toHaveProperty('guestManageToken');
+      expect(memberEmail.payload).not.toHaveProperty('guestManageUrl');
+      expect(memberEmail.payload).not.toHaveProperty('guestManageExpiresAt');
+
+      // Member booking public lookup hides QR and rejects any guest manage token
+      const memberLookupPublic = await request(app)
+        .post('/api/v1/bookings/lookup')
+        .send({ bookingCode: custBooking.bookingCode });
+      expect(memberLookupPublic.status).toBe(200);
+      expect(memberLookupPublic.body.canManage).toBe(false);
+      expect(memberLookupPublic.body.seats[0].ticketQrCode).toBeNull();
+
+      const memberLookupWithToken = await request(app)
+        .post('/api/v1/bookings/lookup')
+        .send({ bookingCode: custBooking.bookingCode, guestManageToken: emailGuestToken });
+      expect(memberLookupWithToken.status).toBe(404);
+
+      // No raw checkout or emailed guest token may appear in structured Pino logs
+      const allLogs = logChunks.join('');
+      expect(allLogs).not.toContain(checkoutGuestToken);
+      expect(allLogs).not.toContain(emailGuestToken);
+    });
+
+    it('rejects cross-booking token replay, expired email tokens, and enforces cancel cutoff & checked-in lock', async () => {
+      currentBookingClock = new Date('2027-07-10T10:00:00.000Z');
+      const seatB1 = seatIdsByCode.get('B1')!;
+      const seatB2 = seatIdsByCode.get('B2')!;
+
+      const holdB1 = await request(app)
+        .post('/api/v1/seat-holds')
+        .send({ showtimeId: TEST_IDS.showtime, seatIds: [seatB1] });
+      const holdB2 = await request(app)
+        .post('/api/v1/seat-holds')
+        .send({ showtimeId: TEST_IDS.showtime, seatIds: [seatB2] });
+      expect(holdB1.status).toBe(200);
+      expect(holdB2.status).toBe(200);
+
+      const createB1 = await request(app).post('/api/v1/bookings').send({
+        showtimeId: TEST_IDS.showtime,
+        holdToken: holdB1.body.holdToken,
+        customerName: 'Guest One',
+        customerEmail: 'guest1@example.com',
+        customerPhone: '0901112222',
+      });
+      const createB2 = await request(app).post('/api/v1/bookings').send({
+        showtimeId: TEST_IDS.showtime,
+        holdToken: holdB2.body.holdToken,
+        customerName: 'Guest Two',
+        customerEmail: 'guest2@example.com',
+        customerPhone: '0903334444',
+      });
+      expect(createB1.status).toBe(201);
+      expect(createB2.status).toBe(201);
+
+      const whB1 = await sendSignedPaymentWebhook(app, {
+        eventId: TEST_IDS.webhookEventGuestB,
+        transactionId: TEST_IDS.paymentId,
+        bookingId: createB1.body.booking.id,
+        bookingCode: createB1.body.booking.bookingCode,
+        amountVnd: createB1.body.booking.totalAmountVnd,
+      });
+      expect(whB1.status).toBe(200);
+      const emailB1 = sentNotifications[sentNotifications.length - 1]!;
+      const tokenB1 = emailB1.payload.guestManageToken as string;
+      const qrB1 = (emailB1.payload.ticketQrCodes as string[])[0]!;
+
+      const whB2 = await sendSignedPaymentWebhook(app, {
+        eventId: TEST_IDS.webhookEventPolicy,
+        transactionId: TEST_IDS.paymentId,
+        bookingId: createB2.body.booking.id,
+        bookingCode: createB2.body.booking.bookingCode,
+        amountVnd: createB2.body.booking.totalAmountVnd,
+      });
+      expect(whB2.status).toBe(200);
+
+      // Cross-booking replay rejected
+      const replayLookup = await request(app)
+        .post('/api/v1/bookings/lookup')
+        .send({ bookingCode: createB2.body.booking.bookingCode, guestManageToken: tokenB1 });
+      expect(replayLookup.status).toBe(404);
+
+      const replayCancel = await request(app)
+        .post(`/api/v1/bookings/${createB2.body.booking.bookingCode}/cancel`)
+        .send({ guestManageToken: tokenB1 });
+      expect(replayCancel.status).toBe(404);
+
+      // Within 2h cancellation cutoff -> 409 CANCELLATION_CUTOFF_PASSED
+      currentBookingClock = new Date('2027-07-15T11:30:00.000Z');
+      const cutoffCancel = await request(app)
+        .post(`/api/v1/bookings/${createB1.body.booking.bookingCode}/cancel`)
+        .send({ guestManageToken: tokenB1 });
+      expect(cutoffCancel.status).toBe(409);
+      expect(cutoffCancel.body.error.code).toBe('CANCELLATION_CUTOFF_PASSED');
+
+      // Check in B1 using opaque QR code -> 200; subsequent cancel -> 409 TICKET_ALREADY_CHECKED_IN
+      currentBookingClock = new Date('2027-07-15T12:15:00.000Z');
+      const checkInRes = await request(app)
+        .post('/api/v1/tickets/check-in')
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({ showtimeId: TEST_IDS.showtime, ticketQrCode: qrB1 });
+      expect(checkInRes.status).toBe(200);
+
+      const checkedInCancel = await request(app)
+        .post(`/api/v1/bookings/${createB1.body.booking.bookingCode}/cancel`)
+        .send({ guestManageToken: tokenB1 });
+      expect(checkedInCancel.status).toBe(409);
+      expect(checkedInCancel.body.error.code).toBe('TICKET_ALREADY_CHECKED_IN');
+
+      // Expired email token after showtime end + 24h grace -> 404
+      currentBookingClock = new Date('2027-07-17T00:00:00.000Z');
+      const expiredLookup = await request(app)
+        .post('/api/v1/bookings/lookup')
+        .send({ bookingCode: createB1.body.booking.bookingCode, guestManageToken: tokenB1 });
+      expect(expiredLookup.status).toBe(404);
+
+      const expiredCancel = await request(app)
+        .post(`/api/v1/bookings/${createB1.body.booking.bookingCode}/cancel`)
+        .send({ guestManageToken: tokenB1 });
+      expect(expiredCancel.status).toBe(404);
     });
   },
 );

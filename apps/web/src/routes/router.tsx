@@ -1,4 +1,4 @@
-import { createBrowserRouter, Navigate } from 'react-router';
+import { createBrowserRouter, Navigate, type RouteObject } from 'react-router';
 import { AUTH_VIEWS, AuthRedirect } from '@/components/auth/AuthModal';
 import { MainLayout, type FullBleedHandle } from '@/layouts/MainLayout';
 import { RootLayout } from '@/layouts/RootLayout';
@@ -6,8 +6,8 @@ import { createPlaceholderComponent } from '@/pages/PlaceholderPage';
 import { RouteErrorPage } from '@/pages/RouteErrorPage';
 import { guestOnlyLoader, requireAuthLoader, rootAuthLoader } from '@/routes/loaders';
 
-/** Application Data Router using React Router 8 nested route objects, loaders, and lazy chunks. */
-export const router = createBrowserRouter([
+/** Application route tree shared by createBrowserRouter and memory-router tests. */
+export const routes: RouteObject[] = [
   {
     id: 'root',
     path: '/',
@@ -126,12 +126,7 @@ export const router = createBrowserRouter([
           { index: true, element: <Navigate to="showtimes" replace /> },
           {
             path: 'showtimes',
-            lazy: async () => ({
-              Component: createPlaceholderComponent(
-                'Quản lý suất chiếu (Manager)',
-                'Màn hình quản lý suất chiếu cụm rạp (Sprint 3).',
-              ),
-            }),
+            lazy: () => import('@/pages/manager/ShowtimesPage'),
           },
           {
             path: 'bookings',
@@ -159,12 +154,71 @@ export const router = createBrowserRouter([
         lazy: () => import('@/layouts/OpsLayout'),
         children: [
           { index: true, element: <Navigate to="dashboard" replace /> },
+          { path: 'cinemas', lazy: () => import('@/pages/admin/AdminCinemasPage') },
           {
             path: 'dashboard',
             lazy: async () => ({
               Component: createPlaceholderComponent(
                 'Tổng quan chuỗi rạp (Admin)',
                 'Dashboard quản trị toàn hệ thống (Sprint 3).',
+              ),
+            }),
+          },
+          {
+            path: 'cinemas/:cinemaId/rooms',
+            lazy: async () => ({
+              Component: createPlaceholderComponent(
+                'Phòng chiếu & Sơ đồ ghế',
+                'Quản lý phòng chiếu và sơ đồ ghế theo cụm rạp (Sprint 3).',
+              ),
+            }),
+          },
+          {
+            path: 'genres',
+            lazy: async () => ({
+              Component: createPlaceholderComponent(
+                'Quản lý thể loại phim',
+                'Danh mục thể loại phim toàn hệ thống (Sprint 3).',
+              ),
+            }),
+          },
+          {
+            path: 'movies',
+            lazy: async () => ({
+              Component: createPlaceholderComponent(
+                'Quản lý phim',
+                'Danh sách và cấu hình phim chiếu rạp (Sprint 3).',
+              ),
+            }),
+          },
+          {
+            path: 'pricing',
+            lazy: async () => ({
+              Component: createPlaceholderComponent(
+                'Cấu hình bảng giá vé',
+                'Thiết lập giá vé theo loại ghế và định dạng (Sprint 3).',
+              ),
+            }),
+          },
+          {
+            path: 'combos',
+            lazy: async () => ({
+              Component: createPlaceholderComponent(
+                'Quản lý combo bắp nước',
+                'Danh mục combo bắp nước bán kèm (Sprint 3).',
+              ),
+            }),
+          },
+          {
+            path: 'showtimes',
+            lazy: () => import('@/pages/manager/ShowtimesPage'),
+          },
+          {
+            path: 'bookings',
+            lazy: async () => ({
+              Component: createPlaceholderComponent(
+                'Quản lý đặt chỗ (Admin)',
+                'Quản lý đặt chỗ toàn hệ thống (Sprint 3).',
               ),
             }),
           },
@@ -187,4 +241,7 @@ export const router = createBrowserRouter([
       })),
     ],
   },
-]);
+];
+
+/** Application Data Router using React Router 8 nested route objects, loaders, and lazy chunks. */
+export const router = createBrowserRouter(routes);

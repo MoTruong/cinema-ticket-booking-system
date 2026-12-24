@@ -51,12 +51,15 @@ describe('OpenAPI 3.1.0 specification generator', () => {
         '/api/v1/auth/login',
         '/api/v1/auth/refresh',
         '/api/v1/auth/logout',
+        '/api/v1/users',
+        '/api/v1/users/{userId}',
         '/api/v1/cinemas',
         '/api/v1/screens/{screenId}/seats',
         '/api/v1/movies',
         '/api/v1/movies/autocomplete',
         '/api/v1/showtimes',
         '/api/v1/showtimes/{showtimeId}/seats',
+        '/api/v1/showtimes/{showtimeId}/attendees',
         '/api/v1/seat-holds',
         '/api/v1/bookings',
         '/api/v1/bookings/lookup',
@@ -101,6 +104,40 @@ describe('OpenAPI 3.1.0 specification generator', () => {
       { parameters?: Array<{ name: string; schema?: { maximum?: number } }> } | undefined;
     const pageSizeParam = moviesGet?.parameters?.find((param) => param.name === 'pageSize');
     expect(pageSizeParam?.schema?.maximum).toBe(100);
+
+    const usersGet = doc.paths?.['/api/v1/users']?.get as
+      { parameters?: Array<{ name: string; schema?: { maximum?: number } }> } | undefined;
+    const usersPageSizeParam = usersGet?.parameters?.find((param) => param.name === 'pageSize');
+    expect(usersPageSizeParam?.schema?.maximum).toBe(100);
+
+    const attendeesGet = doc.paths?.['/api/v1/showtimes/{showtimeId}/attendees']?.get as
+      { parameters?: Array<{ name: string; schema?: { maximum?: number } }> } | undefined;
+    const attendeePageSizeParam = attendeesGet?.parameters?.find(
+      (param) => param.name === 'pageSize',
+    );
+    expect(attendeePageSizeParam?.schema?.maximum).toBe(100);
+  });
+
+  it('requires showtimeId and ticketQrCode on CheckInTicketRequest and documents 422/429 responses', () => {
+    const checkInRequestSchema = doc.components?.schemas?.CheckInTicketRequest as
+      { required?: string[] } | undefined;
+    expect(checkInRequestSchema?.required).toEqual(
+      expect.arrayContaining(['showtimeId', 'ticketQrCode']),
+    );
+
+    const checkInPost = doc.paths?.['/api/v1/tickets/check-in']?.post as
+      OpenApiOperation | undefined;
+    expect(checkInPost?.responses).toHaveProperty('422');
+    expect(checkInPost?.responses).toHaveProperty('429');
+  });
+
+  it('requires canManage and excludes raw PII fields on PublicBookingLookupResponse', () => {
+    const lookupSchema = doc.components?.schemas?.PublicBookingLookupResponse as
+      { required?: string[]; properties?: Record<string, unknown> } | undefined;
+    expect(lookupSchema?.required).toContain('canManage');
+    expect(lookupSchema?.properties).not.toHaveProperty('customerName');
+    expect(lookupSchema?.properties).not.toHaveProperty('customerEmail');
+    expect(lookupSchema?.properties).not.toHaveProperty('customerPhone');
   });
 
   it('never leaks passwordHash, tokenHash, or guestManageTokenHash in component schemas', () => {

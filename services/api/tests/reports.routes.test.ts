@@ -387,4 +387,39 @@ describe('GET /api/v1/reports/revenue (Supertest + RBAC + Scope + CTE SQL)', () 
     expect(queries[2]?.text.toLowerCase()).toContain('join "cinemas"');
     expect(queries[3]?.text.toLowerCase()).toContain('join "movies"');
   });
+
+  it('ignores cinemaId in GET request body and filters both b.cinema_id and s.cinema_id when queried', async () => {
+    const { app, authConfig, calls } = setupStubbedApp();
+    const tokens = await issueTokens(authConfig);
+
+    const bodySpoofRes = await request(app)
+      .get('/api/v1/reports/revenue?from=2026-12-20&to=2026-12-20')
+      .set('Authorization', `Bearer ${tokens.admin}`)
+      .send({ cinemaId: 'not-a-uuid' });
+    expect(bodySpoofRes.status).toBe(200);
+    expect(calls[0]).toEqual({
+      from: '2026-12-20',
+      to: '2026-12-20',
+      groupBy: 'day',
+    });
+    expect(calls[0]?.cinemaId).toBeUndefined();
+
+    const { db, queries } = createMockPgKnex(() => []);
+    cleanups.push(() => db.destroy());
+    const sqlApp = createApp({
+      env: createTestEnv(),
+      logger: createLogger({ level: 'silent' }),
+      database: db,
+      authConfig,
+    });
+    const scopedRes = await request(sqlApp)
+      .get(`/api/v1/reports/revenue?from=2026-12-20&to=2026-12-20&cinemaId=${TEST_IDS.cinemaB}`)
+      .set('Authorization', `Bearer ${tokens.admin}`);
+    expect(scopedRes.status).toBe(200);
+    expect(queries).toHaveLength(1);
+    const sql = queries[0]!.text.toLowerCase();
+    expect(sql).toContain('"b"."cinema_id" = $4');
+    expect(sql).toContain('"s"."cinema_id" = $5');
+    expect(queries[0]!.values.slice(3, 5)).toEqual([TEST_IDS.cinemaB, TEST_IDS.cinemaB]);
+  });
 });
