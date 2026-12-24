@@ -35,6 +35,7 @@ import { createPublicCatalogRouter } from './routes/public-catalog.js';
 import { createSeatHoldsRouter } from './routes/seat-holds.js';
 import { createShareRouter } from './routes/share.js';
 import { createShowtimeOpsRouter } from './routes/showtime-ops.js';
+import { createTicketsRouter } from './routes/tickets.js';
 import { createWebhooksRouter } from './routes/webhooks.js';
 
 export const API_SERVICE_VERSION = '0.1.0';
@@ -56,6 +57,7 @@ export interface CreateAppOptions {
   seatHoldPolicy?: SeatHoldPolicyConfig;
   bookingsRepo?: BookingsRepository;
   bookingPolicy?: BookingPolicyConfig;
+  bookingClock?: () => Date;
   paymentClient?: PaymentClient;
   paymentWebhookConfig?: PaymentWebhookConfig;
   openApiDocument?: OpenApiDocument;
@@ -203,7 +205,7 @@ export function createApp(options: CreateAppOptions): Express {
   const bookingsRepo =
     options.bookingsRepo ??
     (options.database && isKnexClient(options.database)
-      ? createKnexBookingsRepository(options.database, options.bookingPolicy)
+      ? createKnexBookingsRepository(options.database, options.bookingPolicy, options.bookingClock)
       : undefined);
 
   if (bookingsRepo) {
@@ -214,6 +216,14 @@ export function createApp(options: CreateAppOptions): Express {
         ...(options.authConfig ? { authConfig: options.authConfig } : {}),
         ...(options.paymentClient ? { paymentClient: options.paymentClient } : {}),
         ...(options.notificationClient ? { notificationClient: options.notificationClient } : {}),
+        ...(options.bookingPolicy ? { bookingPolicy: options.bookingPolicy } : {}),
+      }),
+    );
+
+    app.use(
+      '/api/v1/tickets',
+      createTicketsRouter(bookingsRepo, {
+        ...(options.authConfig ? { authConfig: options.authConfig } : {}),
         ...(options.bookingPolicy ? { bookingPolicy: options.bookingPolicy } : {}),
       }),
     );

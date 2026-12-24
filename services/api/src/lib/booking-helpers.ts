@@ -2,6 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { BookingStatus, ShowtimeStatus } from '@ctbs/shared';
 
 export const DEFAULT_CANCEL_MIN_HOURS_BEFORE_SHOWTIME = 2;
+export const DEFAULT_CHECK_IN_OPEN_MINUTES_BEFORE_SHOWTIME = 30;
 
 const BOOKING_CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const BOOKING_CODE_RANDOM_LENGTH = 8;
@@ -31,6 +32,33 @@ export type BookingCancellationDecision =
         | 'TICKET_ALREADY_CHECKED_IN'
         | 'SHOWTIME_ALREADY_STARTED'
         | 'CANCELLATION_CUTOFF_PASSED';
+      message: string;
+    };
+
+export interface EvaluateTicketCheckInInput {
+  bookingStatus: BookingStatus;
+  seatStatus: BookingStatus;
+  checkedInAt: Date | string | null;
+  showtimeStatus: ShowtimeStatus;
+  showtimeStartsAt: Date | string;
+  showtimeEndsAt: Date | string;
+  now?: Date;
+  openMinutesBeforeShowtime?: number;
+}
+
+export type TicketCheckInDecision =
+  | { allowed: true }
+  | {
+      allowed: false;
+      code:
+        | 'TICKET_CANCELLED'
+        | 'BOOKING_NOT_CONFIRMED'
+        | 'TICKET_ALREADY_CHECKED_IN'
+        | 'SHOWTIME_CANCELLED'
+        | 'SHOWTIME_ALREADY_COMPLETED'
+        | 'SHOWTIME_NOT_OPEN_FOR_CHECK_IN'
+        | 'CHECK_IN_WINDOW_CLOSED'
+        | 'CHECK_IN_WINDOW_NOT_OPEN';
       message: string;
     };
 
@@ -208,6 +236,94 @@ export function evaluateBookingCancellationPolicy(
       allowed: false,
       code: 'CANCELLATION_CUTOFF_PASSED',
       message: `Confirmed bookings can only be cancelled at least ${minHours} hours before showtime`,
+    };
+  }
+
+  return { allowed: true };
+}
+
+/**
+ * Evaluate whether a seat ticket is eligible for single-use check-in against booking, seat, and showtime rules.
+ */
+export function evaluateTicketCheckInPolicy(
+  input: EvaluateTicketCheckInInput,
+): TicketCheckInDecision {
+  if (input.bookingStatus === 'cancelled' || input.seatStatus === 'cancelled') {
+    return {
+      allowed: false,
+      code: 'TICKET_CANCELLED',
+      message: 'Ticket has been cancelled and cannot be checked in',
+    };
+  }
+
+  if (input.bookingStatus === 'pending_payment' || input.seatStatus === 'pending_payment') {
+    return {
+      allowed: false,
+      code: 'BOOKING_NOT_CONFIRMED',
+      message: 'Booking payment has not been confirmed',
+    };
+  }
+
+  if (input.bookingStatus !== 'confirmed' || input.seatStatus !== 'confirmed') {
+    return {
+      allowed: false,
+      code: 'BOOKING_NOT_CONFIRMED',
+      message: 'Booking or ticket is not confirmed',
+    };
+  }
+
+  if (input.checkedInAt !== null) {
+    return {
+      allowed: false,
+      code: 'TICKET_ALREADY_CHECKED_IN',
+      message: 'Ticket has already been checked in',
+    };
+  }
+
+  if (input.showtimeStatus === 'cancelled') {
+    return {
+      allowed: false,
+      code: 'SHOWTIME_CANCELLED',
+      message: 'Showtime has been cancelled',
+    };
+  }
+
+  if (input.showtimeStatus === 'completed') {
+    return {
+      allowed: false,
+      code: 'SHOWTIME_ALREADY_COMPLETED',
+      message: 'Showtime has already completed',
+    };
+  }
+
+  if (input.showtimeStatus === 'draft') {
+    return {
+      allowed: false,
+      code: 'SHOWTIME_NOT_OPEN_FOR_CHECK_IN',
+      message: 'Showtime is not open for check-in',
+    };
+  }
+
+  const nowMs = (input.now ?? new Date()).getTime();
+  const startsAtMs = new Date(input.showtimeStartsAt).getTime();
+  const endsAtMs = new Date(input.showtimeEndsAt).getTime();
+  const openMinutes =
+    input.openMinutesBeforeShowtime ?? DEFAULT_CHECK_IN_OPEN_MINUTES_BEFORE_SHOWTIME;
+  const openBeforeMs = openMinutes * 60_000;
+
+  if (!Number.isFinite(startsAtMs) || !Number.isFinite(endsAtMs) || nowMs >= endsAtMs) {
+    return {
+      allowed: false,
+      code: 'CHECK_IN_WINDOW_CLOSED',
+      message: 'Showtime has already ended; check-in window is closed',
+    };
+  }
+
+  if (input.showtimeStatus === 'on_sale' && nowMs < startsAtMs - openBeforeMs) {
+    return {
+      allowed: false,
+      code: 'CHECK_IN_WINDOW_NOT_OPEN',
+      message: `Check-in opens ${openMinutes} minutes before showtime`,
     };
   }
 
