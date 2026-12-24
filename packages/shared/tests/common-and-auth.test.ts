@@ -339,5 +339,7 @@ describe('Common primitives and Auth schemas', () => {
     ).toBe(false);
     expect(UpdateAdminUserRequestSchema.safeParse({ isActive: false }).success).toBe(true);
     expect(UpdateAdminUserRequestSchema.safeParse({ cinemaId: CINEMA_UUID }).success).toBe(true);
+    expect(UpdateAdminUserRequestSchema.safeParse({ isEmailVerified: true }).success).toBe(true);
+    expect(UpdateAdminUserRequestSchema.safeParse({ isEmailVerified: false }).success).toBe(true);
   });
 });

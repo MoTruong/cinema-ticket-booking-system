@@ -10,9 +10,9 @@ Cung cấp các thành phần lõi cho xác thực JWT (tối đa 15 phút, thu�
 - `config.ts`: Nạp & kiểm chứng fail-fast `JWT_SECRET` (≥ 32 byte), `JWT_ISSUER`, `JWT_AUDIENCE`, `JWT_ACCESS_TTL_SECONDS` (≤ 900s), `CORS_ORIGIN` (cấm `*`) và cấu hình cookie refresh.
 - `jwt.ts`: `extractBearerToken`, `signAccessToken`, `verifyAccessToken` (từ chối `alg: none` và thuật toán ngoài whitelist).
 - `refresh-token.ts`: `generateRefreshToken`, `hashRefreshToken` (SHA-256 hex), `evaluateRefreshTokenState`, `rotateRefreshToken` (thu hồi cả `family_id` khi tái sử dụng).
-- `repository.ts`: `createKnexAuthRepository` quản lý `users`, token xác thực email/đặt lại mật khẩu, xoay vòng `refresh_tokens` trong transaction (`SELECT ... FOR UPDATE`), và truy vấn/cập nhật danh sách tài khoản quản trị (`listAdminUsers`, `findAdminUserById`, `createAdminUser`, `updateAdminUser`).
+- `repository.ts`: `createKnexAuthRepository`, `ADMIN_USER_SORT_COLUMN_MAP` và `ResolvedAdminUserUpdate` quản lý `users`, token xác thực email/đặt lại mật khẩu, xoay vòng `refresh_tokens` trong transaction (`SELECT ... FOR UPDATE`), và truy vấn/cập nhật danh sách tài khoản quản trị (`listAdminUsers`, `findAdminUserById`, `createAdminUser`, `updateAdminUser` nhận resolver callback từ tầng service).
 - `service.ts`: `createAuthService` và `toAuthUserDto` điều phối đăng ký, xác thực email, đăng nhập, xoay vòng/thu hồi token (logout, đổi mật khẩu, khóa tài khoản), hồ sơ cá nhân và gửi email qua `services/notification` (ký Ed25519).
-- `admin-users.ts`: `createAdminUsersService`, `toAdminUserDto`, `resolveAdminUserUpdate` và `ADMIN_USER_SORT_COLUMN_MAP` xử lý danh sách, tạo tài khoản, phân vai trò/cụm rạp, chống tự khóa/hạ quyền admin và thu hồi toàn bộ refresh token (`account_locked`) khi khóa tài khoản.
+- `admin-users.ts`: `createAdminUsersService`, `toAdminUserDto` và `resolveAdminUserUpdate` (re-export `ADMIN_USER_SORT_COLUMN_MAP` và `ResolvedAdminUserUpdate` từ `repository.ts`) xử lý danh sách, tạo tài khoản, phân vai trò/cụm rạp, cập nhật `isEmailVerified`, chống tự khóa/hạ quyền admin và thu hồi toàn bộ refresh token (`account_locked`) khi khóa tài khoản.
 
 ## Bảng dữ liệu liên quan (`cinema_api`)
 

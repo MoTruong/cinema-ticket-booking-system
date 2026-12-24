@@ -2,7 +2,6 @@ import {
   isValidRoleCinemaScope,
   type AdminUser,
   type AdminUserListQuery,
-  type AdminUserSortField,
   type AuthenticatedRole,
   type CreateAdminUserRequest,
   type PaginatedAdminUsersResponse,
@@ -11,28 +10,19 @@ import {
 import bcrypt from 'bcrypt';
 import { AppError } from '../lib/errors.js';
 import { buildPaginationMeta } from '../lib/sql.js';
-import type { AdminUserEntity, AuthRepository, UserEntity } from './repository.js';
+import {
+  ADMIN_USER_SORT_COLUMN_MAP,
+  type AdminUserEntity,
+  type AuthRepository,
+  type ResolvedAdminUserUpdate,
+  type UserEntity,
+} from './repository.js';
 import { DEFAULT_BCRYPT_ROUNDS } from './service.js';
 
-export const ADMIN_USER_SORT_COLUMN_MAP: Record<AdminUserSortField, string> = {
-  createdAt: 'users.created_at',
-  fullName: 'users.full_name',
-  email: 'users.email',
-  role: 'users.role',
-};
+export { ADMIN_USER_SORT_COLUMN_MAP, type ResolvedAdminUserUpdate };
 
 const ROLE_CINEMA_SCOPE_MESSAGE =
   'cinemaId is required for staff/manager and must be null for customer/admin';
-
-export interface ResolvedAdminUserUpdate {
-  fullName?: string;
-  phone?: string | null;
-  role: AuthenticatedRole;
-  cinemaId: string | null;
-  isActive: boolean;
-  lockedAt: Date | null;
-  shouldRevokeSessions: boolean;
-}
 
 export interface AdminUsersServiceOptions {
   repository: AuthRepository;
@@ -118,6 +108,7 @@ export function resolveAdminUserUpdate(
 
   assertRoleCinemaScope(nextRole, nextCinemaId);
 
+  const nextIsEmailVerified = input.isEmailVerified ?? existing.isEmailVerified;
   const nextIsActive = input.isActive ?? existing.isActive;
   let nextLockedAt: Date | null;
   let shouldRevokeSessions: boolean;
@@ -140,6 +131,7 @@ export function resolveAdminUserUpdate(
       : {}),
     role: nextRole,
     cinemaId: nextCinemaId,
+    isEmailVerified: nextIsEmailVerified,
     isActive: nextIsActive,
     lockedAt: nextLockedAt,
     shouldRevokeSessions,
@@ -205,7 +197,12 @@ export function createAdminUsersService(options: AdminUsersServiceOptions): Admi
       userId: string,
       input: UpdateAdminUserRequest,
     ): Promise<AdminUser> {
-      const result = await repository.updateAdminUser(userId, input, actorUserId, getNow());
+      const now = getNow();
+      const result = await repository.updateAdminUser(
+        userId,
+        (existing) => resolveAdminUserUpdate(existing, input, actorUserId, now),
+        now,
+      );
       if (result.status === 'not_found') {
         throw new AppError(404, 'USER_NOT_FOUND', 'User not found');
       }

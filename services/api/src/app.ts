@@ -7,6 +7,7 @@ import type { AuthConfig } from './auth/config.js';
 import { createKnexAuthRepository, type AuthRepository } from './auth/repository.js';
 import type { ApiEnv, BookingPolicyConfig, SeatHoldPolicyConfig } from './config/env.js';
 import { createDocsRouter, loadOpenApiDocument, type OpenApiDocument } from './docs/openapi.js';
+import { deriveGuestManageSigningKey } from './lib/booking-helpers.js';
 import { createCorsMiddleware } from './lib/cors.js';
 import { createErrorHandler, notFoundHandler } from './lib/errors.js';
 import { API_SERVICE_NAME, createHttpLoggerMiddleware, createLogger } from './lib/logger.js';
@@ -36,6 +37,7 @@ import { createPublicCatalogRouter } from './routes/public-catalog.js';
 import { createSeatHoldsRouter } from './routes/seat-holds.js';
 import { createShareRouter } from './routes/share.js';
 import { createShowtimeOpsRouter } from './routes/showtime-ops.js';
+import { createTicketsRouter } from './routes/tickets.js';
 import { createWebhooksRouter } from './routes/webhooks.js';
 
 export const API_SERVICE_VERSION = '0.1.0';
@@ -56,7 +58,9 @@ export interface CreateAppOptions {
   seatHoldsShowtimesRepo?: SeatHoldsShowtimesRepository;
   seatHoldPolicy?: SeatHoldPolicyConfig;
   bookingsRepo?: BookingsRepository;
-  bookingPolicy?: BookingPolicyConfig;
+  bookingPolicy?: Partial<BookingPolicyConfig>;
+  bookingClock?: () => Date;
+  guestManageTokenSecret?: string | Uint8Array;
   paymentClient?: PaymentClient;
   paymentWebhookConfig?: PaymentWebhookConfig;
   openApiDocument?: OpenApiDocument;
@@ -212,10 +216,24 @@ export function createApp(options: CreateAppOptions): Express {
     );
   }
 
+  const rawGuestManageSecret =
+    options.guestManageTokenSecret ??
+    options.bookingPolicy?.guestManageTokenSecret ??
+    options.authConfig?.jwtSecret ??
+    options.paymentWebhookConfig?.secret;
+  const guestManageSigningKey = rawGuestManageSecret
+    ? deriveGuestManageSigningKey(rawGuestManageSecret)
+    : undefined;
+
   const bookingsRepo =
     options.bookingsRepo ??
     (options.database && isKnexClient(options.database)
-      ? createKnexBookingsRepository(options.database, options.bookingPolicy)
+      ? createKnexBookingsRepository(
+          options.database,
+          options.bookingPolicy,
+          options.bookingClock,
+          guestManageSigningKey ? { guestManageSigningKey } : {},
+        )
       : undefined);
 
   if (bookingsRepo) {
@@ -230,11 +248,20 @@ export function createApp(options: CreateAppOptions): Express {
       }),
     );
 
+    app.use(
+      '/api/v1/tickets',
+      createTicketsRouter(bookingsRepo, {
+        ...(options.authConfig ? { authConfig: options.authConfig } : {}),
+        ...(options.bookingPolicy ? { bookingPolicy: options.bookingPolicy } : {}),
+      }),
+    );
+
     if (options.paymentWebhookConfig) {
       app.use(
         '/api/v1/internal/webhooks',
         createWebhooksRouter(bookingsRepo, {
           webhookConfig: options.paymentWebhookConfig,
+          spaBaseUrl: env.corsOrigins[0] ?? 'http://localhost:5173',
           logger,
           ...(options.notificationClient ? { notificationClient: options.notificationClient } : {}),
         }),

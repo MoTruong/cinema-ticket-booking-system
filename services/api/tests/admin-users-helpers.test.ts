@@ -72,6 +72,7 @@ describe('Admin user management pure helpers', () => {
     expect(resolved).toEqual({
       role: 'staff',
       cinemaId: CINEMA_B,
+      isEmailVerified: true,
       isActive: true,
       lockedAt: null,
       shouldRevokeSessions: false,
@@ -89,6 +90,7 @@ describe('Admin user management pure helpers', () => {
     expect(resolved).toEqual({
       role: 'staff',
       cinemaId: CINEMA_A,
+      isEmailVerified: true,
       isActive: true,
       lockedAt: null,
       shouldRevokeSessions: false,
@@ -199,5 +201,22 @@ describe('Admin user management pure helpers', () => {
 
     const clearedPhone = resolveAdminUserUpdate(makeUser(), { phone: null }, ADMIN_ID, NOW);
     expect(clearedPhone.phone).toBeNull();
+  });
+
+  it('updates isEmailVerified when provided and preserves existing value when omitted', () => {
+    const unverified = makeUser({ isEmailVerified: false });
+    const preserved = resolveAdminUserUpdate(
+      unverified,
+      { fullName: 'Keep Unverified' },
+      ADMIN_ID,
+      NOW,
+    );
+    expect(preserved.isEmailVerified).toBe(false);
+
+    const verified = resolveAdminUserUpdate(unverified, { isEmailVerified: true }, ADMIN_ID, NOW);
+    expect(verified.isEmailVerified).toBe(true);
+
+    const revoked = resolveAdminUserUpdate(makeUser(), { isEmailVerified: false }, ADMIN_ID, NOW);
+    expect(revoked.isEmailVerified).toBe(false);
   });
 });

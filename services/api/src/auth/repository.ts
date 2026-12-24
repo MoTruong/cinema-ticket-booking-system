@@ -1,8 +1,7 @@
 import { isIP } from 'node:net';
-import type { AdminUserListQuery, UpdateAdminUserRequest } from '@ctbs/shared';
+import type { AdminUserListQuery, AdminUserSortField } from '@ctbs/shared';
 import type { Knex } from 'knex';
 import { escapeLikePattern } from '../lib/sql.js';
-import { ADMIN_USER_SORT_COLUMN_MAP, resolveAdminUserUpdate } from './admin-users.js';
 import type { RefreshTokenStore, RotateTokenInput, RotateTokenResult } from './refresh-token.js';
 import {
   AuthError,
@@ -48,6 +47,24 @@ export type CreateAdminUserRecordResult =
   | { status: 'created'; user: AdminUserEntity }
   | { status: 'email_conflict' }
   | { status: 'cinema_not_found' };
+
+export const ADMIN_USER_SORT_COLUMN_MAP: Record<AdminUserSortField, string> = {
+  createdAt: 'users.created_at',
+  fullName: 'users.full_name',
+  email: 'users.email',
+  role: 'users.role',
+};
+
+export interface ResolvedAdminUserUpdate {
+  fullName?: string;
+  phone?: string | null;
+  role: AuthenticatedRole;
+  cinemaId: string | null;
+  isEmailVerified: boolean;
+  isActive: boolean;
+  lockedAt: Date | null;
+  shouldRevokeSessions: boolean;
+}
 
 export type UpdateAdminUserRecordResult =
   | { status: 'updated'; user: AdminUserEntity }
@@ -131,8 +148,7 @@ export interface AuthRepository {
   createAdminUser(input: CreateAdminUserRecordInput): Promise<CreateAdminUserRecordResult>;
   updateAdminUser(
     userId: string,
-    input: UpdateAdminUserRequest,
-    actorUserId: string,
+    resolveUpdate: (existing: UserEntity) => ResolvedAdminUserUpdate,
     now: Date,
   ): Promise<UpdateAdminUserRecordResult>;
   createRefreshToken(input: CreateRefreshTokenInput): Promise<{ id: string }>;
@@ -659,11 +675,7 @@ export function createKnexAuthRepository(db: Knex): AuthRepository {
     async listAdminUsers(
       query: AdminUserListQuery,
     ): Promise<{ items: AdminUserEntity[]; totalItems: number }> {
-      const baseQuery = db<AdminUserRow>('users').leftJoin(
-        'cinemas',
-        'cinemas.id',
-        'users.cinema_id',
-      );
+      const baseQuery = db<AdminUserRow>('users');
 
       if (query.role !== undefined) {
         baseQuery.where('users.role', query.role);
@@ -693,6 +705,7 @@ export function createKnexAuthRepository(db: Knex): AuthRepository {
       const offset = (query.page - 1) * query.pageSize;
       const rows = (await baseQuery
         .clone()
+        .leftJoin('cinemas', 'cinemas.id', 'users.cinema_id')
         .select<AdminUserRow[]>([...ADMIN_USER_SELECT_COLUMNS])
         .orderBy(sortColumn, query.sortOrder)
         .orderBy('users.id', 'asc')
@@ -771,8 +784,7 @@ export function createKnexAuthRepository(db: Knex): AuthRepository {
 
     async updateAdminUser(
       userId: string,
-      input: UpdateAdminUserRequest,
-      actorUserId: string,
+      resolveUpdate: (existing: UserEntity) => ResolvedAdminUserUpdate,
       now: Date,
     ): Promise<UpdateAdminUserRecordResult> {
       try {
@@ -787,7 +799,7 @@ export function createKnexAuthRepository(db: Knex): AuthRepository {
             return { status: 'not_found' } as const;
           }
 
-          const resolved = resolveAdminUserUpdate(mapUserRow(existingRow), input, actorUserId, now);
+          const resolved = resolveUpdate(mapUserRow(existingRow));
 
           let cinemaName: string | null = null;
           if (resolved.cinemaId !== null) {
@@ -804,6 +816,7 @@ export function createKnexAuthRepository(db: Knex): AuthRepository {
           const updateFields: Record<string, unknown> = {
             role: resolved.role,
             cinema_id: resolved.cinemaId,
+            is_email_verified: resolved.isEmailVerified,
             is_active: resolved.isActive,
             locked_at: resolved.lockedAt,
             updated_at: now,
