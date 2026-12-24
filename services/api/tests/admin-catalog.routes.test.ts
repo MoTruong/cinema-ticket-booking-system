@@ -5,6 +5,7 @@ import {
   MovieSchema,
   PricingRuleSchema,
   ScreenSchema,
+  ScreenSeatsResponseSchema,
   SeatSchema,
 } from '@ctbs/shared';
 import knex, { type Knex } from 'knex';
@@ -194,14 +195,14 @@ describe('Admin Catalog CRUD routes (Supertest + RBAC + Zod validation)', () => 
     return { app, authConfig, queries };
   }
 
-  it('rejects unauthenticated (401), expired (401), and non-admin (403) requests across all 9 admin endpoints', async () => {
+  it('rejects unauthenticated (401), expired (401), and non-admin (403) requests across all 10 admin endpoints', async () => {
     const { app, authConfig, queries } = setupApp(() => []);
     const tokens = await issueTokens(authConfig);
 
     const endpoints: Array<{
-      method: 'post' | 'patch' | 'put';
+      method: 'get' | 'post' | 'patch' | 'put';
       path: string;
-      body: Record<string, unknown>;
+      body?: Record<string, unknown>;
     }> = [
       {
         method: 'post',
@@ -227,6 +228,10 @@ describe('Admin Catalog CRUD routes (Supertest + RBAC + Zod validation)', () => 
           rowCount: 8,
           colCount: 12,
         },
+      },
+      {
+        method: 'get',
+        path: `/api/v1/screens/${TEST_IDS.screenA}/seats`,
       },
       {
         method: 'put',
@@ -291,28 +296,32 @@ describe('Admin Catalog CRUD routes (Supertest + RBAC + Zod validation)', () => 
     ];
 
     for (const endpoint of endpoints) {
-      const missingRes = await request(app)[endpoint.method](endpoint.path).send(endpoint.body);
+      const sendBody = <T extends request.Test>(req: T): T =>
+        endpoint.body !== undefined ? req.send(endpoint.body) : req;
+
+      const missingRes = await sendBody(request(app)[endpoint.method](endpoint.path));
       expect(missingRes.status).toBe(401);
       expect(missingRes.body.error.code).toBe('AUTH_MISSING_TOKEN');
       expect(missingRes.headers['cache-control']).toBe('no-store');
 
-      const malformedRes = await request(app)
-        [endpoint.method](endpoint.path)
-        .set('Authorization', 'Bearer not-a-jwt')
-        .send(endpoint.body);
+      const malformedRes = await sendBody(
+        request(app)[endpoint.method](endpoint.path).set('Authorization', 'Bearer not-a-jwt'),
+      );
       expect(malformedRes.status).toBe(401);
 
-      const expiredRes = await request(app)
-        [endpoint.method](endpoint.path)
-        .set('Authorization', `Bearer ${tokens.expired}`)
-        .send(endpoint.body);
+      const expiredRes = await sendBody(
+        request(app)
+          [endpoint.method](endpoint.path)
+          .set('Authorization', `Bearer ${tokens.expired}`),
+      );
       expect(expiredRes.status).toBe(401);
 
       for (const nonAdminToken of [tokens.customer, tokens.staff, tokens.manager]) {
-        const forbiddenRes = await request(app)
-          [endpoint.method](endpoint.path)
-          .set('Authorization', `Bearer ${nonAdminToken}`)
-          .send(endpoint.body);
+        const forbiddenRes = await sendBody(
+          request(app)
+            [endpoint.method](endpoint.path)
+            .set('Authorization', `Bearer ${nonAdminToken}`),
+        );
         expect(forbiddenRes.status).toBe(403);
         expect(forbiddenRes.body.error.code).toBe('AUTH_FORBIDDEN_ROLE');
         expect(forbiddenRes.headers['cache-control']).toBe('no-store');
@@ -455,8 +464,9 @@ describe('Admin Catalog CRUD routes (Supertest + RBAC + Zod validation)', () => 
     expect(notFound.body.error.code).toBe('CINEMA_NOT_FOUND');
   });
 
-  it('handles screen creation (201/400/404/409) and seat layout replacement (200/400/404/409)', async () => {
-    const { app, authConfig } = setupApp((sql, values) => {
+  it('handles screen creation (201/400/404/409), seat read (200/400/404), and seat replacement (200/400/404/409)', async () => {
+    let mockRowCount = 5;
+    const { app, authConfig, queries } = setupApp((sql, values) => {
       if (sql.includes('from "cinemas"')) {
         return values[0] === TEST_IDS.cinemaA ? [{ id: TEST_IDS.cinemaA }] : [];
       }
@@ -474,12 +484,44 @@ describe('Admin Catalog CRUD routes (Supertest + RBAC + Zod validation)', () => 
           },
         ];
       }
+      if (sql.startsWith('update "screens"')) {
+        mockRowCount = Number(values[0]);
+        return [];
+      }
       if (sql.includes('from "screens"')) {
         const screenId = values[0];
         if (screenId === TEST_IDS.unknownUuid) {
           return [];
         }
-        return [{ id: screenId, row_count: 5, col_count: 6 }];
+        return [{ id: screenId, name: 'Screen IMAX', row_count: mockRowCount, col_count: 6 }];
+      }
+      if (sql.startsWith('select') && sql.includes('from "seats"')) {
+        return [
+          {
+            id: '80000000-0000-4000-8000-000000000001',
+            screen_id: values[0],
+            row_label: 'A',
+            seat_number: 1,
+            seat_code: 'A1',
+            grid_row: 0,
+            grid_col: 0,
+            seat_type: 'standard',
+            pair_group_code: null,
+            is_active: true,
+          },
+          {
+            id: '80000000-0000-4000-8000-000000000002',
+            screen_id: values[0],
+            row_label: 'B',
+            seat_number: 1,
+            seat_code: 'B1',
+            grid_row: 1,
+            grid_col: 0,
+            seat_type: 'vip',
+            pair_group_code: null,
+            is_active: true,
+          },
+        ];
       }
       if (sql.startsWith('delete from "seats"')) {
         if (values[0] === TEST_IDS.screenInUse) {
@@ -701,6 +743,84 @@ describe('Admin Catalog CRUD routes (Supertest + RBAC + Zod validation)', () => 
       });
     expect(invalidCouple.status).toBe(400);
     expect(invalidCouple.body.error.details.length).toBe(4);
+
+    // GET screen seats: 200, 400 invalid UUID, 404 not found
+    const getSeatsRes = await request(app)
+      .get(`/api/v1/screens/${TEST_IDS.screenA}/seats`)
+      .set('Authorization', `Bearer ${tokens.admin}`);
+    expect(getSeatsRes.status).toBe(200);
+    expect(getSeatsRes.headers['cache-control']).toBe('no-store');
+    expect(ScreenSeatsResponseSchema.parse(getSeatsRes.body)).toMatchObject({
+      screenId: TEST_IDS.screenA,
+      name: 'Screen IMAX',
+      rowCount: 5,
+      colCount: 6,
+    });
+    expect(getSeatsRes.body.data.map((s: { seatCode: string }) => s.seatCode)).toEqual([
+      'A1',
+      'B1',
+    ]);
+
+    const badScreenIdRes = await request(app)
+      .get('/api/v1/screens/not-a-uuid/seats')
+      .set('Authorization', `Bearer ${tokens.admin}`);
+    expect(badScreenIdRes.status).toBe(400);
+
+    const missingGetSeatsRes = await request(app)
+      .get(`/api/v1/screens/${TEST_IDS.unknownUuid}/seats`)
+      .set('Authorization', `Bearer ${tokens.admin}`);
+    expect(missingGetSeatsRes.status).toBe(404);
+    expect(missingGetSeatsRes.body.error.code).toBe('SCREEN_NOT_FOUND');
+
+    // PUT with optional rowCount: 10 updates screens.row_count inside transaction before validating seats
+    const invalidRowCountRes = await request(app)
+      .put(`/api/v1/screens/${TEST_IDS.screenA}/seats`)
+      .set('Authorization', `Bearer ${tokens.admin}`)
+      .send({
+        rowCount: 31,
+        seats: [
+          {
+            rowLabel: 'A',
+            seatNumber: 1,
+            seatCode: 'A1',
+            gridRow: 0,
+            gridCol: 0,
+            seatType: 'standard',
+          },
+        ],
+      });
+    expect(invalidRowCountRes.status).toBe(400);
+
+    const expandedRes = await request(app)
+      .put(`/api/v1/screens/${TEST_IDS.screenA}/seats`)
+      .set('Authorization', `Bearer ${tokens.admin}`)
+      .send({
+        rowCount: 10,
+        seats: [
+          {
+            rowLabel: 'I',
+            seatNumber: 1,
+            seatCode: 'I1',
+            gridRow: 8,
+            gridCol: 0,
+            seatType: 'standard',
+          },
+          {
+            rowLabel: 'J',
+            seatNumber: 1,
+            seatCode: 'J1',
+            gridRow: 9,
+            gridCol: 0,
+            seatType: 'standard',
+          },
+        ],
+      });
+    expect(expandedRes.status).toBe(200);
+    expect(queries.some((q) => q.text.toLowerCase().startsWith('update "screens"'))).toBe(true);
+    expect(expandedRes.body.data.map((s: { seatCode: string }) => s.seatCode)).toEqual([
+      'I1',
+      'J1',
+    ]);
   });
 
   it('handles genres, movies, pricing rules, and concessions CRUD plus 400/404/409', async () => {

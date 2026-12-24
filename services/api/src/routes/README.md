@@ -4,7 +4,7 @@ Express 5 HTTP route modules validated against `@ctbs/shared` Zod 4 schemas and 
 
 ## Modules
 
-- `admin-catalog.ts`: `createAdminCatalogRouter` — RBAC-guarded (`authenticate` + `authorize('admin')`) endpoints: `POST /api/v1/cinemas`, `PATCH /api/v1/cinemas/:cinemaId`, `POST /api/v1/cinemas/:cinemaId/screens`, `PUT /api/v1/screens/:screenId/seats`, `POST /api/v1/genres`, `POST /api/v1/movies`, `PATCH /api/v1/movies/:movieId`, `POST /api/v1/pricing-rules`, `POST /api/v1/concessions`.
+- `admin-catalog.ts`: `createAdminCatalogRouter` — RBAC-guarded (`authenticate` + `authorize('admin')`) endpoints: `POST /api/v1/cinemas`, `PATCH /api/v1/cinemas/:cinemaId`, `POST /api/v1/cinemas/:cinemaId/screens`, `GET /api/v1/screens/:screenId/seats`, `PUT /api/v1/screens/:screenId/seats`, `POST /api/v1/genres`, `POST /api/v1/movies`, `PATCH /api/v1/movies/:movieId`, `POST /api/v1/pricing-rules`, `POST /api/v1/concessions`.
 - `admin-users.ts`: `createAdminUsersRouter` — RBAC-guarded (`authenticate` + `authorize('admin')`, `Cache-Control: no-store`) endpoints: `GET /api/v1/users`, `POST /api/v1/users`, `GET /api/v1/users/:userId`, `PATCH /api/v1/users/:userId`.
 - `health.ts`: `GET /health` service & PostgreSQL readiness check.
 - `share.ts`: `GET /share/movies/:idOrSlug` and `GET /share/showtimes/:showtimeId` SSR Open Graph share pages backed by PostgreSQL (`createKnexShareRepository`), `Asia/Ho_Chi_Minh` time/date & VND formatting, canonical `API_PUBLIC_URL` (`public` cache vs `private` + `Vary: Host` fallback), strict XSS escaping, and `404` HTML fallback.

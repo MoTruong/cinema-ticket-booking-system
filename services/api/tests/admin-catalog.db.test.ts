@@ -5,6 +5,7 @@ import {
   MovieSchema,
   PricingRuleSchema,
   ScreenSchema,
+  ScreenSeatsResponseSchema,
   SeatSchema,
 } from '@ctbs/shared';
 import type { Express } from 'express';
@@ -244,7 +245,56 @@ describe.skipIf(!hasTestDatabase)('Admin Catalog CRUD API (PostgreSQL 17 integra
     expect(replaceSeatsRes.body.data).toHaveLength(4);
     const firstSeat = SeatSchema.parse(replaceSeatsRes.body.data[0]);
 
-    // Create a booking referencing firstSeat to confirm 409 SCREEN_SEATS_IN_USE protection
+    // Expand screen rowCount from 4 -> 10 in the same transaction with seats on gridRow 8 and 9
+    const expandSeatsRes = await request(app)
+      .put(`/api/v1/screens/${screen.id}/seats`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        rowCount: 10,
+        seats: [
+          {
+            rowLabel: 'A',
+            seatNumber: 1,
+            seatCode: 'A1',
+            gridRow: 0,
+            gridCol: 0,
+            seatType: 'standard',
+          },
+          {
+            rowLabel: 'I',
+            seatNumber: 1,
+            seatCode: 'I1',
+            gridRow: 8,
+            gridCol: 0,
+            seatType: 'vip',
+          },
+          {
+            rowLabel: 'J',
+            seatNumber: 1,
+            seatCode: 'J1',
+            gridRow: 9,
+            gridCol: 0,
+            seatType: 'standard',
+          },
+        ],
+      });
+    expect(expandSeatsRes.status).toBe(200);
+    expect(expandSeatsRes.body.data).toHaveLength(3);
+    const expandedFirstSeat = SeatSchema.parse(expandSeatsRes.body.data[0]);
+    expect(firstSeat.seatCode).toBe('A1');
+
+    const getExpandedRes = await request(app)
+      .get(`/api/v1/screens/${screen.id}/seats`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(getExpandedRes.status).toBe(200);
+    const parsedExpanded = ScreenSeatsResponseSchema.parse(getExpandedRes.body);
+    expect(parsedExpanded.screenId).toBe(screen.id);
+    expect(parsedExpanded.name).toBe('Room VIP');
+    expect(parsedExpanded.rowCount).toBe(10);
+    expect(parsedExpanded.colCount).toBe(4);
+    expect(parsedExpanded.data.map((s) => s.seatCode)).toEqual(['A1', 'I1', 'J1']);
+
+    // Create a booking referencing expandedFirstSeat to confirm 409 SCREEN_SEATS_IN_USE rolls back row_count too
     const [booking] = await db('bookings')
       .insert({
         booking_code: `ADM${String(suffix).slice(-6)}`,
@@ -265,9 +315,9 @@ describe.skipIf(!hasTestDatabase)('Admin Catalog CRUD API (PostgreSQL 17 integra
       await db('booking_seats').insert({
         booking_id: booking.id,
         showtime_id: SEED_IDS.showtimes.langDaiHocRoom1Slot1,
-        seat_id: firstSeat.id,
-        seat_code_snapshot: firstSeat.seatCode,
-        seat_type_snapshot: firstSeat.seatType,
+        seat_id: expandedFirstSeat.id,
+        seat_code_snapshot: expandedFirstSeat.seatCode,
+        seat_type_snapshot: expandedFirstSeat.seatType,
         unit_price_vnd: 80000,
         status: 'confirmed',
       });
@@ -276,6 +326,7 @@ describe.skipIf(!hasTestDatabase)('Admin Catalog CRUD API (PostgreSQL 17 integra
         .put(`/api/v1/screens/${screen.id}/seats`)
         .set('Authorization', `Bearer ${adminToken}`)
         .send({
+          rowCount: 12,
           seats: [
             {
               rowLabel: 'A',
@@ -289,7 +340,69 @@ describe.skipIf(!hasTestDatabase)('Admin Catalog CRUD API (PostgreSQL 17 integra
         });
       expect(inUseRes.status).toBe(409);
       expect(inUseRes.body.error.code).toBe('SCREEN_SEATS_IN_USE');
+
+      const afterRollbackRes = await request(app)
+        .get(`/api/v1/screens/${screen.id}/seats`)
+        .set('Authorization', `Bearer ${adminToken}`);
+      expect(afterRollbackRes.status).toBe(200);
+      expect(ScreenSeatsResponseSchema.parse(afterRollbackRes.body).rowCount).toBe(10);
+
+      const dbScreen = await db('screens').select('row_count').where({ id: screen.id }).first();
+      expect(Number(dbScreen?.row_count)).toBe(10);
     }
+  });
+
+  it('reads seeded screen seat layout via GET /api/v1/screens/:screenId/seats with 401/403/404 guards', async () => {
+    const noToken = await request(app).get(
+      `/api/v1/screens/${SEED_IDS.screens.langDaiHocRoom1}/seats`,
+    );
+    expect(noToken.status).toBe(401);
+
+    const customerRes = await request(app)
+      .get(`/api/v1/screens/${SEED_IDS.screens.langDaiHocRoom1}/seats`)
+      .set('Authorization', `Bearer ${customerToken}`);
+    expect(customerRes.status).toBe(403);
+
+    const missingRes = await request(app)
+      .get(`/api/v1/screens/${UNKNOWN_UUID}/seats`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(missingRes.status).toBe(404);
+    expect(missingRes.body.error.code).toBe('SCREEN_NOT_FOUND');
+
+    const seededRes = await request(app)
+      .get(`/api/v1/screens/${SEED_IDS.screens.langDaiHocRoom1}/seats`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(seededRes.status).toBe(200);
+    const parsed = ScreenSeatsResponseSchema.parse(seededRes.body);
+    expect(parsed.screenId).toBe(SEED_IDS.screens.langDaiHocRoom1);
+    expect(parsed.name).toBe('Phòng 01');
+    expect(parsed.rowCount).toBe(8);
+    expect(parsed.colCount).toBe(13);
+    expect(parsed.data).toHaveLength(96);
+
+    for (let i = 1; i < parsed.data.length; i += 1) {
+      const prev = parsed.data[i - 1]!;
+      const curr = parsed.data[i]!;
+      expect(
+        curr.gridRow > prev.gridRow ||
+          (curr.gridRow === prev.gridRow && curr.gridCol > prev.gridCol),
+      ).toBe(true);
+    }
+
+    const rowTypes = new Map<string, Set<string>>();
+    for (const seat of parsed.data) {
+      const set = rowTypes.get(seat.rowLabel) ?? new Set<string>();
+      set.add(seat.seatType);
+      rowTypes.set(seat.rowLabel, set);
+    }
+    expect([...(rowTypes.get('A') ?? [])]).toEqual(['standard']);
+    expect([...(rowTypes.get('B') ?? [])]).toEqual(['standard']);
+    expect([...(rowTypes.get('C') ?? [])]).toEqual(['standard']);
+    expect([...(rowTypes.get('D') ?? [])]).toEqual(['vip']);
+    expect([...(rowTypes.get('E') ?? [])]).toEqual(['vip']);
+    expect([...(rowTypes.get('F') ?? [])]).toEqual(['vip']);
+    expect([...(rowTypes.get('G') ?? [])]).toEqual(['vip']);
+    expect([...(rowTypes.get('H') ?? [])]).toEqual(['couple']);
   });
 
   it('creates genres, movies, pricing rules, and concessions in PostgreSQL 17', async () => {
