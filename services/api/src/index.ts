@@ -23,23 +23,34 @@ export {
   type OpenApiDocument,
 } from './docs/openapi.js';
 export {
-  buildTicketQrCode,
+  buildGuestManageUrl,
   DEFAULT_CANCEL_MIN_HOURS_BEFORE_SHOWTIME,
   DEFAULT_CHECK_IN_OPEN_MINUTES_BEFORE_SHOWTIME,
+  DEFAULT_GUEST_MANAGE_GRACE_HOURS_AFTER_SHOWTIME,
+  DEFAULT_GUEST_MANAGE_MIN_TTL_HOURS,
+  deriveGuestManageSigningKey,
   evaluateBookingCancellationPolicy,
   evaluateTicketCheckInPolicy,
   generateBookingCode,
   generateGuestManageToken,
+  generateTicketQrCode,
   hashGuestManageToken,
+  issueSignedGuestManageToken,
   maskCustomerEmail,
   maskCustomerName,
   maskCustomerPhone,
+  verifyGuestAccessToken,
   verifyGuestManageToken,
+  verifySignedGuestManageToken,
   type BookingCancellationDecision,
   type EvaluateBookingCancellationInput,
   type EvaluateTicketCheckInInput,
   type GeneratedGuestManageToken,
+  type IssuedSignedGuestManageToken,
+  type IssueSignedGuestManageTokenInput,
   type TicketCheckInDecision,
+  type VerifyGuestAccessTokenInput,
+  type VerifySignedGuestManageTokenInput,
 } from './lib/booking-helpers.js';
 export { createCorsMiddleware } from './lib/cors.js';
 export {
@@ -168,6 +179,7 @@ export {
   type CheckInTicketInput,
   type CreatePendingBookingInput,
   type CreatePendingBookingResult,
+  type KnexBookingsRepositoryOptions,
   type ListBookingsInput,
   type ProcessPaymentWebhookResult,
 } from './repositories/bookings.js';
