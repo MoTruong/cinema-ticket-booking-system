@@ -1617,6 +1617,173 @@
           "priceVnd"
         ]
       },
+      "ShowtimeAttendeesResponse": {
+        "type": "object",
+        "properties": {
+          "showtimeId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID identifier",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "cinemaId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID identifier",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ShowtimeAttendeesSummary"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShowtimeAttendeeItem"
+            }
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/PaginationMeta"
+          }
+        },
+        "required": ["showtimeId", "cinemaId", "summary", "data", "pagination"]
+      },
+      "ShowtimeAttendeesSummary": {
+        "type": "object",
+        "properties": {
+          "totalValidTickets": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Total confirmed (valid) seat tickets across the entire showtime, independent of pagination or filters",
+            "example": 42
+          },
+          "checkedInCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Total checked-in valid seat tickets across the entire showtime, independent of pagination or filters",
+            "example": 18
+          },
+          "notCheckedInCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Total valid seat tickets not yet checked in across the entire showtime, independent of pagination or filters",
+            "example": 24
+          }
+        },
+        "required": ["totalValidTickets", "checkedInCount", "notCheckedInCount"]
+      },
+      "ShowtimeAttendeeItem": {
+        "type": "object",
+        "properties": {
+          "bookingSeatId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID identifier",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "bookingId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID identifier",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "bookingCode": {
+            "type": "string",
+            "pattern": "^[A-Z0-9-]{4,16}$",
+            "description": "Public booking reference code",
+            "example": "CNM-8X4K2P9Q"
+          },
+          "seatId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID identifier",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "seatCode": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10,
+            "example": "E5"
+          },
+          "seatType": {
+            "type": "string",
+            "enum": ["standard", "vip", "couple"],
+            "description": "Seat tier inside a screen",
+            "example": "standard"
+          },
+          "ticketQrCode": {
+            "type": ["string", "null"],
+            "minLength": 8,
+            "maxLength": 64,
+            "example": "QR-CNM-8X4K2P9Q-E5"
+          },
+          "customerName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 150,
+            "example": "Nguyen Van A"
+          },
+          "customerEmail": {
+            "type": "string",
+            "maxLength": 255,
+            "format": "email",
+            "description": "Email address",
+            "example": "customer@example.com"
+          },
+          "customerPhone": {
+            "type": "string",
+            "pattern": "^[+0-9\\s-]{8,20}$",
+            "description": "Contact phone number",
+            "example": "0901234567"
+          },
+          "checkInStatus": {
+            "type": "string",
+            "enum": ["not_checked_in", "checked_in"],
+            "description": "Check-in status of a confirmed seat ticket",
+            "example": "not_checked_in"
+          },
+          "checkedInAt": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "ISO 8601 timestamp",
+            "example": "2026-12-20T12:30:00Z"
+          },
+          "checkedInBy": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "UUID identifier",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "checkedInByName": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 150,
+            "example": "Staff Demo"
+          },
+          "bookingConfirmedAt": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "ISO 8601 timestamp",
+            "example": "2026-12-20T12:30:00Z"
+          }
+        },
+        "required": [
+          "bookingSeatId",
+          "bookingId",
+          "bookingCode",
+          "seatId",
+          "seatCode",
+          "seatType",
+          "ticketQrCode",
+          "customerName",
+          "customerEmail",
+          "customerPhone",
+          "checkInStatus",
+          "checkedInAt",
+          "checkedInBy",
+          "checkedInByName",
+          "bookingConfirmedAt"
+        ]
+      },
       "PricingRule": {
         "type": "object",
         "properties": {
@@ -4902,6 +5069,137 @@
           },
           "400": {
             "description": "Invalid showtimeId or holdToken.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Showtime not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/showtimes/{showtimeId}/attendees": {
+      "get": {
+        "operationId": "listShowtimeAttendees",
+        "tags": ["Showtimes"],
+        "summary": "List confirmed attendees and check-in summary for a showtime (Staff/Manager/Admin)",
+        "description": "Return paginated per-seat confirmed ticket holders for a showtime with status/search filters and showtime-wide check-in counts. Staff and managers are scoped to their assigned cinema.",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "UUID identifier",
+              "example": "550e8400-e29b-41d4-a716-446655440000"
+            },
+            "required": true,
+            "description": "UUID identifier",
+            "name": "showtimeId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "description": "1-based page number",
+              "example": 1
+            },
+            "required": false,
+            "description": "1-based page number",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "description": "Number of items per page (max 100)",
+              "example": 20
+            },
+            "required": false,
+            "description": "Number of items per page (max 100)",
+            "name": "pageSize",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["not_checked_in", "checked_in"],
+              "description": "Check-in status of a confirmed seat ticket",
+              "example": "not_checked_in"
+            },
+            "required": false,
+            "description": "Check-in status of a confirmed seat ticket",
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 150,
+              "description": "Case-insensitive search across ticket QR code, booking code, seat code, customer name, email, or phone",
+              "example": "Nguyen"
+            },
+            "required": false,
+            "description": "Case-insensitive search across ticket QR code, booking code, seat code, customer name, email, or phone",
+            "name": "q",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated showtime attendees list and check-in summary.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShowtimeAttendeesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid showtimeId or attendee query parameters.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Staff, Manager, or Admin role within scoped cinema required.",
             "content": {
               "application/json": {
                 "schema": {

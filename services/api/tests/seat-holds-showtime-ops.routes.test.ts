@@ -1,4 +1,9 @@
-import type { HoldSeatsResponse, Showtime, ShowtimeSeatMapResponse } from '@ctbs/shared';
+import type {
+  HoldSeatsResponse,
+  Showtime,
+  ShowtimeAttendeesResponse,
+  ShowtimeSeatMapResponse,
+} from '@ctbs/shared';
 import knex from 'knex';
 import request from 'supertest';
 import { describe, expect, it, vi } from 'vitest';
@@ -92,8 +97,44 @@ function makeStubRepo(
     updatedAt: '2026-12-11T08:00:00.000Z',
   };
 
+  const sampleAttendeesResponse: ShowtimeAttendeesResponse = {
+    showtimeId: SHOWTIME_ID,
+    cinemaId: CINEMA_HCM,
+    summary: {
+      totalValidTickets: 3,
+      checkedInCount: 1,
+      notCheckedInCount: 2,
+    },
+    data: [
+      {
+        bookingSeatId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01',
+        bookingId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01',
+        bookingCode: 'CNM-ATD001',
+        seatId: SEAT_1,
+        seatCode: 'A1',
+        seatType: 'standard',
+        ticketQrCode: 'QR-CNM-ATD001-A1',
+        customerName: 'Nguyen Van A',
+        customerEmail: 'a@example.com',
+        customerPhone: '0901234567',
+        checkInStatus: 'checked_in',
+        checkedInAt: '2026-12-20T12:15:00.000Z',
+        checkedInBy: '33333333-3333-4333-8333-333333333303',
+        checkedInByName: 'Staff HCM',
+        bookingConfirmedAt: '2026-12-20T09:00:00.000Z',
+      },
+    ],
+    pagination: {
+      page: 1,
+      pageSize: 1,
+      totalItems: 3,
+      totalPages: 3,
+    },
+  };
+
   return {
     getShowtimeSeatMap: vi.fn(async () => sampleSeatMap),
+    listShowtimeAttendees: vi.fn(async () => sampleAttendeesResponse),
     holdSeats: vi.fn(async () => sampleHoldResponse),
     releaseSeatHolds: vi.fn(async () => 1),
     getShowtimeCinemaId: vi.fn(async () => CINEMA_HCM),
@@ -440,6 +481,192 @@ describe('Seat Map, Atomic Seat Holds & Showtime Ops Routes (Supertest)', () => 
     });
   });
 
+  describe('GET /api/v1/showtimes/:showtimeId/attendees (RBAC + scopeToCinema + validation)', () => {
+    it('returns 401 when unauthenticated or token is malformed, and 403 for customer role', async () => {
+      const repo = makeStubRepo();
+      const authConfig = makeAuthConfig();
+      const app = buildTestApp(repo);
+
+      const unauthRes = await request(app).get(`/api/v1/showtimes/${SHOWTIME_ID}/attendees`);
+      expect(unauthRes.status).toBe(401);
+
+      const badJwtRes = await request(app)
+        .get(`/api/v1/showtimes/${SHOWTIME_ID}/attendees`)
+        .set('Authorization', 'Bearer malformed.jwt.token');
+      expect(badJwtRes.status).toBe(401);
+
+      const customerToken = (
+        await signAccessToken(
+          { userId: '33333333-3333-4333-8333-333333333304', role: 'customer', cinemaId: null },
+          authConfig,
+        )
+      ).token;
+      const customerRes = await request(app)
+        .get(`/api/v1/showtimes/${SHOWTIME_ID}/attendees`)
+        .set('Authorization', `Bearer ${customerToken}`);
+      expect(customerRes.status).toBe(403);
+      expect(customerRes.body.error.code).toBe('AUTH_FORBIDDEN_ROLE');
+      expect(repo.listShowtimeAttendees).not.toHaveBeenCalled();
+    });
+
+    it('validates showtimeId UUID (400), handles missing showtime (404), and validates query params (400)', async () => {
+      const repo = makeStubRepo();
+      const authConfig = makeAuthConfig();
+      const app = buildTestApp(repo);
+
+      const staffToken = (
+        await signAccessToken(
+          { userId: '33333333-3333-4333-8333-333333333303', role: 'staff', cinemaId: CINEMA_HCM },
+          authConfig,
+        )
+      ).token;
+
+      const badIdRes = await request(app)
+        .get('/api/v1/showtimes/not-a-uuid/attendees')
+        .set('Authorization', `Bearer ${staffToken}`);
+      expect(badIdRes.status).toBe(400);
+      expect(repo.getShowtimeCinemaId).not.toHaveBeenCalled();
+
+      const badStatusRes = await request(app)
+        .get(`/api/v1/showtimes/${SHOWTIME_ID}/attendees?status=all`)
+        .set('Authorization', `Bearer ${staffToken}`);
+      expect(badStatusRes.status).toBe(400);
+      expect(badStatusRes.body.error.code).toBe('VALIDATION_ERROR');
+
+      const badPageSizeRes = await request(app)
+        .get(`/api/v1/showtimes/${SHOWTIME_ID}/attendees?pageSize=101`)
+        .set('Authorization', `Bearer ${staffToken}`);
+      expect(badPageSizeRes.status).toBe(400);
+
+      const badPageRes = await request(app)
+        .get(`/api/v1/showtimes/${SHOWTIME_ID}/attendees?page=0`)
+        .set('Authorization', `Bearer ${staffToken}`);
+      expect(badPageRes.status).toBe(400);
+
+      const missingScopeRepo = makeStubRepo({
+        getShowtimeCinemaId: vi.fn(async () => null),
+      });
+      const missingScopeApp = buildTestApp(missingScopeRepo);
+      const missingScopeRes = await request(missingScopeApp)
+        .get(`/api/v1/showtimes/${SHOWTIME_ID}/attendees`)
+        .set('Authorization', `Bearer ${staffToken}`);
+      expect(missingScopeRes.status).toBe(404);
+      expect(missingScopeRes.body.error.code).toBe('SHOWTIME_NOT_FOUND');
+
+      const missingListRepo = makeStubRepo({
+        listShowtimeAttendees: vi.fn(async () => null),
+      });
+      const missingListApp = buildTestApp(missingListRepo);
+      const missingListRes = await request(missingListApp)
+        .get(`/api/v1/showtimes/${SHOWTIME_ID}/attendees`)
+        .set('Authorization', `Bearer ${staffToken}`);
+      expect(missingListRes.status).toBe(404);
+      expect(missingListRes.body.error.code).toBe('SHOWTIME_NOT_FOUND');
+    });
+
+    it('blocks cross-cinema staff and manager with 403 without leaking attendee data', async () => {
+      const repo = makeStubRepo();
+      const authConfig = makeAuthConfig();
+      const app = buildTestApp(repo);
+
+      const otherStaffToken = (
+        await signAccessToken(
+          { userId: '33333333-3333-4333-8333-333333333306', role: 'staff', cinemaId: CINEMA_HN },
+          authConfig,
+        )
+      ).token;
+      const otherManagerToken = (
+        await signAccessToken(
+          { userId: '33333333-3333-4333-8333-333333333305', role: 'manager', cinemaId: CINEMA_HN },
+          authConfig,
+        )
+      ).token;
+
+      for (const token of [otherStaffToken, otherManagerToken]) {
+        const res = await request(app)
+          .get(`/api/v1/showtimes/${SHOWTIME_ID}/attendees`)
+          .set('Authorization', `Bearer ${token}`);
+        expect(res.status).toBe(403);
+        expect(res.body.error.code).toBe('AUTH_CINEMA_SCOPE_FORBIDDEN');
+        expect(res.body.data).toBeUndefined();
+        expect(res.body.summary).toBeUndefined();
+      }
+      expect(repo.listShowtimeAttendees).not.toHaveBeenCalled();
+    });
+
+    it('returns 200 with Cache-Control: no-store and proper cinema scoping for staff, manager, and admin', async () => {
+      const repo = makeStubRepo();
+      const authConfig = makeAuthConfig();
+      const app = buildTestApp(repo);
+
+      const staffToken = (
+        await signAccessToken(
+          { userId: '33333333-3333-4333-8333-333333333303', role: 'staff', cinemaId: CINEMA_HCM },
+          authConfig,
+        )
+      ).token;
+      const managerToken = (
+        await signAccessToken(
+          { userId: '33333333-3333-4333-8333-333333333302', role: 'manager', cinemaId: CINEMA_HCM },
+          authConfig,
+        )
+      ).token;
+      const adminToken = (
+        await signAccessToken(
+          { userId: '33333333-3333-4333-8333-333333333301', role: 'admin', cinemaId: null },
+          authConfig,
+        )
+      ).token;
+
+      const staffRes = await request(app)
+        .get(
+          `/api/v1/showtimes/${SHOWTIME_ID}/attendees?status=checked_in&q=Nguyen&page=2&pageSize=1`,
+        )
+        .set('Authorization', `Bearer ${staffToken}`);
+      expect(staffRes.status).toBe(200);
+      expect(staffRes.headers['cache-control']).toBe('no-store');
+      expect(staffRes.body.summary).toEqual({
+        totalValidTickets: 3,
+        checkedInCount: 1,
+        notCheckedInCount: 2,
+      });
+      expect(repo.listShowtimeAttendees).toHaveBeenLastCalledWith({
+        showtimeId: SHOWTIME_ID,
+        scopedCinemaId: CINEMA_HCM,
+        query: { status: 'checked_in', q: 'Nguyen', page: 2, pageSize: 1 },
+      });
+
+      const managerRes = await request(app)
+        .get(`/api/v1/showtimes/${SHOWTIME_ID}/attendees`)
+        .set('Authorization', `Bearer ${managerToken}`);
+      expect(managerRes.status).toBe(200);
+      expect(repo.listShowtimeAttendees).toHaveBeenLastCalledWith({
+        showtimeId: SHOWTIME_ID,
+        scopedCinemaId: CINEMA_HCM,
+        query: { page: 1, pageSize: 20 },
+      });
+
+      const adminRes = await request(app)
+        .get(`/api/v1/showtimes/${SHOWTIME_ID}/attendees?status=not_checked_in`)
+        .set('Authorization', `Bearer ${adminToken}`);
+      expect(adminRes.status).toBe(200);
+      expect(repo.listShowtimeAttendees).toHaveBeenLastCalledWith({
+        showtimeId: SHOWTIME_ID,
+        scopedCinemaId: null,
+        query: { status: 'not_checked_in', page: 1, pageSize: 20 },
+      });
+    });
+
+    it('fails closed with 500 AUTH_NOT_CONFIGURED if mounted without authConfig', async () => {
+      const repo = makeStubRepo();
+      const app = buildTestApp(repo, { withAuth: false });
+
+      const res = await request(app).get(`/api/v1/showtimes/${SHOWTIME_ID}/attendees`);
+      expect(res.status).toBe(500);
+      expect(res.body.error.code).toBe('AUTH_NOT_CONFIGURED');
+    });
+  });
+
   describe('SeatHoldsShowtimesRepository anti-ghost holdToken scoping', () => {
     it('scopes anti-ghost hold_token exclusion to (showtime_id, hold_token) and rejects cross-showtime cap bypass', async () => {
       const queries: Array<{ text: string; values: unknown[] }> = [];
@@ -546,6 +773,163 @@ describe('Seat Map, Atomic Seat Holds & Showtime Ops Routes (Supertest)', () => 
           HOLD_TOKEN,
           1,
         ]);
+      } finally {
+        await db.destroy();
+      }
+    });
+
+    it('queries showtime attendees with escaped LIKE patterns, status filter, and unfiltered summary counts', async () => {
+      const queries: Array<{ text: string; values: unknown[] }> = [];
+      const db = knex({
+        client: 'pg',
+        connection: { connectionString: 'postgres://mock:mock@127.0.0.1:5432/mock' },
+        pool: { min: 0, max: 1 },
+      });
+
+      const client = db.client as unknown as {
+        acquireConnection: () => Promise<{
+          query: (
+            cfg: { text: string; values?: unknown[] },
+            cb: (
+              err: Error | null,
+              res?: { command: string; rows: unknown[]; rowCount: number },
+            ) => void,
+          ) => void;
+        }>;
+        releaseConnection: () => Promise<void>;
+      };
+
+      client.acquireConnection = async () => ({
+        query(cfg, cb) {
+          const sql = cfg.text.trim().toLowerCase();
+          queries.push({ text: cfg.text, values: cfg.values ?? [] });
+
+          if (sql.includes('from "showtimes"')) {
+            cb(null, {
+              command: 'SELECT',
+              rows: [{ id: SHOWTIME_ID, cinema_id: CINEMA_HCM }],
+              rowCount: 1,
+            });
+            return;
+          }
+          if (sql.includes('total_valid_tickets')) {
+            cb(null, {
+              command: 'SELECT',
+              rows: [{ total_valid_tickets: 3, checked_in_count: 1 }],
+              rowCount: 1,
+            });
+            return;
+          }
+          if (sql.includes('count(*)')) {
+            cb(null, {
+              command: 'SELECT',
+              rows: [{ count: '1' }],
+              rowCount: 1,
+            });
+            return;
+          }
+          cb(null, {
+            command: 'SELECT',
+            rows: [
+              {
+                booking_seat_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01',
+                booking_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01',
+                booking_code: 'CNM-ATD001',
+                seat_id: SEAT_1,
+                seat_code_snapshot: 'A1',
+                seat_type_snapshot: 'standard',
+                ticket_qr_code: 'QR-CNM-ATD001-A1',
+                customer_name: 'Nguyen_50%',
+                customer_email: 'a@example.com',
+                customer_phone: '0901234567',
+                checked_in_at: '2026-12-20T12:15:00.000Z',
+                checked_in_by: '33333333-3333-4333-8333-333333333303',
+                checked_in_by_name: 'Staff HCM',
+                booking_confirmed_at: '2026-12-20T09:00:00.000Z',
+              },
+            ],
+            rowCount: 1,
+          });
+        },
+      });
+      client.releaseConnection = async () => {};
+
+      try {
+        const repo = createKnexSeatHoldsShowtimesRepository(db);
+        const result = await repo.listShowtimeAttendees({
+          showtimeId: SHOWTIME_ID,
+          scopedCinemaId: CINEMA_HCM,
+          query: { page: 1, pageSize: 1, status: 'checked_in', q: '50%_test' },
+        });
+
+        expect(result).not.toBeNull();
+        expect(result?.summary).toEqual({
+          totalValidTickets: 3,
+          checkedInCount: 1,
+          notCheckedInCount: 2,
+        });
+        expect(result?.pagination).toEqual({
+          page: 1,
+          pageSize: 1,
+          totalItems: 1,
+          totalPages: 1,
+        });
+        expect(result?.data[0]?.checkInStatus).toBe('checked_in');
+        expect(result?.data[0]?.checkedInByName).toBe('Staff HCM');
+
+        const scopeQuery = queries.find((q) => q.text.toLowerCase().includes('from "showtimes"'));
+        expect(scopeQuery?.values).toEqual([SHOWTIME_ID, CINEMA_HCM, 1]);
+
+        const summaryQuery = queries.find((q) =>
+          q.text.toLowerCase().includes('total_valid_tickets'),
+        );
+        expect(summaryQuery?.text.toLowerCase()).not.toContain('ilike');
+        expect(summaryQuery?.text.toLowerCase()).not.toContain('checked_in_at" is not null');
+
+        const pageQuery = queries.find((q) => q.text.toLowerCase().includes('order by'));
+        expect(pageQuery?.text).toContain("ESCAPE '\\'");
+        expect(pageQuery?.text.toLowerCase()).toContain('is not null');
+        expect(pageQuery?.values).toContain('%50\\%\\_test%');
+      } finally {
+        await db.destroy();
+      }
+    });
+
+    it('returns null from listShowtimeAttendees when showtime is outside scopedCinemaId', async () => {
+      const db = knex({
+        client: 'pg',
+        connection: { connectionString: 'postgres://mock:mock@127.0.0.1:5432/mock' },
+        pool: { min: 0, max: 1 },
+      });
+
+      const client = db.client as unknown as {
+        acquireConnection: () => Promise<{
+          query: (
+            cfg: { text: string; values?: unknown[] },
+            cb: (
+              err: Error | null,
+              res?: { command: string; rows: unknown[]; rowCount: number },
+            ) => void,
+          ) => void;
+        }>;
+        releaseConnection: () => Promise<void>;
+      };
+
+      client.acquireConnection = async () => ({
+        query(_cfg, cb) {
+          cb(null, { command: 'SELECT', rows: [], rowCount: 0 });
+        },
+      });
+      client.releaseConnection = async () => {};
+
+      try {
+        const repo = createKnexSeatHoldsShowtimesRepository(db);
+        const result = await repo.listShowtimeAttendees({
+          showtimeId: SHOWTIME_ID,
+          scopedCinemaId: CINEMA_HN,
+          query: { page: 1, pageSize: 20 },
+        });
+        expect(result).toBeNull();
       } finally {
         await db.destroy();
       }

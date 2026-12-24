@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AttendeeCheckInStatusSchema,
   BookingListQuerySchema,
   BookingSchema,
   CancelBookingRequestSchema,
@@ -12,6 +13,8 @@ import {
   PublicBookingLookupResponseSchema,
   ReportQuerySchema,
   RevenueReportResponseSchema,
+  ShowtimeAttendeeListQuerySchema,
+  ShowtimeAttendeesResponseSchema,
 } from '../src/index.js';
 
 const UUID_1 = '550e8400-e29b-41d4-a716-446655440000';
@@ -236,6 +239,96 @@ describe('Bookings and Reports schemas', () => {
         to: '2026-12-31',
         averageOccupancyRate: 120,
         items: [],
+      }).success,
+    ).toBe(false);
+  });
+
+  it('validates AttendeeCheckInStatusSchema and ShowtimeAttendeeListQuerySchema', () => {
+    expect(AttendeeCheckInStatusSchema.safeParse('not_checked_in').success).toBe(true);
+    expect(AttendeeCheckInStatusSchema.safeParse('checked_in').success).toBe(true);
+    expect(AttendeeCheckInStatusSchema.safeParse('all').success).toBe(false);
+    expect(AttendeeCheckInStatusSchema.safeParse('unknown').success).toBe(false);
+
+    const defaults = ShowtimeAttendeeListQuerySchema.parse({});
+    expect(defaults).toEqual({ page: 1, pageSize: 20 });
+
+    const filtered = ShowtimeAttendeeListQuerySchema.parse({
+      page: '2',
+      pageSize: '1',
+      status: 'checked_in',
+      q: '  Nguyen  ',
+    });
+    expect(filtered).toEqual({
+      page: 2,
+      pageSize: 1,
+      status: 'checked_in',
+      q: 'Nguyen',
+    });
+
+    expect(ShowtimeAttendeeListQuerySchema.safeParse({ pageSize: 101 }).success).toBe(false);
+    expect(ShowtimeAttendeeListQuerySchema.safeParse({ page: 0 }).success).toBe(false);
+    expect(ShowtimeAttendeeListQuerySchema.safeParse({ q: '   ' }).success).toBe(false);
+    expect(ShowtimeAttendeeListQuerySchema.safeParse({ status: 'pending' }).success).toBe(false);
+  });
+
+  it('validates ShowtimeAttendeesResponseSchema and strips sensitive fields', () => {
+    const parsed = ShowtimeAttendeesResponseSchema.parse({
+      showtimeId: UUID_1,
+      cinemaId: UUID_2,
+      summary: {
+        totalValidTickets: 3,
+        checkedInCount: 1,
+        notCheckedInCount: 2,
+      },
+      data: [
+        {
+          bookingSeatId: UUID_1,
+          bookingId: UUID_2,
+          bookingCode: 'CNM-8X4K2P9Q',
+          seatId: UUID_3,
+          seatCode: 'A1',
+          seatType: 'standard',
+          ticketQrCode: 'QR-CNM-8X4K2P9Q-A1',
+          customerName: 'Nguyen Van A',
+          customerEmail: 'a@example.com',
+          customerPhone: '0901234567',
+          checkInStatus: 'checked_in',
+          checkedInAt: NOW_ISO,
+          checkedInBy: UUID_3,
+          checkedInByName: 'Staff Demo',
+          bookingConfirmedAt: NOW_ISO,
+          guestManageTokenHash: 'secret_hash',
+          passwordHash: 'secret_pw_hash',
+        },
+      ],
+      pagination: {
+        page: 1,
+        pageSize: 1,
+        totalItems: 3,
+        totalPages: 3,
+      },
+    });
+
+    expect(parsed.data).toHaveLength(1);
+    expect('guestManageTokenHash' in parsed.data[0]!).toBe(false);
+    expect('passwordHash' in parsed.data[0]!).toBe(false);
+
+    expect(
+      ShowtimeAttendeesResponseSchema.safeParse({
+        showtimeId: UUID_1,
+        cinemaId: UUID_2,
+        summary: {
+          totalValidTickets: -1,
+          checkedInCount: 0,
+          notCheckedInCount: 0,
+        },
+        data: [],
+        pagination: {
+          page: 1,
+          pageSize: 20,
+          totalItems: 0,
+          totalPages: 0,
+        },
       }).success,
     ).toBe(false);
   });

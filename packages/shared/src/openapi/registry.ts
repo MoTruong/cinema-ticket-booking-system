@@ -50,6 +50,8 @@ import {
   RevenueReportResponseSchema,
   ScreenSchema,
   SeatSchema,
+  ShowtimeAttendeeListQuerySchema,
+  ShowtimeAttendeesResponseSchema,
   ShowtimeDetailSchema,
   ShowtimeListQuerySchema,
   ShowtimeSchema,
@@ -765,6 +767,31 @@ export function createOpenApiRegistry(): OpenAPIRegistry {
         content: jsonContent(ShowtimeSeatMapResponseSchema),
       },
       400: errorResponse('Invalid showtimeId or holdToken.'),
+      404: errorResponse('Showtime not found.'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/v1/showtimes/{showtimeId}/attendees',
+    operationId: 'listShowtimeAttendees',
+    tags: ['Showtimes'],
+    summary: 'List confirmed attendees and check-in summary for a showtime (Staff/Manager/Admin)',
+    description:
+      'Return paginated per-seat confirmed ticket holders for a showtime with status/search filters and showtime-wide check-in counts. Staff and managers are scoped to their assigned cinema.',
+    security: BEARER_SECURITY,
+    request: {
+      params: z.object({ showtimeId: UuidSchema }),
+      query: ShowtimeAttendeeListQuerySchema,
+    },
+    responses: {
+      200: {
+        description: 'Paginated showtime attendees list and check-in summary.',
+        content: jsonContent(ShowtimeAttendeesResponseSchema),
+      },
+      400: errorResponse('Invalid showtimeId or attendee query parameters.'),
+      401: errorResponse('Authentication required.'),
+      403: errorResponse('Staff, Manager, or Admin role within scoped cinema required.'),
       404: errorResponse('Showtime not found.'),
     },
   });
