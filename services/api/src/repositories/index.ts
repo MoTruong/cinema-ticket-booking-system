@@ -28,6 +28,7 @@ export {
   type MoviesRepository,
 } from './movies.js';
 export { createKnexShareRepository, isUuid, type ShareRepository } from './share.js';
+export { createKnexReportsRepository, type ReportsRepository } from './reports.js';
 export {
   createKnexShowtimesRepository,
   SHOWTIME_SORT_COLUMN_MAP,
