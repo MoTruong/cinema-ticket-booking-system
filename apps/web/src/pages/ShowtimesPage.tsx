@@ -23,6 +23,7 @@ export function Component() {
       date,
       format: format || undefined,
       timeSlot: timeSlot || undefined,
+      status: 'on_sale',
     },
     Boolean(cinema),
   );

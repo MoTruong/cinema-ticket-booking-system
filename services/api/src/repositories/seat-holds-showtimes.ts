@@ -7,6 +7,9 @@ import type {
   SeatAvailabilityStatus,
   SeatType,
   Showtime,
+  ShowtimeAttendeeItem,
+  ShowtimeAttendeeListQuery,
+  ShowtimeAttendeesResponse,
   ShowtimeSeatItem,
   ShowtimeSeatMapResponse,
   ShowtimeStatus,
@@ -17,7 +20,7 @@ import { AppError } from '../lib/errors.js';
 import { validateSeatSelection, type SeatLayoutNode } from '../lib/orphan-seat.js';
 import { resolveShowtimeSeatPricesVnd } from '../lib/pricing-resolver.js';
 import { assertValidShowtimeStatusTransition } from '../lib/showtime-status.js';
-import { toIsoDateTime } from '../lib/sql.js';
+import { buildPaginationMeta, escapeLikePattern, toIsoDateTime } from '../lib/sql.js';
 import { getVnDateParts } from '../lib/time-slot.js';
 import { loadActivePricingContext } from './pricing-context.js';
 
@@ -41,11 +44,20 @@ export interface CreateShowtimeInput extends CreateShowtimeRequest {
   createdBy: string;
 }
 
+export interface ListShowtimeAttendeesInput {
+  showtimeId: string;
+  scopedCinemaId?: string | null;
+  query: ShowtimeAttendeeListQuery;
+}
+
 export interface SeatHoldsShowtimesRepository {
   getShowtimeSeatMap(
     showtimeId: string,
     holdToken?: string,
   ): Promise<ShowtimeSeatMapResponse | null>;
+  listShowtimeAttendees(
+    input: ListShowtimeAttendeesInput,
+  ): Promise<ShowtimeAttendeesResponse | null>;
   holdSeats(input: HoldSeatsInput): Promise<HoldSeatsResponse>;
   releaseSeatHolds(holdToken: string): Promise<number>;
   getShowtimeCinemaId(showtimeId: string): Promise<string | null>;
@@ -102,6 +114,60 @@ interface ScreenLookupRow {
   cinema_id: string;
   supported_formats: string[];
   is_active: boolean;
+}
+
+interface ShowtimeScopeRow {
+  id: string;
+  cinema_id: string;
+}
+
+interface ShowtimeAttendeesSummaryRow {
+  total_valid_tickets: string | number;
+  checked_in_count: string | number;
+}
+
+interface ShowtimeAttendeeRow {
+  booking_seat_id: string;
+  booking_id: string;
+  booking_code: string;
+  seat_id: string;
+  seat_code_snapshot: string;
+  seat_type_snapshot: SeatType;
+  ticket_qr_code: string | null;
+  customer_name: string;
+  customer_email: string;
+  customer_phone: string;
+  checked_in_at: Date | string | null;
+  checked_in_by: string | null;
+  checked_in_by_name: string | null;
+  booking_confirmed_at: Date | string | null;
+}
+
+function toNullableIsoDateTime(value: Date | string | null | undefined): string | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  return toIsoDateTime(value);
+}
+
+function mapShowtimeAttendeeRow(row: ShowtimeAttendeeRow): ShowtimeAttendeeItem {
+  return {
+    bookingSeatId: row.booking_seat_id,
+    bookingId: row.booking_id,
+    bookingCode: row.booking_code,
+    seatId: row.seat_id,
+    seatCode: row.seat_code_snapshot,
+    seatType: row.seat_type_snapshot,
+    ticketQrCode: row.ticket_qr_code,
+    customerName: row.customer_name,
+    customerEmail: row.customer_email,
+    customerPhone: row.customer_phone,
+    checkInStatus: row.checked_in_at !== null ? 'checked_in' : 'not_checked_in',
+    checkedInAt: toNullableIsoDateTime(row.checked_in_at),
+    checkedInBy: row.checked_in_by,
+    checkedInByName: row.checked_in_by_name,
+    bookingConfirmedAt: toNullableIsoDateTime(row.booking_confirmed_at),
+  };
 }
 
 function getPgErrorCode(err: unknown): string | undefined {
@@ -272,6 +338,106 @@ export function createKnexSeatHoldsShowtimesRepository(
         colCount: Number(header.col_count),
         seats,
         serverTime: nowIso,
+      };
+    },
+
+    async listShowtimeAttendees(input) {
+      const showtimeQuery = db<ShowtimeScopeRow>('showtimes')
+        .select('id', 'cinema_id')
+        .where('id', input.showtimeId);
+      if (input.scopedCinemaId) {
+        showtimeQuery.andWhere('cinema_id', input.scopedCinemaId);
+      }
+
+      const showtime = await showtimeQuery.first();
+      if (!showtime) {
+        return null;
+      }
+
+      const buildConfirmedAttendeesBase = () =>
+        db('booking_seats as bs')
+          .join('bookings as b', function joinConfirmedBooking() {
+            this.on('b.id', '=', 'bs.booking_id').andOn('b.showtime_id', '=', 'bs.showtime_id');
+          })
+          .where('bs.showtime_id', input.showtimeId)
+          .andWhere('bs.status', 'confirmed')
+          .andWhere('b.status', 'confirmed');
+
+      const filteredBase = buildConfirmedAttendeesBase();
+      if (input.query.status === 'checked_in') {
+        filteredBase.whereNotNull('bs.checked_in_at');
+      } else if (input.query.status === 'not_checked_in') {
+        filteredBase.whereNull('bs.checked_in_at');
+      }
+
+      if (input.query.q !== undefined) {
+        const pattern = `%${escapeLikePattern(input.query.q)}%`;
+        filteredBase.where((qb) => {
+          qb.whereRaw("COALESCE(bs.ticket_qr_code, '') ILIKE ? ESCAPE '\\'", [pattern])
+            .orWhereRaw("b.booking_code ILIKE ? ESCAPE '\\'", [pattern])
+            .orWhereRaw("bs.seat_code_snapshot ILIKE ? ESCAPE '\\'", [pattern])
+            .orWhereRaw("b.customer_name ILIKE ? ESCAPE '\\'", [pattern])
+            .orWhereRaw("b.customer_email ILIKE ? ESCAPE '\\'", [pattern])
+            .orWhereRaw("b.customer_phone ILIKE ? ESCAPE '\\'", [pattern]);
+        });
+      }
+
+      const hasFilters = input.query.status !== undefined || input.query.q !== undefined;
+      const offset = (input.query.page - 1) * input.query.pageSize;
+
+      const [summaryRow, countRow, attendeeRows] = await Promise.all([
+        buildConfirmedAttendeesBase()
+          .select<ShowtimeAttendeesSummaryRow>(
+            db.raw('COUNT(*)::int AS total_valid_tickets'),
+            db.raw('COUNT(bs.checked_in_at)::int AS checked_in_count'),
+          )
+          .first(),
+        hasFilters
+          ? filteredBase.clone().count<{ count: string | number }>('* as count').first()
+          : Promise.resolve(undefined),
+        filteredBase
+          .clone()
+          .leftJoin('seats as s', 's.id', 'bs.seat_id')
+          .leftJoin('users as u', 'u.id', 'bs.checked_in_by')
+          .select<ShowtimeAttendeeRow[]>(
+            'bs.id as booking_seat_id',
+            'b.id as booking_id',
+            'b.booking_code',
+            'bs.seat_id',
+            'bs.seat_code_snapshot',
+            'bs.seat_type_snapshot',
+            'bs.ticket_qr_code',
+            'b.customer_name',
+            'b.customer_email',
+            'b.customer_phone',
+            'bs.checked_in_at',
+            'bs.checked_in_by',
+            'u.full_name as checked_in_by_name',
+            'b.confirmed_at as booking_confirmed_at',
+          )
+          .orderByRaw('s.grid_row ASC NULLS LAST')
+          .orderByRaw('s.grid_col ASC NULLS LAST')
+          .orderBy('bs.seat_code_snapshot', 'asc')
+          .orderBy('bs.id', 'asc')
+          .limit(input.query.pageSize)
+          .offset(offset),
+      ]);
+
+      const totalValidTickets = Number(summaryRow?.total_valid_tickets ?? 0);
+      const checkedInCount = Number(summaryRow?.checked_in_count ?? 0);
+      const notCheckedInCount = Math.max(0, totalValidTickets - checkedInCount);
+      const totalItems = hasFilters ? Number(countRow?.count ?? 0) : totalValidTickets;
+
+      return {
+        showtimeId: showtime.id,
+        cinemaId: showtime.cinema_id,
+        summary: {
+          totalValidTickets,
+          checkedInCount,
+          notCheckedInCount,
+        },
+        data: attendeeRows.map(mapShowtimeAttendeeRow),
+        pagination: buildPaginationMeta(input.query.page, input.query.pageSize, totalItems),
       };
     },
 

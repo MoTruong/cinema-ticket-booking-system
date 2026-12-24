@@ -37,7 +37,9 @@ export function createKnexReportsRepository(db: Knex): ReportsRepository {
         .andWhere('s.starts_at', '<', endIso);
 
       if (query.cinemaId !== undefined) {
-        filteredBookingsCte.andWhere('b.cinema_id', query.cinemaId);
+        filteredBookingsCte
+          .andWhere('b.cinema_id', query.cinemaId)
+          .andWhere('s.cinema_id', query.cinemaId);
       }
       if (query.movieId !== undefined) {
         filteredBookingsCte.andWhere('s.movie_id', query.movieId);

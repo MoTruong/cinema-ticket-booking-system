@@ -51,7 +51,10 @@ export function createReportsRouter(
     requireAuth,
     authorize('manager', 'admin'),
     validateReportQuery,
-    scopeToCinema({ queryName: 'cinemaId' }),
+    scopeToCinema({
+      resolveCinemaId: (req) =>
+        typeof req.query.cinemaId === 'string' ? req.query.cinemaId : null,
+    }),
     async (req, res) => {
       const query = res.locals.reportQuery as ReportQuery;
       const scopedCinemaId = req.scopedCinemaId ?? undefined;

@@ -384,7 +384,7 @@ export function Component() {
   const movieQuery = useMovieDetailQuery(movieId);
   const cinemasQuery = useCinemasQuery();
   const showtimesQuery = useShowtimesQuery(
-    { movieId, date, cinemaId: cinemaId || undefined },
+    { movieId, date, cinemaId: cinemaId || undefined, status: 'on_sale' },
     movieId.length > 0,
   );
   const nowShowingQuery = useMoviesQuery({ status: 'now_showing', limit: 12 });
