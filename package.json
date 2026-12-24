@@ -15,7 +15,7 @@
   ],
   "scripts": {
     "build": "npm run build --workspace @ctbs/shared && npm run build --workspaces --if-present",
-    "typecheck": "npm run build --workspace @ctbs/shared && npm run typecheck --workspaces --if-present",
+    "typecheck": "npm run build --workspace @ctbs/shared && npm run typecheck --workspaces --if-present && tsc -p tsconfig.e2e.json --noEmit",
     "test": "npm run build --workspace @ctbs/shared && vitest run --coverage",
     "lint": "eslint .",
     "lint:openapi": "redocly lint",
@@ -23,10 +23,15 @@
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "npm run format:check && npm run lint && npm run typecheck"
+    "check": "npm run format:check && npm run lint && npm run typecheck",
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui",
+    "test:e2e:headed": "playwright test --headed",
+    "test:e2e:report": "playwright show-report"
   },
   "devDependencies": {
     "@eslint/js": "^9.22.0",
+    "@playwright/test": "^1.66.1",
     "@redocly/cli": "^2.87.0",
     "@types/node": "^22.13.10",
     "@vitest/coverage-v8": "^4.1.12",

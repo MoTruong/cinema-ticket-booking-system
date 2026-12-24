@@ -209,6 +209,7 @@ export const UpdateAdminUserRequestSchema = z
     role: AuthenticatedRoleSchema.optional(),
     cinemaId: UuidSchema.nullable().optional(),
     isActive: z.boolean().optional(),
+    isEmailVerified: z.boolean().optional(),
   })
   .refine((data) => Object.values(data).some((value) => value !== undefined), {
     message: 'At least one user field must be provided',

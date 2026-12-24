@@ -576,4 +576,30 @@ describe('@ctbs/api Admin User Management routes (Supertest + RBAC + Session Rev
       .set('Authorization', `Bearer ${tokens.admin}`);
     expect(badSort.status).toBe(400);
   });
+
+  it('allows admin to verify a user created with isEmailVerified: false via PATCH /api/v1/users/:userId', async () => {
+    const { app, authConfig } = buildTestContext();
+    const tokens = await issueRoleTokens(authConfig);
+
+    const createRes = await request(app)
+      .post('/api/v1/users')
+      .set('Authorization', `Bearer ${tokens.admin}`)
+      .send({
+        email: 'unverified.staff@cinema.local',
+        password: 'Password123!',
+        fullName: 'Unverified Staff',
+        role: 'staff',
+        cinemaId: IDS.cinemaA,
+        isEmailVerified: false,
+      });
+    expect(createRes.status).toBe(201);
+    expect(AdminUserSchema.parse(createRes.body).isEmailVerified).toBe(false);
+
+    const patchRes = await request(app)
+      .patch(`/api/v1/users/${createRes.body.id as string}`)
+      .set('Authorization', `Bearer ${tokens.admin}`)
+      .send({ isEmailVerified: true });
+    expect(patchRes.status).toBe(200);
+    expect(AdminUserSchema.parse(patchRes.body).isEmailVerified).toBe(true);
+  });
 });

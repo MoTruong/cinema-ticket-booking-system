@@ -37,6 +37,7 @@ export interface ShowtimeQueryParams {
   date?: string;
   format?: string;
   timeSlot?: string;
+  status?: 'draft' | 'on_sale' | 'started' | 'completed' | 'cancelled';
   page?: number;
   limit?: number;
 }

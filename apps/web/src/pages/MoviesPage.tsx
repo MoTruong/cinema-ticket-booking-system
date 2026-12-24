@@ -53,6 +53,7 @@ export function Component() {
       date: filters.date || undefined,
       format: filters.format || undefined,
       timeSlot: filters.timeSlot || undefined,
+      status: 'on_sale',
       limit: 100,
     },
     hasShowtimeFilter,

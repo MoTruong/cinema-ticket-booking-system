@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { AdminUserListQuery, UpdateAdminUserRequest } from '@ctbs/shared';
-import { resolveAdminUserUpdate } from '../../src/auth/admin-users.js';
+import type { AdminUserListQuery } from '@ctbs/shared';
 import type {
   RefreshTokenStore,
   RotateTokenInput,
@@ -18,6 +17,7 @@ import type {
   CreateRefreshTokenInput,
   CreateUserWithVerificationTokenInput,
   CreateUserWithVerificationTokenResult,
+  ResolvedAdminUserUpdate,
   UpdateAdminUserRecordResult,
   UpdateUserProfilePatch,
   UserEntity,
@@ -534,8 +534,7 @@ export function createInMemoryAuthRepository(
 
     async updateAdminUser(
       userId: string,
-      input: UpdateAdminUserRequest,
-      actorUserId: string,
+      resolveUpdate: (existing: UserEntity) => ResolvedAdminUserUpdate,
       now: Date,
     ): Promise<UpdateAdminUserRecordResult> {
       const existing = state.users.get(userId);
@@ -543,7 +542,7 @@ export function createInMemoryAuthRepository(
         return { status: 'not_found' };
       }
 
-      const resolved = resolveAdminUserUpdate({ ...existing }, input, actorUserId, now);
+      const resolved = resolveUpdate({ ...existing });
 
       if (resolved.cinemaId !== null && !state.cinemas.has(resolved.cinemaId)) {
         return { status: 'cinema_not_found' };
@@ -557,6 +556,7 @@ export function createInMemoryAuthRepository(
       }
       existing.role = resolved.role;
       existing.cinemaId = resolved.cinemaId;
+      existing.isEmailVerified = resolved.isEmailVerified;
       existing.isActive = resolved.isActive;
       existing.lockedAt = resolved.lockedAt;
       existing.updatedAt = now;

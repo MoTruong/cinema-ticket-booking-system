@@ -55,6 +55,8 @@ import {
   RevenueReportResponseSchema,
   ScreenSchema,
   SeatSchema,
+  ShowtimeAttendeeListQuerySchema,
+  ShowtimeAttendeesResponseSchema,
   ShowtimeDetailSchema,
   ShowtimeListQuerySchema,
   ShowtimeSchema,
@@ -876,6 +878,31 @@ export function createOpenApiRegistry(): OpenAPIRegistry {
 
   registry.registerPath({
     method: 'get',
+    path: '/api/v1/showtimes/{showtimeId}/attendees',
+    operationId: 'listShowtimeAttendees',
+    tags: ['Showtimes'],
+    summary: 'List confirmed attendees and check-in summary for a showtime (Staff/Manager/Admin)',
+    description:
+      'Return paginated per-seat confirmed ticket holders for a showtime with status/search filters and showtime-wide check-in counts. Staff and managers are scoped to their assigned cinema.',
+    security: BEARER_SECURITY,
+    request: {
+      params: z.object({ showtimeId: UuidSchema }),
+      query: ShowtimeAttendeeListQuerySchema,
+    },
+    responses: {
+      200: {
+        description: 'Paginated showtime attendees list and check-in summary.',
+        content: jsonContent(ShowtimeAttendeesResponseSchema),
+      },
+      400: errorResponse('Invalid showtimeId or attendee query parameters.'),
+      401: errorResponse('Authentication required.'),
+      403: errorResponse('Staff, Manager, or Admin role within scoped cinema required.'),
+      404: errorResponse('Showtime not found.'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
     path: '/api/v1/pricing-rules',
     operationId: 'listPricingRules',
     tags: ['Showtimes'],
@@ -1055,9 +1082,9 @@ export function createOpenApiRegistry(): OpenAPIRegistry {
     path: '/api/v1/bookings/lookup',
     operationId: 'lookupPublicBooking',
     tags: ['Bookings'],
-    summary: 'Look up booking with masked PII (Guest)',
+    summary: 'Look up booking with masked PII and gated QR access (Guest)',
     description:
-      'Look up a booking by bookingCode with masked customer personal information for public ticket retrieval.',
+      'Look up a booking by bookingCode with always-masked customer PII. Passing bookingCode alone returns canManage: false with ticketQrCode: null for every seat. Supplying a valid guestManageToken (checkout session token or unexpired confirmation email token for a guest booking) returns canManage: true and reveals opaque per-seat ticketQrCode values only when the booking and seat status are confirmed. Invalid/expired tokens or tokens supplied for member-owned bookings return 404.',
     security: PUBLIC_SECURITY,
     request: {
       body: { required: true, content: jsonContent(PublicBookingLookupRequestSchema) },
@@ -1102,7 +1129,8 @@ export function createOpenApiRegistry(): OpenAPIRegistry {
     operationId: 'cancelBooking',
     tags: ['Bookings'],
     summary: 'Cancel a booking (Customer owner or Guest with manage token)',
-    description: 'Cancel an eligible booking according to cancellation policy and release seats.',
+    description:
+      'Cancel an eligible booking according to cancellation policy (>= 2h before showtime by default, no checked-in seat) and release seats. Guests may authenticate with either the checkout session token or the unexpired emailed management token.',
     security: PUBLIC_SECURITY,
     request: {
       params: z.object({ bookingCode: BookingCodeSchema }),
@@ -1125,7 +1153,8 @@ export function createOpenApiRegistry(): OpenAPIRegistry {
     operationId: 'checkInTicket',
     tags: ['Bookings'],
     summary: 'Check in an e-ticket QR code (Staff/Manager/Admin)',
-    description: 'Validate QR code, enforce cinema scope, and mark the ticket seat as checked in.',
+    description:
+      'Validate ticket QR code against the selected showtime, enforce role/cinema scope, check-in time window, confirmed booking/seat status, and atomically mark the seat as checked in once.',
     security: BEARER_SECURITY,
     request: {
       body: { required: true, content: jsonContent(CheckInTicketRequestSchema) },
@@ -1135,11 +1164,14 @@ export function createOpenApiRegistry(): OpenAPIRegistry {
         description: 'Ticket checked in.',
         content: jsonContent(CheckInTicketResponseSchema),
       },
-      400: errorResponse('Invalid ticket QR payload.'),
+      400: errorResponse('Invalid ticket check-in payload.'),
       401: errorResponse('Authentication required.'),
       403: errorResponse('Staff, Manager, or Admin role within scoped cinema required.'),
-      404: errorResponse('Ticket QR code not found.'),
-      409: errorResponse('Ticket already checked in or booking not confirmed.'),
+      404: errorResponse('Showtime or ticket QR code not found.'),
+      409: errorResponse(
+        'Ticket already checked in, booking/seat not confirmed, or showtime outside check-in window.',
+      ),
+      422: errorResponse('Ticket does not belong to the selected showtime.'),
       429: errorResponse('Too many check-in attempts.'),
     },
   });

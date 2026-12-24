@@ -294,4 +294,41 @@ describe.skipIf(!hasTestDatabase)('Admin User Management API (PostgreSQL 17 inte
     expect(selfLock.status).toBe(409);
     expect(selfLock.body.error.code).toBe('ADMIN_SELF_LOCK_FORBIDDEN');
   });
+
+  it('allows admin to verify an unverified account so it can log in', async () => {
+    const createRes = await request(app)
+      .post('/api/v1/users')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        email: 'unverified-pg@admin-users-test.local',
+        password: 'PgStaffPassword123!',
+        fullName: 'Unverified PG Staff',
+        role: 'staff',
+        cinemaId: SEED_IDS.cinemas.langDaiHoc,
+        isEmailVerified: false,
+      });
+    expect(createRes.status).toBe(201);
+    const created = AdminUserSchema.parse(createRes.body);
+    expect(created.isEmailVerified).toBe(false);
+
+    const blockedLogin = await request(app).post('/api/v1/auth/login').send({
+      email: 'unverified-pg@admin-users-test.local',
+      password: 'PgStaffPassword123!',
+    });
+    expect(blockedLogin.status).toBe(401);
+    expect(blockedLogin.body.error.code).toBe('AUTH_EMAIL_NOT_VERIFIED');
+
+    const verifyRes = await request(app)
+      .patch(`/api/v1/users/${created.id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ isEmailVerified: true });
+    expect(verifyRes.status).toBe(200);
+    expect(AdminUserSchema.parse(verifyRes.body).isEmailVerified).toBe(true);
+
+    const allowedLogin = await request(app).post('/api/v1/auth/login').send({
+      email: 'unverified-pg@admin-users-test.local',
+      password: 'PgStaffPassword123!',
+    });
+    expect(allowedLogin.status).toBe(200);
+  });
 });
