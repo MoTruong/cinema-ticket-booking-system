@@ -18,7 +18,13 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    files: ['services/**/*.{ts,mts,cts,js,mjs}', 'packages/**/*.{ts,mts,cts,js,mjs}'],
+    files: [
+      'services/**/*.{ts,mts,cts,js,mjs}',
+      'packages/**/*.{ts,mts,cts,js,mjs}',
+      'e2e/**/*.{ts,mts,cts,js,mjs}',
+      'scripts/**/*.{ts,mts,cts,js,mjs}',
+      'playwright.config.ts',
+    ],
     languageOptions: {
       globals: {
         ...globals.node,
