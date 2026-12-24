@@ -65,7 +65,11 @@ export const BookingSeatSchema = z
     seatType: SeatTypeSchema,
     unitPriceVnd: VndAmountSchema,
     status: BookingStatusSchema,
-    ticketQrCode: z.string().min(8).max(64).nullable().openapi({ example: 'QR-CNM-8X4K2P9Q-E5' }),
+    ticketQrCode: z.string().min(8).max(64).nullable().openapi({
+      description:
+        'Opaque per-seat check-in QR payload (non-derivable from bookingCode; null unless booking/seat are confirmed and caller is authorized to view entry tickets)',
+      example: 'TKT-9F8E7D6C5B4A39281726354453627180',
+    }),
     checkedInAt: IsoDateTimeSchema.nullable(),
   })
   .openapi('BookingSeat');
@@ -130,7 +134,8 @@ export const PublicBookingLookupRequestSchema = z
   .object({
     bookingCode: BookingCodeSchema,
     guestManageToken: z.string().trim().min(16).max(256).optional().openapi({
-      description: 'Opaque guest management token emailed with the booking confirmation',
+      description:
+        'Guest management token from the checkout session (gst_<hex>) or expiring confirmation email link (gst_v1.<payload>.<sig>). Required to reveal active entry QR codes and authorize cancellation.',
       example: 'gst_7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c',
     }),
   })
@@ -149,7 +154,15 @@ export const PublicBookingLookupResponseSchema = z
     concessionsTotalVnd: VndAmountSchema,
     totalAmountVnd: VndAmountSchema,
     confirmedAt: IsoDateTimeSchema.nullable(),
-    seats: z.array(BookingSeatSchema),
+    canManage: z.boolean().openapi({
+      description:
+        'True only when a valid guest management token was supplied for this guest booking, granting access to active entry QR codes and cancellation.',
+      example: false,
+    }),
+    seats: z.array(BookingSeatSchema).openapi({
+      description:
+        'Seat line items. ticketQrCode is always null when canManage is false or when the booking/seat status is not confirmed.',
+    }),
     concessions: z.array(BookingConcessionSchema),
   })
   .openapi('PublicBookingLookupResponse');
@@ -157,7 +170,10 @@ export const PublicBookingLookupResponseSchema = z
 export const CancelBookingRequestSchema = z
   .object({
     reason: z.string().trim().min(1).max(255).optional().openapi({ example: 'Schedule conflict' }),
-    guestManageToken: z.string().trim().min(16).max(256).optional(),
+    guestManageToken: z.string().trim().min(16).max(256).optional().openapi({
+      description:
+        'Guest management token from the checkout session (gst_<hex>) or expiring confirmation email link (gst_v1.<payload>.<sig>). Required for guest cancellations.',
+    }),
   })
   .openapi('CancelBookingRequest');
 
@@ -175,7 +191,7 @@ export const CheckInTicketRequestSchema = z
     }),
     ticketQrCode: z.string().trim().min(8).max(64).openapi({
       description: 'Unique e-ticket QR code for a single seat',
-      example: 'QR-CNM-8X4K2P9Q-E5',
+      example: 'TKT-9F8E7D6C5B4A39281726354453627180',
     }),
   })
   .openapi('CheckInTicketRequest');
@@ -186,7 +202,11 @@ export const CheckInTicketResponseSchema = z
     bookingSeatId: UuidSchema,
     showtimeId: UuidSchema,
     cinemaId: UuidSchema,
-    ticketQrCode: z.string().min(8).max(64).openapi({ example: 'QR-CNM-8X4K2P9Q-E5' }),
+    ticketQrCode: z
+      .string()
+      .min(8)
+      .max(64)
+      .openapi({ example: 'TKT-9F8E7D6C5B4A39281726354453627180' }),
     seatCode: z.string().min(1).max(10).openapi({ example: 'E5' }),
     seatType: SeatTypeSchema,
     customerName: z.string().min(1).max(150).openapi({ example: 'Nguyen Van A' }),
@@ -224,7 +244,12 @@ export const ShowtimeAttendeeItemSchema = z
     seatId: UuidSchema,
     seatCode: z.string().min(1).max(10).openapi({ example: 'E5' }),
     seatType: SeatTypeSchema,
-    ticketQrCode: z.string().min(8).max(64).nullable().openapi({ example: 'QR-CNM-8X4K2P9Q-E5' }),
+    ticketQrCode: z
+      .string()
+      .min(8)
+      .max(64)
+      .nullable()
+      .openapi({ example: 'TKT-9F8E7D6C5B4A39281726354453627180' }),
     customerName: z.string().min(1).max(150).openapi({ example: 'Nguyen Van A' }),
     customerEmail: EmailSchema,
     customerPhone: PhoneSchema,
