@@ -166,22 +166,54 @@ describe('Bookings and Reports schemas', () => {
   });
 
   it('validates CheckInTicketRequestSchema and CheckInTicketResponseSchema', () => {
-    expect(
-      CheckInTicketRequestSchema.safeParse({ ticketQrCode: 'QR-CNM-8X4K2P9Q-E5' }).success,
-    ).toBe(true);
-    expect(CheckInTicketRequestSchema.safeParse({ ticketQrCode: 'short' }).success).toBe(false);
+    const parsedReq = CheckInTicketRequestSchema.parse({
+      showtimeId: UUID_1,
+      ticketQrCode: '  QR-CNM-8X4K2P9Q-E5  ',
+    });
+    expect(parsedReq).toEqual({
+      showtimeId: UUID_1,
+      ticketQrCode: 'QR-CNM-8X4K2P9Q-E5',
+    });
 
     expect(
-      CheckInTicketResponseSchema.safeParse({
-        bookingCode: 'CNM-8X4K2P9Q',
-        bookingSeatId: UUID_1,
-        showtimeId: UUID_2,
-        seatCode: 'E5',
-        seatType: 'standard',
-        checkedInAt: NOW_ISO,
-        checkedInBy: UUID_3,
+      CheckInTicketRequestSchema.safeParse({ ticketQrCode: 'QR-CNM-8X4K2P9Q-E5' }).success,
+    ).toBe(false);
+    expect(
+      CheckInTicketRequestSchema.safeParse({
+        showtimeId: 'not-a-uuid',
+        ticketQrCode: 'QR-CNM-8X4K2P9Q-E5',
       }).success,
-    ).toBe(true);
+    ).toBe(false);
+    expect(
+      CheckInTicketRequestSchema.safeParse({ showtimeId: UUID_1, ticketQrCode: 'short' }).success,
+    ).toBe(false);
+    expect(
+      CheckInTicketRequestSchema.safeParse({ showtimeId: UUID_1, ticketQrCode: '        ' })
+        .success,
+    ).toBe(false);
+
+    const parsedRes = CheckInTicketResponseSchema.parse({
+      bookingCode: 'CNM-8X4K2P9Q',
+      bookingSeatId: UUID_1,
+      showtimeId: UUID_2,
+      cinemaId: UUID_3,
+      ticketQrCode: 'QR-CNM-8X4K2P9Q-E5',
+      seatCode: 'E5',
+      seatType: 'standard',
+      customerName: 'Nguyen Van A',
+      movieTitle: 'Hanh Trinh Ngan Ha',
+      cinemaName: 'AURA Lang Dai Hoc',
+      screenName: 'Phong 01',
+      startsAt: NOW_ISO,
+      checkedInAt: NOW_ISO,
+      checkedInBy: UUID_3,
+      checkedInByName: 'Staff Demo',
+      guestManageTokenHash: 'secret_hash',
+      passwordHash: 'secret_pw_hash',
+    });
+    expect(parsedRes.ticketQrCode).toBe('QR-CNM-8X4K2P9Q-E5');
+    expect('guestManageTokenHash' in parsedRes).toBe(false);
+    expect('passwordHash' in parsedRes).toBe(false);
   });
 
   it('enforces date ordering and groupBy whitelist on ReportQuerySchema', () => {

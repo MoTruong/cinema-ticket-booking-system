@@ -2021,7 +2021,7 @@ paths:
       tags:
         - Bookings
       summary: Check in an e-ticket QR code (Staff/Manager/Admin)
-      description: Validate QR code, enforce cinema scope, and mark the ticket seat as checked in.
+      description: Validate ticket QR code against the selected showtime, enforce role/cinema scope, check-in time window, confirmed booking/seat status, and atomically mark the seat as checked in once.
       security:
         - BearerAuth: []
       requestBody:
@@ -2038,7 +2038,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/CheckInTicketResponse'
         '400':
-          description: Invalid ticket QR payload.
+          description: Invalid ticket check-in payload.
           content:
             application/json:
               schema:
@@ -2056,13 +2056,19 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
-          description: Ticket QR code not found.
+          description: Showtime or ticket QR code not found.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
-          description: Ticket already checked in or booking not confirmed.
+          description: Ticket already checked in, booking/seat not confirmed, or showtime outside check-in window.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Ticket does not belong to the selected showtime.
           content:
             application/json:
               schema:
@@ -4772,6 +4778,16 @@ components:
           format: uuid
           description: UUID identifier
           example: 550e8400-e29b-41d4-a716-446655440000
+        cinemaId:
+          type: string
+          format: uuid
+          description: UUID identifier
+          example: 550e8400-e29b-41d4-a716-446655440000
+        ticketQrCode:
+          type: string
+          minLength: 8
+          maxLength: 64
+          example: QR-CNM-8X4K2P9Q-E5
         seatCode:
           type: string
           minLength: 1
@@ -4785,6 +4801,31 @@ components:
             - couple
           description: Seat tier inside a screen
           example: standard
+        customerName:
+          type: string
+          minLength: 1
+          maxLength: 150
+          example: Nguyen Van A
+        movieTitle:
+          type: string
+          minLength: 1
+          maxLength: 200
+          example: Hanh Trinh Ngan Ha
+        cinemaName:
+          type: string
+          minLength: 1
+          maxLength: 150
+          example: AURA Lang Dai Hoc
+        screenName:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: Phong 01
+        startsAt:
+          type: string
+          format: date-time
+          description: ISO 8601 timestamp
+          example: '2026-12-20T12:30:00Z'
         checkedInAt:
           type: string
           format: date-time
@@ -4795,23 +4836,45 @@ components:
           format: uuid
           description: UUID identifier
           example: 550e8400-e29b-41d4-a716-446655440000
+        checkedInByName:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 150
+          example: Staff Demo
       required:
         - bookingCode
         - bookingSeatId
         - showtimeId
+        - cinemaId
+        - ticketQrCode
         - seatCode
         - seatType
+        - customerName
+        - movieTitle
+        - cinemaName
+        - screenName
+        - startsAt
         - checkedInAt
         - checkedInBy
+        - checkedInByName
     CheckInTicketRequest:
       type: object
       properties:
+        showtimeId:
+          type: string
+          format: uuid
+          description: Selected showtime UUID being checked in
+          example: 550e8400-e29b-41d4-a716-446655440000
         ticketQrCode:
           type: string
           minLength: 8
           maxLength: 64
+          description: Unique e-ticket QR code for a single seat
           example: QR-CNM-8X4K2P9Q-E5
       required:
+        - showtimeId
         - ticketQrCode
     RevenueReportResponse:
       type: object

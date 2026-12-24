@@ -320,6 +320,9 @@ export interface BookingPolicyConfig {
   createRateLimitMax: number;
   lookupRateLimitWindowMs: number;
   lookupRateLimitMax: number;
+  checkInOpenMinutesBeforeShowtime: number;
+  checkInRateLimitWindowMs: number;
+  checkInRateLimitMax: number;
 }
 
 const bookingPolicySchema = z.object({
@@ -328,10 +331,13 @@ const bookingPolicySchema = z.object({
   BOOKING_CREATE_RATE_LIMIT_MAX: parseStrictPositiveInt(undefined, 15),
   BOOKING_LOOKUP_RATE_LIMIT_WINDOW_MS: parseStrictPositiveInt(undefined, 60_000),
   BOOKING_LOOKUP_RATE_LIMIT_MAX: parseStrictPositiveInt(undefined, 20),
+  BOOKING_CHECK_IN_OPEN_MINUTES_BEFORE: parseStrictPositiveInt(undefined, 30, 1440),
+  BOOKING_CHECK_IN_RATE_LIMIT_WINDOW_MS: parseStrictPositiveInt(undefined, 60_000),
+  BOOKING_CHECK_IN_RATE_LIMIT_MAX: parseStrictPositiveInt(undefined, 60),
 });
 
 /**
- * Parse and validate booking cancellation cutoff and route rate-limit settings.
+ * Parse and validate booking cancellation cutoff, check-in window, and route rate-limit settings.
  */
 export function parseBookingPolicy(
   env: Record<string, string | undefined> = process.env,
@@ -353,6 +359,9 @@ export function parseBookingPolicy(
     createRateLimitMax: result.data.BOOKING_CREATE_RATE_LIMIT_MAX,
     lookupRateLimitWindowMs: result.data.BOOKING_LOOKUP_RATE_LIMIT_WINDOW_MS,
     lookupRateLimitMax: result.data.BOOKING_LOOKUP_RATE_LIMIT_MAX,
+    checkInOpenMinutesBeforeShowtime: result.data.BOOKING_CHECK_IN_OPEN_MINUTES_BEFORE,
+    checkInRateLimitWindowMs: result.data.BOOKING_CHECK_IN_RATE_LIMIT_WINDOW_MS,
+    checkInRateLimitMax: result.data.BOOKING_CHECK_IN_RATE_LIMIT_MAX,
   };
 }
 

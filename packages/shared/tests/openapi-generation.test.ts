@@ -111,6 +111,19 @@ describe('OpenAPI 3.1.0 specification generator', () => {
     expect(attendeePageSizeParam?.schema?.maximum).toBe(100);
   });
 
+  it('requires showtimeId and ticketQrCode on CheckInTicketRequest and documents 422/429 responses', () => {
+    const checkInRequestSchema = doc.components?.schemas?.CheckInTicketRequest as
+      { required?: string[] } | undefined;
+    expect(checkInRequestSchema?.required).toEqual(
+      expect.arrayContaining(['showtimeId', 'ticketQrCode']),
+    );
+
+    const checkInPost = doc.paths?.['/api/v1/tickets/check-in']?.post as
+      OpenApiOperation | undefined;
+    expect(checkInPost?.responses).toHaveProperty('422');
+    expect(checkInPost?.responses).toHaveProperty('429');
+  });
+
   it('never leaks passwordHash, tokenHash, or guestManageTokenHash in component schemas', () => {
     const serializedSchemas = JSON.stringify(doc.components?.schemas ?? {});
     const forbiddenKeys = [

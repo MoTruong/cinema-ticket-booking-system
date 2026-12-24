@@ -170,7 +170,13 @@ export const BookingListQuerySchema = PaginationQuerySchema.extend({
 
 export const CheckInTicketRequestSchema = z
   .object({
-    ticketQrCode: z.string().trim().min(8).max(64).openapi({ example: 'QR-CNM-8X4K2P9Q-E5' }),
+    showtimeId: UuidSchema.openapi({
+      description: 'Selected showtime UUID being checked in',
+    }),
+    ticketQrCode: z.string().trim().min(8).max(64).openapi({
+      description: 'Unique e-ticket QR code for a single seat',
+      example: 'QR-CNM-8X4K2P9Q-E5',
+    }),
   })
   .openapi('CheckInTicketRequest');
 
@@ -179,10 +185,18 @@ export const CheckInTicketResponseSchema = z
     bookingCode: BookingCodeSchema,
     bookingSeatId: UuidSchema,
     showtimeId: UuidSchema,
+    cinemaId: UuidSchema,
+    ticketQrCode: z.string().min(8).max(64).openapi({ example: 'QR-CNM-8X4K2P9Q-E5' }),
     seatCode: z.string().min(1).max(10).openapi({ example: 'E5' }),
     seatType: SeatTypeSchema,
+    customerName: z.string().min(1).max(150).openapi({ example: 'Nguyen Van A' }),
+    movieTitle: z.string().min(1).max(200).openapi({ example: 'Hanh Trinh Ngan Ha' }),
+    cinemaName: z.string().min(1).max(150).openapi({ example: 'AURA Lang Dai Hoc' }),
+    screenName: z.string().min(1).max(100).openapi({ example: 'Phong 01' }),
+    startsAt: IsoDateTimeSchema,
     checkedInAt: IsoDateTimeSchema,
     checkedInBy: UuidSchema,
+    checkedInByName: z.string().min(1).max(150).nullable().openapi({ example: 'Staff Demo' }),
   })
   .openapi('CheckInTicketResponse');
 

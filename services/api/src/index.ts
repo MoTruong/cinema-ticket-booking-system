@@ -25,7 +25,9 @@ export {
 export {
   buildTicketQrCode,
   DEFAULT_CANCEL_MIN_HOURS_BEFORE_SHOWTIME,
+  DEFAULT_CHECK_IN_OPEN_MINUTES_BEFORE_SHOWTIME,
   evaluateBookingCancellationPolicy,
+  evaluateTicketCheckInPolicy,
   generateBookingCode,
   generateGuestManageToken,
   hashGuestManageToken,
@@ -35,7 +37,9 @@ export {
   verifyGuestManageToken,
   type BookingCancellationDecision,
   type EvaluateBookingCancellationInput,
+  type EvaluateTicketCheckInInput,
   type GeneratedGuestManageToken,
+  type TicketCheckInDecision,
 } from './lib/booking-helpers.js';
 export { createCorsMiddleware } from './lib/cors.js';
 export {
@@ -161,6 +165,7 @@ export {
   type BookingsRepository,
   type CancelBookingInput,
   type CancelBookingResult,
+  type CheckInTicketInput,
   type CreatePendingBookingInput,
   type CreatePendingBookingResult,
   type ListBookingsInput,
@@ -217,5 +222,6 @@ export {
   createPricingRulesRouter,
   createShowtimesRouter,
 } from './routes/showtimes.js';
+export { createTicketsRouter, type TicketsRouterOptions } from './routes/tickets.js';
 export { createWebhooksRouter, type WebhooksRouterOptions } from './routes/webhooks.js';
 export { startServer, type StartedApiServer } from './server.js';
