@@ -70,7 +70,7 @@ export function toCustomerBooking(
     movieTitle: showtimeMeta?.movieTitle ?? b.showtime?.movieTitle ?? `Đơn ${b.bookingCode}`,
     cinemaName: showtimeMeta?.cinemaName ?? b.showtime?.cinemaName ?? 'Aura Cinema',
     roomName: showtimeMeta?.screenName ?? b.showtime?.screenName ?? 'Phòng chiếu',
-    startsAt: showtimeMeta?.startsAt ?? b.showtime?.startsAt ?? b.createdAt,
+    startsAt: showtimeMeta?.startsAt ?? b.showtime?.startsAt ?? '',
     seats,
     concessions,
     seatsTotalVnd,
@@ -100,13 +100,7 @@ export function toGuestBooking(
   const seatsTotalVnd = raw.seatsTotalVnd ?? seats.reduce((sum, s) => sum + s.unitPriceVnd, 0);
   const concessionsTotalVnd =
     raw.concessionsTotalVnd ?? concessions.reduce((sum, c) => sum + c.lineTotalVnd, 0);
-  const startsAt =
-    showtimeMeta?.startsAt ??
-    raw.startsAt ??
-    raw.showtime?.startsAt ??
-    raw.confirmedAt ??
-    raw.createdAt ??
-    '';
+  const startsAt = showtimeMeta?.startsAt ?? raw.showtime?.startsAt ?? raw.startsAt ?? '';
 
   return {
     bookingCode: raw.bookingCode,
@@ -131,7 +125,7 @@ export function toGuestBooking(
     seatsTotalVnd,
     concessionsTotalVnd,
     totalAmountVnd: raw.totalAmountVnd,
-    createdAt: raw.createdAt ?? raw.confirmedAt ?? startsAt,
+    createdAt: raw.createdAt ?? raw.confirmedAt ?? '',
     contactEmail: raw.maskedCustomerEmail ?? raw.contactEmail,
     contactPhone: raw.maskedCustomerPhone ?? raw.contactPhone,
   };

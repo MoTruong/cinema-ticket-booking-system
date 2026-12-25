@@ -96,7 +96,8 @@ export function BookingHistoryView({
                   <div className="min-w-0">
                     <p className="truncate font-semibold">{b.movieTitle}</p>
                     <p className="text-muted-foreground text-sm">
-                      {b.cinemaName} · {formatVnShowtime(b.startsAt)}
+                      {b.cinemaName} · {b.roomName} ·{' '}
+                      {b.startsAt ? formatVnShowtime(b.startsAt) : '—'}
                     </p>
                   </div>
                   <BookingStatusBadge status={b.status} />

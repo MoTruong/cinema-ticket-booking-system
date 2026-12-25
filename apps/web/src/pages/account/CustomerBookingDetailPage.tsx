@@ -108,7 +108,7 @@ export function CustomerBookingDetailView({
                 {booking.cinemaName} · {booking.roomName}
               </dd>
               <dt className="text-muted-foreground">Suất chiếu</dt>
-              <dd>{formatVnShowtime(booking.startsAt)}</dd>
+              <dd>{booking.startsAt ? formatVnShowtime(booking.startsAt) : '—'}</dd>
             </dl>
 
             <div className="space-y-2">
@@ -240,8 +240,12 @@ export function Component() {
   const cancelMutation = useCancelMyBookingMutation(bookingCode);
   const [cancelError, setCancelError] = useState<string | undefined>();
 
-  const showtimeQuery = useShowtimeDetailQuery(detailQuery.data?.showtimeId ?? '');
-  const movieQuery = useMovieDetailQuery(showtimeQuery.data?.movieId ?? '');
+  const fallbackShowtimeId =
+    detailQuery.data && !detailQuery.data.showtime ? detailQuery.data.showtimeId : '';
+  const showtimeQuery = useShowtimeDetailQuery(fallbackShowtimeId);
+  const movieQuery = useMovieDetailQuery(
+    fallbackShowtimeId ? (showtimeQuery.data?.movieId ?? '') : '',
+  );
 
   const showtimeMeta = showtimeQuery.data
     ? {
