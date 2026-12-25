@@ -36,6 +36,7 @@ import {
   MovieAutocompleteQuerySchema,
   MovieListQuerySchema,
   MovieSchema,
+  OccupancyReportQuerySchema,
   OccupancyReportResponseSchema,
   PaginatedAdminUsersResponseSchema,
   PaginatedBookingsResponseSchema,
@@ -1207,10 +1208,11 @@ export function createOpenApiRegistry(): OpenAPIRegistry {
     operationId: 'getOccupancyReport',
     tags: ['Reports'],
     summary: 'Get showtime seat occupancy report (Manager/Admin)',
-    description: 'Compute seat occupancy rates across showtimes within the requested date range.',
+    description:
+      'Compute capacity-weighted seat occupancy rates across eligible showtimes (on_sale, started, completed), including zero-ticket showtimes, within the requested Vietnam date range.',
     security: BEARER_SECURITY,
     request: {
-      query: ReportQuerySchema,
+      query: OccupancyReportQuerySchema,
     },
     responses: {
       200: {
