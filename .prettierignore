@@ -8,3 +8,4 @@ docs/
 AGENT.md
 playwright-report/
 test-results/
+.vercel/
