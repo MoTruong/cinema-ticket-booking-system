@@ -164,15 +164,7 @@ export const routes: RouteObject[] = [
               ),
             }),
           },
-          {
-            path: 'cinemas/:cinemaId/rooms',
-            lazy: async () => ({
-              Component: createPlaceholderComponent(
-                'Phòng chiếu & Sơ đồ ghế',
-                'Quản lý phòng chiếu và sơ đồ ghế theo cụm rạp (Sprint 3).',
-              ),
-            }),
-          },
+          { path: 'cinemas/:cinemaId/rooms', lazy: () => import('@/pages/admin/RoomsPage') },
           {
             path: 'genres',
             lazy: async () => ({

@@ -110,6 +110,13 @@ describe('Ops routing, layout, and role scope', () => {
 
     cleanup();
     setAuthenticatedSession('tok-admin', makeUser('admin'));
+    // the rooms page reads a cinema object and a screens list, not the cinema list mocked above
+    vi.mocked(apiClient.get).mockImplementation(
+      async (path: string) =>
+        (path.endsWith('/screens')
+          ? []
+          : { id: 'c-1', name: 'Aura Làng Đại Học', address: '' }) as never,
+    );
     renderAtPath('/admin/cinemas/c-1/rooms');
     expect(await screen.findByRole('heading', { name: 'Phòng chiếu & Sơ đồ ghế' })).toBeTruthy();
     expect(screen.getByText('admin')).toBeTruthy();
