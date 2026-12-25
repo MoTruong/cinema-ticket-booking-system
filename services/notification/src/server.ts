@@ -9,6 +9,24 @@ import { createLogger } from './logger.js';
 import { createMailer } from './mail.js';
 import { createServiceTokenVerifier } from './service-auth.js';
 
+export function createCachedHealthCheck(
+  check: () => Promise<void>,
+  ttlMs: number,
+  now: () => number = () => Date.now(),
+): () => Promise<void> {
+  if (ttlMs <= 0) {
+    return check;
+  }
+  let cachedUntil = 0;
+  return async () => {
+    if (now() < cachedUntil) {
+      return;
+    }
+    await check();
+    cachedUntil = now() + ttlMs;
+  };
+}
+
 export async function start(): Promise<Server> {
   const env = parseNotificationEnv();
   const logger = createLogger(env.level);
@@ -21,7 +39,7 @@ export async function start(): Promise<Server> {
     await Promise.all([database.raw('select 1'), mailer.verify()]);
     const app = createApp({
       database,
-      checkSmtp: mailer.verify,
+      checkSmtp: createCachedHealthCheck(mailer.verify, env.smtpHealthCacheMs),
       logger,
       sendMail: mailer.send,
       verifyServiceToken,

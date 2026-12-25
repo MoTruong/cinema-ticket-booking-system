@@ -21,10 +21,38 @@ describe('payment environment configuration', () => {
       webhookSecret: validEnv.PAYMENT_WEBHOOK_SECRET,
       checkoutTokenSecret: validEnv.PAYMENT_CHECKOUT_TOKEN_SECRET,
       checkoutRateLimit: 20,
+      trustProxy: false,
     });
   });
 
+  it('falls back to PORT when PAYMENT_PORT is missing and prefers PAYMENT_PORT', () => {
+    expect(parsePaymentEnv({ ...validEnv, PORT: '10000' }).port).toBe(10000);
+    expect(parsePaymentEnv({ ...validEnv, PAYMENT_PORT: '  ', PORT: '10001' }).port).toBe(10001);
+    expect(parsePaymentEnv({ ...validEnv, PAYMENT_PORT: '3001', PORT: '10000' }).port).toBe(3001);
+  });
+
+  it('parses valid TRUST_PROXY values and applies them to Express app', () => {
+    expect(parsePaymentEnv({ ...validEnv, TRUST_PROXY: 'false' }).trustProxy).toBe(false);
+    expect(parsePaymentEnv({ ...validEnv, TRUST_PROXY: '0' }).trustProxy).toBe(false);
+    expect(parsePaymentEnv({ ...validEnv, TRUST_PROXY: 'true' }).trustProxy).toBe(true);
+    expect(parsePaymentEnv({ ...validEnv, TRUST_PROXY: '1' }).trustProxy).toBe(1);
+    expect(parsePaymentEnv({ ...validEnv, TRUST_PROXY: '2' }).trustProxy).toBe(2);
+
+    const appDefault = createApp({
+      env: { jsonBodyLimit: '100kb', logLevel: 'silent' },
+      database: { raw: async () => undefined },
+    });
+    expect(appDefault.get('trust proxy')).toBe(false);
+
+    const appProxied = createApp({
+      env: { jsonBodyLimit: '100kb', logLevel: 'silent', trustProxy: 1 },
+      database: { raw: async () => undefined },
+    });
+    expect(appProxied.get('trust proxy')).toBe(1);
+  });
+
   it.each([
+    [{ ...validEnv, TRUST_PROXY: 'maybe' }, 'TRUST_PROXY'],
     [{ ...validEnv, INTERNAL_API_KEY: '' }, 'INTERNAL_API_KEY'],
     [{ ...validEnv, INTERNAL_API_KEY: 'not,a,valid,header,key' }, 'INTERNAL_API_KEY'],
     [{ ...validEnv, PAYMENT_WEBHOOK_SECRET: 'short' }, 'PAYMENT_WEBHOOK_SECRET'],
