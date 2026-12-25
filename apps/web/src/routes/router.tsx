@@ -74,6 +74,10 @@ export const routes: RouteObject[] = [
             ],
           },
           {
+            path: 'policies',
+            lazy: () => import('@/pages/PoliciesPage'),
+          },
+          {
             path: 'forbidden',
             lazy: () => import('@/pages/ForbiddenPage'),
           },

@@ -271,9 +271,24 @@ export function CheckoutView({
               className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-purple-600"
             />
             <span className="text-sm leading-snug text-gray-600">
-              {/* shortcut: plain text until the terms/cancellation pages exist, then make them links */}
-              Tôi đồng ý với <span className="text-purple-700 underline">Điều khoản đặt vé</span> và{' '}
-              <span className="text-purple-700 underline">Chính sách hủy vé</span>.
+              {/* new tab so the hold timer and filled-in contact stay on this page */}
+              Tôi đồng ý với{' '}
+              <Link
+                to="/policies#dieu-khoan-dat-ve"
+                target="_blank"
+                className="text-purple-700 underline"
+              >
+                Điều khoản đặt vé
+              </Link>{' '}
+              và{' '}
+              <Link
+                to="/policies#chinh-sach-huy-ve"
+                target="_blank"
+                className="text-purple-700 underline"
+              >
+                Chính sách hủy vé
+              </Link>
+              .
             </span>
           </label>
 

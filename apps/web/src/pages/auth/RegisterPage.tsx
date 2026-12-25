@@ -148,11 +148,25 @@ export function RegisterForm({
               onChange={(e) => setAcceptedTerms(e.target.checked)}
               className="accent-primary mt-0.5 h-5 w-5 shrink-0"
             />
-            {/* shortcut: plain text, no terms/privacy pages exist yet; link them once they do */}
+            {/* new tab so the half-filled form is not lost */}
             <span>
               Bằng việc đăng ký tài khoản, tôi đồng ý với{' '}
-              <em className="text-primary">Điều khoản dịch vụ</em> và{' '}
-              <em className="text-primary">Chính sách bảo mật</em> của Aura Cinema.
+              <Link
+                to="/policies#dieu-khoan-dich-vu"
+                target="_blank"
+                className="text-primary underline"
+              >
+                Điều khoản dịch vụ
+              </Link>{' '}
+              và{' '}
+              <Link
+                to="/policies#chinh-sach-bao-mat"
+                target="_blank"
+                className="text-primary underline"
+              >
+                Chính sách bảo mật
+              </Link>{' '}
+              của Aura Cinema.
             </span>
           </label>
 
