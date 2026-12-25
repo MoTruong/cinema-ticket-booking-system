@@ -92,33 +92,55 @@ const verify = createServiceTokenVerifier(serviceAuth);
 const requireSendScope = requireServiceToken(verify, 'notification:send');
 ```
 
-Mount the middleware ahead of a future business handler. Invalid credentials return HTTP 401
+Mount the middleware ahead of protected business handlers. Invalid credentials return HTTP 401
 with a Bearer challenge. A valid token without the required scope returns HTTP 403.
 
-This diagram shows how a future Core API issuer and notification handler would use the
-verifier, QR helper and mailer implemented in this task.
+## HTTP endpoint implemented (`POST /api/v1/notifications/send`)
+
+Mounted in `src/app.ts` behind `requireServiceToken(verifyServiceToken, 'notification:send')` with a
+`64kb` JSON body limit:
+
+- **Validation**: `sendNotificationBodySchema` (strict Zod schema) supporting 4 notification types:
+  `email_verification`, `password_reset`, `booking_ticket`, and `booking_cancelled`.
+- **Template rendering & QR**: `renderNotificationEmail` escapes HTML fields, validates safe
+  HTTP(S) links, enforces subject/size limits, and embeds QR PNG images (up to 6 inline images per
+  email, capped at 60 KiB HTML) generated via `generateQrCode`.
+- **Persistence**: When `logStore` (`notification_logs` in `cinema_notification`) is wired, writes a
+  pending log row with `request_id` before SMTP send and updates it to `sent` (with `messageId`) or
+  `failed` (with sanitized error message).
+- **Responses**: `200` (`{ notificationId, status: "sent" }`), `400` (`VALIDATION_ERROR`),
+  `401` (invalid/missing/expired Ed25519 token), `403` (missing `notification:send` scope),
+  `502` (`NOTIFICATION_DELIVERY_FAILED`).
+
+> **OpenAPI note**: `services/notification/openapi.yaml` currently declares only `GET /health`;
+> syncing `POST /api/v1/notifications/send` into `services/notification/openapi.yaml` is tracked as a
+> follow-up item in [`docs/api-soa-evidence.md`](../../docs/api-soa-evidence.md).
 
 ```mermaid
 sequenceDiagram
-    participant Core as Core API (future issuer)
+    participant Core as Core API
     participant Notification as Notification Service
+    participant DB as cinema_notification
     participant SMTP as Nodemailer / Mailpit (dev)
-    Core->>Core: Sign JWT with Ed25519 private key
-    Core->>Notification: Request with Bearer JWT (future endpoint)
-    Notification->>Notification: Verify signature, issuer, audience, timestamps and lifetime
+    Core->>Core: Sign JWT with Ed25519 private key (exp - iat <= 60s)
+    Core->>Notification: POST /api/v1/notifications/send (Bearer JWT + X-Request-Id)
+    Notification->>Notification: Verify signature, iss, aud, scope, iat/exp
     alt Invalid signature, wrong audience, or expired token
         Notification-->>Core: 401 Unauthorized
-    else Valid token without required scope
+    else Valid token without notification:send scope
         Notification-->>Core: 403 Forbidden
     else Verified and authorized
-        Notification->>Notification: Generate QR PNG if the workflow needs it
-        Notification->>SMTP: Send email using the configured mailer
+        Notification->>Notification: Validate payload (Zod), render HTML/text & QR PNG
+        Notification->>DB: Insert pending row in notification_logs
+        Notification->>SMTP: Send email using configured mailer
         alt SMTP unavailable
-            SMTP-->>Notification: Verification or delivery fails
-            Notification-->>Core: Handler reports a safe delivery failure
+            SMTP-->>Notification: Delivery fails
+            Notification->>DB: Update status = failed (sanitized reason)
+            Notification-->>Core: 502 NOTIFICATION_DELIVERY_FAILED
         else Accepted
             SMTP-->>Notification: Message ID
-            Notification-->>Core: Handler reports success
+            Notification->>DB: Update status = sent + messageId
+            Notification-->>Core: 200 { notificationId, status: "sent" }
         end
     end
 ```
@@ -134,10 +156,11 @@ npm run lint:openapi
 npm audit --audit-level=high --include=dev
 ```
 
-Vitest exercises configuration, QR output, SMTP error handling, Ed25519 claims and signatures,
-Express authentication middleware, health and request logging. The Compose smoke test provides
-separate evidence of SMTP delivery, using the [Mailpit API](https://mailpit.axllent.org/docs/api-v1/).
+Vitest exercises configuration, QR output, email template escaping, SMTP error handling, Ed25519
+claims and signatures, Express authentication middleware, `POST /api/v1/notifications/send`, health,
+and request logging. The Compose smoke test provides separate evidence of SMTP delivery, using the
+[Mailpit API](https://mailpit.axllent.org/docs/api-v1/).
 
-Business workflows, email templates, retry queues, notification persistence, Core API token issuance
-and ticket check-in are follow-up work. The 60-second limit bounds token exposure. Replay prevention
-requires a separate mechanism.
+Known limitations: single-attempt SMTP delivery without a background retry queue or dead-letter
+queue. The 60-second Ed25519 token lifetime bounds token exposure; replay prevention requires a
+separate mechanism.
