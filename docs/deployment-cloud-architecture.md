@@ -101,11 +101,11 @@ flowchart LR
 
 | Service | Nền tảng | Public URL (HTTPS) | Internal URL (S2S) | Cổng runtime | Health check |
 | --- | --- | --- | --- | --- | --- |
-| `ctbs-web` | Vercel (Static SPA) | `https://<vercel-domain>` | — | Managed HTTPS (443) | `/` |
-| `ctbs-api` | Render Web Service (Docker) | `https://<api-domain>` | `http://<api-internal-host>:<PORT>` | `API_PORT` hoặc `PORT` (Render mặc định `10000`) | `GET /health` |
-| `ctbs-payment` | Render Web Service (Docker) | `https://<payment-domain>` | `http://<payment-internal-host>:<PORT>` | `PAYMENT_PORT` hoặc `PORT` (Render mặc định `10000`) | `GET /health` |
-| `ctbs-notification` | Render Private/Web Service (Docker, `plan: free` dùng Web Service) | Không công khai API nghiệp vụ (chỉ yêu cầu Ed25519 JWT) | `http://<notif-internal-host>:<PORT>` | `NOTIFICATION_PORT` hoặc `PORT` (Render mặc định `10000`) | `GET /health` |
-| `ctbs-postgres` | Render Managed PostgreSQL 17 (`singapore`) | Không công khai | Managed PostgreSQL Host (`5432`) | `5432` (TLS `DB_SSL=true`) | `pg_isready` / `/health` |
+| `ctbs-web` | Vercel (Static SPA + Same-Site Proxy) | `https://cinema-ticket-booking-system-woad.vercel.app` | — | Managed HTTPS (443) | `/` (`HTTP 200`) |
+| `ctbs-api` | Render Web Service (Docker, `singapore`) | `https://ctbs-api-wqis.onrender.com` (Swagger `/docs/`) | `http://<api-internal-host>:<PORT>` | `API_PORT` hoặc `PORT` (Render mặc định `10000`) | `GET /health` (`HTTP 200`) |
+| `ctbs-payment` | Render Web Service (Docker, `singapore`) | `https://ctbs-payment-wqis.onrender.com` | `http://<payment-internal-host>:<PORT>` | `PAYMENT_PORT` hoặc `PORT` (Render mặc định `10000`) | `GET /health` (`HTTP 200`) |
+| `ctbs-notification` | Render Web Service (Docker, `singapore`, `plan: free`) | `https://ctbs-notification-wqis.onrender.com` (chỉ nhận Ed25519 JWT) | `http://<notif-internal-host>:<PORT>` | `NOTIFICATION_PORT` hoặc `PORT` (Render mặc định `10000`) | `GET /health` (`HTTP 200`) |
+| `ctbs-postgres` | Render Managed PostgreSQL 17 (`singapore`) | Không công khai | `dpg-dcgmido473hc73aspjh0-a` (`5432`) | `5432` (TLS `DB_SSL=true`) | `pg_isready` / `/health` |
 
 > **Lưu ý về cổng & Render Free Tier:**
 > - Cả 3 service backend (`api`, `payment`, `notification`) đã hỗ trợ fallback đọc biến `PORT` do Render tự inject nếu không đặt `API_PORT` / `PAYMENT_PORT` / `NOTIFICATION_PORT`.
@@ -193,15 +193,21 @@ Chạy `node scripts/generate-cloud-secrets.mjs` ở máy local để sinh bộ 
 
 ### 5.6. Smoke Test Checklist & Trạng thái hiện tại
 
-- [ ] Truy cập Web SPA bằng HTTPS (`https://<vercel-domain>`).
-- [ ] Truy cập Swagger UI (`https://<api-domain>/docs`) và thử gọi API qua HTTPS.
-- [ ] Đăng ký tài khoản mới, nhận email xác thực qua SMTP sandbox (link trỏ đúng domain Vercel) và kích hoạt thành công.
-- [ ] Đăng nhập thành công, nhấn **F5** và xác minh phiên đăng nhập vẫn giữ (`POST /api/v1/auth/refresh` trả `200`).
-- [ ] Truy cập trực tiếp một route SPA (ví dụ `/account/bookings`) không bị lỗi 404.
-- [ ] Đặt vé, mở checkout giả lập tại `PAYMENT_PUBLIC_URL`, hoàn tất thanh toán và kiểm tra webhook cập nhật trạng thái đơn đặt vé + gửi vé điện tử.
-- [ ] Kiểm tra DevTools: không có lỗi CORS, cookie, mixed content; các endpoint `/health` trả `200`.
+Xác minh trực tiếp trên môi trường cloud thật ngày **25/12/2026** (nhánh `chore/cloud-preview`, **Option A — Same-Site Vercel Proxy**, `AUTH_COOKIE_SAME_SITE=strict`):
 
-> **Trạng thái kiểm thử Cloud thực tế:** **BLOCKED (chờ thao tác dashboard thủ công)** — Đã hoàn tất toàn bộ cấu hình code, Blueprint `render.yaml`, script sinh secret và runbook. Chưa có Vercel CLI auth, thông số SMTP sandbox và xác nhận khởi tạo DB/service thật trên Render nên các bước tạo dịch vụ cloud và smoke test trên trình duyệt ẩn danh cần người dùng thực hiện theo hướng dẫn.
+- [x] Truy cập Web SPA bằng HTTPS (`https://cinema-ticket-booking-system-woad.vercel.app`) — `HTTP 200`, tải đầy đủ phim/poster từ Render PostgreSQL 17, 0 lỗi console.
+- [x] Truy cập Swagger UI (`https://ctbs-api-wqis.onrender.com/docs/`) — `HTTP 200`, hiển thị `Cinema Ticket Booking System — Core API 0.1.0 OAS 3.1`.
+- [x] Đăng ký tài khoản mới (`POST /api/v1/auth/register` → `HTTP 201`), nhận email xác thực qua **Mailtrap Sandbox HTTPS API** (cổng `443`, Inbox `5117096`, link trỏ đúng `https://cinema-ticket-booking-system-woad.vercel.app/verify-email?token=...`) và kích hoạt thành công (`POST /api/v1/auth/verify-email` → `HTTP 200`).
+- [x] Đăng nhập thành công (`POST /api/v1/auth/login` → `HTTP 200`), nhấn **F5** trên `/account/bookings` và xác minh phiên đăng nhập vẫn giữ (`POST /api/v1/auth/refresh` trả `HTTP 200`, `cache-control: no-store`, cookie cùng site `SameSite=Strict`).
+- [x] Truy cập trực tiếp và F5 các route SPA (`/movies`, `/account/bookings`) đều trả `HTTP 200`, không bị lỗi 404.
+- [x] Đặt vé (suất `26/12/2026 10:00`, `AURA Làng Đại Học · Phòng IMAX`, ghế `A1`), `POST /api/v1/bookings` → `201`, thanh toán giả lập trên `https://ctbs-payment-wqis.onrender.com/payments/sessions/.../checkout` (`OPTIONS 204` + `POST 200`, `status: "SUCCESS"`, `webhookDelivered: true`, `access-control-allow-origin: https://cinema-ticket-booking-system-woad.vercel.app`), trang kết quả hiển thị **`Thanh toán thành công`** (không hiện `localhost:8025` / Mailpit), `/account/bookings` hiện đơn **`Đã xác nhận`**, và email vé điện tử kèm ảnh QR PNG `140×140` đã tới **Mailtrap Sandbox**.
+- [x] Kiểm tra console/network: **0 lỗi console, 0 lỗi CORS, 0 cảnh báo cookie, 0 mixed content**; cả 3 endpoint `/health` (`ctbs-api-wqis`, `ctbs-payment-wqis`, `ctbs-notification-wqis`) đều trả `HTTP 200`.
+
+> **Trạng thái kiểm thử Cloud thực tế (`S3-10`):** **PASS (7/7)**.
+> - **Sự cố thực tế phát hiện & đã xử lý:** `ctbs-notification-wqis` ban đầu crash khi khởi động do **Render Free Web Services chặn outbound SMTP `25`/`465`/`587`**. Đã bổ sung chế độ `EMAIL_TRANSPORT=mailtrap_sandbox` (HTTPS cổng `443`) trong `services/notification` (commit `e22976c`) — giữ nguyên `EMAIL_TRANSPORT=smtp` cho Docker Compose/Mailpit local.
+> - **Ghi chú chuyển tiếp cho `S3-15`:** Trong email vé điện tử, trường giờ chiếu đang hiển thị chuỗi ISO UTC (`2026-12-26T03:00:00.000Z`) thay vì giờ Việt Nam (`26/12/2026 10:00`) — đúng phạm vi task `S3-15`.
+> - **Ghi chú dữ liệu demo:** Các suất `on_sale` seed trước ngày `21/12/2026` đã hết hạn nên đã chuyển 1 suất tương lai có sẵn (`26/12/2026 10:00` IMAX) từ `draft` → `on_sale` để kiểm thử thanh toán.
+> - **Sau khi merge PR #54:** Chuyển **Production Branch** trên Vercel về lại `main`.
 
 ### 5.7. Hướng dẫn Rollback khi triển khai thất bại
 

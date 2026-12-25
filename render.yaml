@@ -159,15 +159,11 @@ services:
         value: '60000'
       - key: NOTIFICATION_DATABASE_URL
         sync: false
-      - key: SMTP_HOST
-        sync: false
-      - key: SMTP_PORT
-        sync: false
-      - key: SMTP_SECURE
-        sync: false
-      - key: SMTP_USER
-        sync: false
-      - key: SMTP_PASSWORD
+      - key: EMAIL_TRANSPORT
+        value: mailtrap_sandbox
+      - key: MAILTRAP_INBOX_ID
+        value: '5117096'
+      - key: MAILTRAP_API_TOKEN
         sync: false
       - key: SMTP_FROM
         sync: false
