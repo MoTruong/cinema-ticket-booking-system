@@ -115,4 +115,38 @@ describe('Ops routing, layout, and role scope', () => {
     expect(screen.getByText('admin')).toBeTruthy();
     expect(screen.getAllByText('Phạm vi: Toàn chuỗi rạp').length).toBeGreaterThan(0);
   });
+
+  it('loads real UsersPage on /admin/users for admin, rejects manager with 403, and resolves paginated cinema scope for staff', async () => {
+    const ASSIGNED_CINEMA_ID = '33333333-3333-4333-8333-333333333333';
+    vi.spyOn(apiClient, 'get').mockImplementation(async (path: string) => {
+      if (path.startsWith('/users')) {
+        return {
+          data: [],
+          pagination: { page: 1, pageSize: 5, totalItems: 0, totalPages: 0 },
+        };
+      }
+      if (path.startsWith('/cinemas')) {
+        return {
+          data: [{ id: ASSIGNED_CINEMA_ID, name: 'Aura Tân Phú' }],
+          pagination: { page: 1, pageSize: 100, totalItems: 1, totalPages: 1 },
+        };
+      }
+      return [];
+    });
+
+    setAuthenticatedSession('tok-admin', makeUser('admin'));
+    renderAtPath('/admin/users');
+    expect(await screen.findByRole('heading', { name: 'Quản lý người dùng' })).toBeTruthy();
+
+    cleanup();
+    setAuthenticatedSession('tok-mgr', makeUser('manager', ASSIGNED_CINEMA_ID));
+    renderAtPath('/admin/users');
+    expect(await screen.findByText('403')).toBeTruthy();
+
+    cleanup();
+    queryClient.clear();
+    setAuthenticatedSession('tok-staff', makeUser('staff', ASSIGNED_CINEMA_ID));
+    renderAtPath('/staff/check-in');
+    expect(await screen.findByText('Cụm rạp: Aura Tân Phú')).toBeTruthy();
+  });
 });
