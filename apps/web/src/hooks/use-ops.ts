@@ -127,16 +127,14 @@ export function useOpsContext() {
 
   const { data: cinemas } = useQuery({
     queryKey: ['ops', 'cinemas'],
-    queryFn: () => apiClient.get<CinemaListItem[]>('/cinemas'),
+    queryFn: () => apiClient.get<CinemaListItem[] | { data?: CinemaListItem[] }>('/cinemas'),
     enabled: Boolean(user && role !== 'admin' && cinemaId),
     staleTime: 5 * 60_000,
     retry: false,
   });
 
-  const cinemaName =
-    cinemaId && Array.isArray(cinemas)
-      ? (cinemas.find((c) => c.id === cinemaId)?.name ?? null)
-      : null;
+  const cinemaList = Array.isArray(cinemas) ? cinemas : (cinemas?.data ?? []);
+  const cinemaName = cinemaId ? (cinemaList.find((c) => c.id === cinemaId)?.name ?? null) : null;
 
   return {
     user,
