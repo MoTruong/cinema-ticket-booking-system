@@ -1,10 +1,16 @@
 import type {
+  OccupancyReportItem,
+  OccupancyReportQuery,
+  OccupancyReportResponse,
   ReportGroupBy,
   ReportQuery,
   RevenueReportBucket,
   RevenueReportResponse,
 } from '@ctbs/shared';
+import { toIsoDateTime } from './sql.js';
 import { VN_TIMEZONE, vnDateToUtcRange, type UtcDateRange } from './time-slot.js';
+
+export const OCCUPANCY_INCLUDED_SHOWTIME_STATUSES = ['on_sale', 'started', 'completed'] as const;
 
 export interface RevenueGroupingSpec {
   keySql: string;
@@ -22,6 +28,19 @@ export interface RawRevenueBucketRow {
   seats_revenue_vnd: number | string;
   concessions_revenue_vnd: number | string;
   total_revenue_vnd: number | string;
+}
+
+export interface RawOccupancyShowtimeRow {
+  showtime_id: string;
+  cinema_id: string;
+  cinema_name: string;
+  screen_id: string;
+  screen_name: string;
+  movie_id: string;
+  movie_title: string;
+  starts_at: Date | string;
+  total_seats: number | string;
+  sold_seats: number | string;
 }
 
 /**
@@ -176,5 +195,62 @@ export function buildRevenueReportResponse(
       totalRevenueVnd,
     },
     buckets,
+  };
+}
+
+/**
+ * Compute seat occupancy percentage (0..100, rounded to 2 decimal places) safely,
+ * returning 0 when totalSeats or soldSeats is zero and clamping defensively at 100.
+ */
+export function calculateOccupancyRate(soldSeats: number, totalSeats: number): number {
+  const validSoldSeats = toNonNegativeInt(soldSeats);
+  const validTotalSeats = toNonNegativeInt(totalSeats);
+  if (validTotalSeats === 0 || validSoldSeats === 0) {
+    return 0;
+  }
+  const rounded = Math.round((validSoldSeats / validTotalSeats) * 10_000) / 100;
+  return Math.min(100, rounded);
+}
+
+/**
+ * Aggregate raw showtime occupancy rows into the validated OccupancyReportResponse contract
+ * using capacity-weighted average occupancy across all matching showtimes.
+ */
+export function buildOccupancyReportResponse(
+  query: Pick<OccupancyReportQuery, 'from' | 'to'>,
+  rows: readonly RawOccupancyShowtimeRow[],
+): OccupancyReportResponse {
+  let totalSeats = 0;
+  let totalSoldSeats = 0;
+
+  const items: OccupancyReportItem[] = rows.map((row) => {
+    const rowTotalSeats = toNonNegativeInt(row.total_seats);
+    const soldSeats = toNonNegativeInt(row.sold_seats);
+    totalSeats += rowTotalSeats;
+    totalSoldSeats += soldSeats;
+
+    return {
+      showtimeId: row.showtime_id,
+      cinemaId: row.cinema_id,
+      cinemaName: row.cinema_name,
+      screenId: row.screen_id,
+      screenName: row.screen_name,
+      movieId: row.movie_id,
+      movieTitle: row.movie_title,
+      startsAt: toIsoDateTime(row.starts_at),
+      totalSeats: rowTotalSeats,
+      soldSeats,
+      occupancyRate: calculateOccupancyRate(soldSeats, rowTotalSeats),
+    };
+  });
+
+  return {
+    from: query.from,
+    to: query.to,
+    totalShowtimes: items.length,
+    totalSeats,
+    totalSoldSeats,
+    averageOccupancyRate: calculateOccupancyRate(totalSoldSeats, totalSeats),
+    items,
   };
 }

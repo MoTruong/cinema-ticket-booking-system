@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  OCCUPANCY_INCLUDED_SHOWTIME_STATUSES,
+  buildOccupancyReportResponse,
   buildRevenueReportResponse,
+  calculateOccupancyRate,
   formatVnDayLabel,
   formatVnMonthLabel,
   resolveRevenueGroupingSpec,
@@ -172,6 +175,169 @@ describe('Report calculation and formatting helpers', () => {
         totalRevenueVnd: 0,
       },
       buckets: [],
+    });
+  });
+
+  it('exposes the exact eligible showtime statuses for occupancy reports', () => {
+    expect(OCCUPANCY_INCLUDED_SHOWTIME_STATUSES).toEqual(['on_sale', 'started', 'completed']);
+  });
+
+  it('computes exact, 2-decimal rounded, 0%, and 100% occupancy rates', () => {
+    expect(calculateOccupancyRate(3, 30)).toBe(10);
+    expect(calculateOccupancyRate(2, 30)).toBe(6.67);
+    expect(calculateOccupancyRate(1, 3)).toBe(33.33);
+    expect(calculateOccupancyRate(0, 10)).toBe(0);
+    expect(calculateOccupancyRate(20, 20)).toBe(100);
+  });
+
+  it('handles zero capacity safely and defensively clamps soldSeats > totalSeats at 100%', () => {
+    expect(calculateOccupancyRate(0, 0)).toBe(0);
+    expect(calculateOccupancyRate(5, 0)).toBe(0);
+    expect(calculateOccupancyRate(25, 20)).toBe(100);
+  });
+
+  it('rejects negative, fractional, or NaN inputs in calculateOccupancyRate', () => {
+    expect(() => calculateOccupancyRate(-1, 10)).toThrow(/Invalid non-negative integer/);
+    expect(() => calculateOccupancyRate(1, -10)).toThrow(/Invalid non-negative integer/);
+    expect(() => calculateOccupancyRate(1.5, 10)).toThrow(/Invalid non-negative integer/);
+    expect(() => calculateOccupancyRate(1, Number.NaN)).toThrow(/Invalid non-negative integer/);
+  });
+
+  it('computes capacity-weighted averageOccupancyRate across rooms with different capacities (Sprint 3 reference)', () => {
+    const report = buildOccupancyReportResponse({ from: '2028-07-10', to: '2028-07-10' }, [
+      {
+        showtime_id: '30000000-0000-4000-8000-000000000001',
+        cinema_id: '20000000-0000-4000-8000-000000000001',
+        cinema_name: 'AURA Làng Đại Học',
+        screen_id: '40000000-0000-4000-8000-000000000001',
+        screen_name: 'Phòng 01',
+        movie_id: '50000000-0000-4000-8000-000000000001',
+        movie_title: 'Hành Trình Ngân Hà',
+        starts_at: '2028-07-10T07:00:00.000Z',
+        total_seats: '10',
+        sold_seats: '1',
+      },
+      {
+        showtime_id: '30000000-0000-4000-8000-000000000002',
+        cinema_id: '20000000-0000-4000-8000-000000000001',
+        cinema_name: 'AURA Làng Đại Học',
+        screen_id: '40000000-0000-4000-8000-000000000002',
+        screen_name: 'Phòng 02',
+        movie_id: '50000000-0000-4000-8000-000000000001',
+        movie_title: 'Hành Trình Ngân Hà',
+        starts_at: '2028-07-10T12:00:00.000Z',
+        total_seats: '20',
+        sold_seats: '2',
+      },
+    ]);
+
+    expect(report).toEqual({
+      from: '2028-07-10',
+      to: '2028-07-10',
+      totalShowtimes: 2,
+      totalSeats: 30,
+      totalSoldSeats: 3,
+      averageOccupancyRate: 10,
+      items: [
+        {
+          showtimeId: '30000000-0000-4000-8000-000000000001',
+          cinemaId: '20000000-0000-4000-8000-000000000001',
+          cinemaName: 'AURA Làng Đại Học',
+          screenId: '40000000-0000-4000-8000-000000000001',
+          screenName: 'Phòng 01',
+          movieId: '50000000-0000-4000-8000-000000000001',
+          movieTitle: 'Hành Trình Ngân Hà',
+          startsAt: '2028-07-10T07:00:00.000Z',
+          totalSeats: 10,
+          soldSeats: 1,
+          occupancyRate: 10,
+        },
+        {
+          showtimeId: '30000000-0000-4000-8000-000000000002',
+          cinemaId: '20000000-0000-4000-8000-000000000001',
+          cinemaName: 'AURA Làng Đại Học',
+          screenId: '40000000-0000-4000-8000-000000000002',
+          screenName: 'Phòng 02',
+          movieId: '50000000-0000-4000-8000-000000000001',
+          movieTitle: 'Hành Trình Ngân Hà',
+          startsAt: '2028-07-10T12:00:00.000Z',
+          totalSeats: 20,
+          soldSeats: 2,
+          occupancyRate: 10,
+        },
+      ],
+    });
+
+    // After cancelling the 1 ticket in the 10-seat room: weighted avg is 2/30 = 6.67% (NOT unweighted (0+10)/2 = 5%)
+    const afterCancel = buildOccupancyReportResponse({ from: '2028-07-10', to: '2028-07-10' }, [
+      {
+        showtime_id: '30000000-0000-4000-8000-000000000001',
+        cinema_id: '20000000-0000-4000-8000-000000000001',
+        cinema_name: 'AURA Làng Đại Học',
+        screen_id: '40000000-0000-4000-8000-000000000001',
+        screen_name: 'Phòng 01',
+        movie_id: '50000000-0000-4000-8000-000000000001',
+        movie_title: 'Hành Trình Ngân Hà',
+        starts_at: new Date('2028-07-10T07:00:00.000Z'),
+        total_seats: 10,
+        sold_seats: 0,
+      },
+      {
+        showtime_id: '30000000-0000-4000-8000-000000000002',
+        cinema_id: '20000000-0000-4000-8000-000000000001',
+        cinema_name: 'AURA Làng Đại Học',
+        screen_id: '40000000-0000-4000-8000-000000000002',
+        screen_name: 'Phòng 02',
+        movie_id: '50000000-0000-4000-8000-000000000001',
+        movie_title: 'Hành Trình Ngân Hà',
+        starts_at: new Date('2028-07-10T12:00:00.000Z'),
+        total_seats: 20,
+        sold_seats: 2,
+      },
+    ]);
+
+    expect(afterCancel.totalShowtimes).toBe(2);
+    expect(afterCancel.totalSeats).toBe(30);
+    expect(afterCancel.totalSoldSeats).toBe(2);
+    expect(afterCancel.averageOccupancyRate).toBe(6.67);
+    expect(afterCancel.items[0]?.occupancyRate).toBe(0);
+    expect(afterCancel.items[1]?.occupancyRate).toBe(10);
+  });
+
+  it('includes zero-ticket showtimes in denominator and returns zeroed summary for empty sets', () => {
+    const withZeroTicket = buildOccupancyReportResponse({ from: '2028-07-10', to: '2028-07-10' }, [
+      {
+        showtime_id: '30000000-0000-4000-8000-000000000003',
+        cinema_id: '20000000-0000-4000-8000-000000000001',
+        cinema_name: 'AURA Làng Đại Học',
+        screen_id: '40000000-0000-4000-8000-000000000003',
+        screen_name: 'Phòng 03',
+        movie_id: '50000000-0000-4000-8000-000000000001',
+        movie_title: 'Phim Chưa Bán Ghế',
+        starts_at: '2028-07-10T09:00:00.000Z',
+        total_seats: 50,
+        sold_seats: 0,
+      },
+    ]);
+
+    expect(withZeroTicket).toMatchObject({
+      totalShowtimes: 1,
+      totalSeats: 50,
+      totalSoldSeats: 0,
+      averageOccupancyRate: 0,
+    });
+    expect(withZeroTicket.items[0]?.soldSeats).toBe(0);
+    expect(withZeroTicket.items[0]?.occupancyRate).toBe(0);
+
+    const empty = buildOccupancyReportResponse({ from: '2025-01-01', to: '2025-01-02' }, []);
+    expect(empty).toEqual({
+      from: '2025-01-01',
+      to: '2025-01-02',
+      totalShowtimes: 0,
+      totalSeats: 0,
+      totalSoldSeats: 0,
+      averageOccupancyRate: 0,
+      items: [],
     });
   });
 });
