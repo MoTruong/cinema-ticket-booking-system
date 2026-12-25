@@ -320,6 +320,41 @@ export interface BookingPolicyConfig {
   createRateLimitMax: number;
   lookupRateLimitWindowMs: number;
   lookupRateLimitMax: number;
+  checkInOpenMinutesBeforeShowtime: number;
+  checkInRateLimitWindowMs: number;
+  checkInRateLimitMax: number;
+  guestManageGraceHoursAfterShowtime: number;
+  guestManageTokenSecret?: string;
+}
+
+const MIN_GUEST_MANAGE_SECRET_BYTES = 32;
+
+function parseOptionalGuestManageTokenSecret(
+  raw: unknown,
+  ctx: z.RefinementCtx,
+): string | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (typeof raw !== 'string') {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'must be a string of at least 32 UTF-8 bytes',
+    });
+    return z.NEVER;
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    return undefined;
+  }
+  if (Buffer.byteLength(trimmed, 'utf8') < MIN_GUEST_MANAGE_SECRET_BYTES) {
+    ctx.addIssue({
+      code: 'custom',
+      message: `must be at least ${MIN_GUEST_MANAGE_SECRET_BYTES} bytes`,
+    });
+    return z.NEVER;
+  }
+  return trimmed;
 }
 
 const bookingPolicySchema = z.object({
@@ -328,10 +363,18 @@ const bookingPolicySchema = z.object({
   BOOKING_CREATE_RATE_LIMIT_MAX: parseStrictPositiveInt(undefined, 15),
   BOOKING_LOOKUP_RATE_LIMIT_WINDOW_MS: parseStrictPositiveInt(undefined, 60_000),
   BOOKING_LOOKUP_RATE_LIMIT_MAX: parseStrictPositiveInt(undefined, 20),
+  BOOKING_CHECK_IN_OPEN_MINUTES_BEFORE: parseStrictPositiveInt(undefined, 30, 1440),
+  BOOKING_CHECK_IN_RATE_LIMIT_WINDOW_MS: parseStrictPositiveInt(undefined, 60_000),
+  BOOKING_CHECK_IN_RATE_LIMIT_MAX: parseStrictPositiveInt(undefined, 60),
+  BOOKING_GUEST_MANAGE_GRACE_HOURS: parseStrictPositiveInt(undefined, 24, 720),
+  BOOKING_GUEST_MANAGE_TOKEN_SECRET: z
+    .unknown()
+    .optional()
+    .transform(parseOptionalGuestManageTokenSecret),
 });
 
 /**
- * Parse and validate booking cancellation cutoff and route rate-limit settings.
+ * Parse and validate booking cancellation cutoff, check-in window, guest token policy, and route rate-limit settings.
  */
 export function parseBookingPolicy(
   env: Record<string, string | undefined> = process.env,
@@ -353,6 +396,13 @@ export function parseBookingPolicy(
     createRateLimitMax: result.data.BOOKING_CREATE_RATE_LIMIT_MAX,
     lookupRateLimitWindowMs: result.data.BOOKING_LOOKUP_RATE_LIMIT_WINDOW_MS,
     lookupRateLimitMax: result.data.BOOKING_LOOKUP_RATE_LIMIT_MAX,
+    checkInOpenMinutesBeforeShowtime: result.data.BOOKING_CHECK_IN_OPEN_MINUTES_BEFORE,
+    checkInRateLimitWindowMs: result.data.BOOKING_CHECK_IN_RATE_LIMIT_WINDOW_MS,
+    checkInRateLimitMax: result.data.BOOKING_CHECK_IN_RATE_LIMIT_MAX,
+    guestManageGraceHoursAfterShowtime: result.data.BOOKING_GUEST_MANAGE_GRACE_HOURS,
+    ...(result.data.BOOKING_GUEST_MANAGE_TOKEN_SECRET !== undefined
+      ? { guestManageTokenSecret: result.data.BOOKING_GUEST_MANAGE_TOKEN_SECRET }
+      : {}),
   };
 }
 

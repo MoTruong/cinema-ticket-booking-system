@@ -1,3 +1,4 @@
+import { Writable } from 'node:stream';
 import type { Booking, PaginatedBookingsResponse, PublicBookingLookupResponse } from '@ctbs/shared';
 import knex from 'knex';
 import request from 'supertest';
@@ -5,7 +6,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { loadAuthConfig, signAccessToken, type AuthConfig } from '../src/auth/index.js';
 import { parseApiEnv } from '../src/config/env.js';
-import { hashGuestManageToken } from '../src/lib/booking-helpers.js';
+import {
+  deriveGuestManageSigningKey,
+  hashGuestManageToken,
+  issueSignedGuestManageToken,
+} from '../src/lib/booking-helpers.js';
 import { AppError } from '../src/lib/errors.js';
 import { createLogger } from '../src/lib/logger.js';
 import type { NotificationClient } from '../src/lib/notification-client.js';
@@ -94,7 +99,8 @@ function makeStubRepo(overrides: Partial<BookingsRepository> = {}): BookingsRepo
     concessionsTotalVnd: 0,
     totalAmountVnd: 75000,
     confirmedAt: '2026-12-20T10:01:00.000Z',
-    seats: sampleBooking.seats,
+    canManage: false,
+    seats: sampleBooking.seats.map((seat) => ({ ...seat, ticketQrCode: null })),
     concessions: [],
   };
 
@@ -130,6 +136,24 @@ function makeStubRepo(overrides: Partial<BookingsRepository> = {}): BookingsRepo
         cancellationReason: 'Schedule conflict',
       },
     })),
+    getShowtimeCinemaId: vi.fn(async () => CINEMA_HCM),
+    checkInTicket: vi.fn(async (input) => ({
+      bookingCode: sampleBooking.bookingCode,
+      bookingSeatId: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1',
+      showtimeId: input.showtimeId,
+      cinemaId: CINEMA_HCM,
+      ticketQrCode: input.ticketQrCode,
+      seatCode: 'A1',
+      seatType: 'standard' as const,
+      customerName: sampleBooking.customerName,
+      movieTitle: 'Galaxy Odyssey',
+      cinemaName: 'Aura Dong Khoi',
+      screenName: 'Phong 01',
+      startsAt: '2026-12-20T19:30:00.000Z',
+      checkedInAt: '2026-12-20T19:05:00.000Z',
+      checkedInBy: input.actorUserId,
+      checkedInByName: 'Staff Demo',
+    })),
     processPaymentWebhook: vi.fn(async () => ({
       status: 'processed' as const,
       eventId: EVENT_ID,
@@ -149,10 +173,12 @@ function makeStubRepo(overrides: Partial<BookingsRepository> = {}): BookingsRepo
             seatCode: 'A1',
             seatType: 'standard',
             unitPriceVnd: 75000,
-            ticketQrCode: 'QR-CNM-8X4K2P9Q-A1',
+            ticketQrCode: 'TKT-00112233445566778899AABBCCDDEEFF',
           },
         ],
         cancellationReason: null,
+        guestManageToken: 'gst_v1.samplePayload.sampleSignature',
+        guestManageExpiresAt: '2026-12-21T19:30:00.000Z',
       },
     })),
     ...overrides,
@@ -192,18 +218,22 @@ function buildTestApp(
     webhookConfig?: PaymentWebhookConfig;
     createRateLimitMax?: number;
     lookupRateLimitMax?: number;
+    logDestination?: Writable;
   } = {},
 ) {
   const env = parseApiEnv({
     NODE_ENV: 'test',
-    LOG_LEVEL: 'silent',
+    LOG_LEVEL: options.logDestination ? 'info' : 'silent',
     CORS_ORIGIN: 'http://localhost:5173',
     RATE_LIMIT_MAX: '500',
   });
   return createApp({
     env,
     authConfig: makeAuthConfig(),
-    logger: createLogger({ level: 'silent' }),
+    logger: createLogger({
+      level: options.logDestination ? 'info' : 'silent',
+      ...(options.logDestination ? { destination: options.logDestination } : {}),
+    }),
     bookingsRepo: options.repo ?? makeStubRepo(),
     bookingPolicy: {
       cancelMinHoursBeforeShowtime: 2,
@@ -373,7 +403,7 @@ describe('Bookings & Payment Webhook Routes (Supertest)', () => {
   });
 
   describe('POST /api/v1/bookings/lookup & POST /api/v1/bookings/:bookingCode/cancel', () => {
-    it('returns masked PII on public lookup and enforces rate limit 429', async () => {
+    it('returns masked PII with canManage: false and null QR on public lookup, and enforces rate limit 429', async () => {
       const app = buildTestApp({ lookupRateLimitMax: 1 });
 
       const okRes = await request(app)
@@ -383,6 +413,8 @@ describe('Bookings & Payment Webhook Routes (Supertest)', () => {
       expect(okRes.status).toBe(200);
       expect(okRes.headers['cache-control']).toBe('no-store');
       expect(okRes.body.maskedCustomerEmail).toBe('cu***@example.com');
+      expect(okRes.body.canManage).toBe(false);
+      expect(okRes.body.seats[0].ticketQrCode).toBeNull();
 
       const limitedRes = await request(app)
         .post('/api/v1/bookings/lookup')
@@ -462,10 +494,17 @@ describe('Bookings & Payment Webhook Routes (Supertest)', () => {
       return { timestamp, rawBody, signature };
     }
 
-    it('accepts valid HMAC webhook, processes booking, and dispatches QR e-ticket notification', async () => {
+    it('accepts valid HMAC webhook, dispatches opaque QR and guest manage link for guest bookings, and avoids logging raw tokens', async () => {
+      const chunks: string[] = [];
+      const logDestination = new Writable({
+        write(chunk, _encoding, callback) {
+          chunks.push(String(chunk));
+          callback();
+        },
+      });
       const repo = makeStubRepo();
       const notificationClient = makeStubNotificationClient();
-      const app = buildTestApp({ repo, notificationClient });
+      const app = buildTestApp({ repo, notificationClient, logDestination });
       const { timestamp, rawBody, signature } = buildSignedWebhookPayload();
 
       const res = await request(app)
@@ -488,11 +527,70 @@ describe('Bookings & Payment Webhook Routes (Supertest)', () => {
           type: 'booking_ticket',
           bookingCode: 'CNM-8X4K2P9Q',
           payload: expect.objectContaining({
-            ticketQrCodes: ['QR-CNM-8X4K2P9Q-A1'],
+            ticketQrCodes: ['TKT-00112233445566778899AABBCCDDEEFF'],
+            guestManageToken: 'gst_v1.samplePayload.sampleSignature',
+            guestManageUrl:
+              'http://localhost:5173/tickets/lookup?code=CNM-8X4K2P9Q&token=gst_v1.samplePayload.sampleSignature',
+            guestManageExpiresAt: '2026-12-21T19:30:00.000Z',
           }),
         }),
         { requestId: 'req-wh-1' },
       );
+
+      const logOutput = chunks.join('');
+      expect(logOutput).not.toContain('gst_v1.samplePayload.sampleSignature');
+    });
+
+    it('omits guestManageToken, guestManageUrl, and guestManageExpiresAt for member booking confirmation emails', async () => {
+      const repo = makeStubRepo({
+        processPaymentWebhook: vi.fn(async () => ({
+          status: 'processed' as const,
+          eventId: EVENT_ID,
+          transition: 'confirmed' as const,
+          booking: makeSampleBooking({ status: 'confirmed', userId: CUSTOMER_ID }),
+          notificationContext: {
+            bookingCode: 'CNM-8X4K2P9Q',
+            customerName: 'Nguyen Van A',
+            customerEmail: 'customer@example.com',
+            movieTitle: 'Galaxy Odyssey',
+            cinemaName: 'Aura Dong Khoi',
+            screenName: 'Phong 01',
+            startsAt: '2026-12-20T19:30:00.000Z',
+            totalAmountVnd: 75000,
+            seats: [
+              {
+                seatCode: 'A1',
+                seatType: 'standard',
+                unitPriceVnd: 75000,
+                ticketQrCode: 'TKT-00112233445566778899AABBCCDDEEFF',
+              },
+            ],
+            cancellationReason: null,
+            guestManageToken: null,
+            guestManageExpiresAt: null,
+          },
+        })),
+      });
+      const sendNotification = vi.fn(async () => ({
+        notificationId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1',
+        status: 'sent' as const,
+      }));
+      const app = buildTestApp({ repo, notificationClient: { sendNotification } });
+      const { timestamp, rawBody, signature } = buildSignedWebhookPayload();
+
+      const res = await request(app)
+        .post('/api/v1/internal/webhooks/payment')
+        .set('Content-Type', 'application/json')
+        .set('X-Webhook-Timestamp', String(timestamp))
+        .set('X-Webhook-Event-Id', EVENT_ID)
+        .set('X-Webhook-Signature', signature)
+        .send(rawBody.toString('utf8'));
+
+      expect(res.status).toBe(200);
+      const sentArg = sendNotification.mock.calls[0]?.[0];
+      expect(sentArg?.payload).not.toHaveProperty('guestManageToken');
+      expect(sentArg?.payload).not.toHaveProperty('guestManageUrl');
+      expect(sentArg?.payload).not.toHaveProperty('guestManageExpiresAt');
     });
 
     it('acknowledges duplicate webhook events without sending duplicate notification', async () => {
@@ -824,9 +922,81 @@ describe('Bookings & Payment Webhook Routes (Supertest)', () => {
       }
     });
 
-    it('cancelBooking enforces guest token & policy and processPaymentWebhook handles confirmed and duplicate events', async () => {
-      let claimRows: Array<{ event_id: string }> = [{ event_id: EVENT_ID }];
+    it('lookupPublicBooking gates QR exposure by guest token and booking status while keeping PII masked', async () => {
+      const signingKey = deriveGuestManageSigningKey(TEST_SECRET);
+      const checkoutToken = 'gst_0123456789abcdef0123456789abcdef';
+      const storedHash = hashGuestManageToken(checkoutToken);
+      const fixedNow = new Date('2026-12-20T10:00:00.000Z');
+      const emailToken = issueSignedGuestManageToken({
+        bookingCode: 'CNM-8X4K2P9Q',
+        storedHash,
+        signingKey,
+        showtimeEndsAt: '2026-12-21T12:00:00.000Z',
+        now: fixedNow,
+      });
+
+      let currentBookingRow: Record<string, unknown> = {
+        ...sampleBookingRow,
+        status: 'confirmed',
+        confirmed_at: '2026-12-20T10:00:00.000Z',
+      };
+      let currentSeatRow: Record<string, unknown> = {
+        ...sampleBookingSeatRow,
+        status: 'confirmed',
+        ticket_qr_code: 'TKT-00112233445566778899AABBCCDDEEFF',
+      };
+
       const { db } = makeMockKnex((sql) => {
+        if (sql.includes('from "bookings"')) return { rows: [currentBookingRow] };
+        if (sql.includes('from "booking_seats"')) return { rows: [currentSeatRow] };
+        if (sql.includes('from "booking_concessions"')) return { rows: [] };
+        return { rows: [] };
+      });
+
+      try {
+        const repo = createKnexBookingsRepository(db, undefined, () => fixedNow, {
+          guestManageSigningKey: signingKey,
+        });
+
+        const publicLookup = await repo.lookupPublicBooking('CNM-8X4K2P9Q');
+        expect(publicLookup?.canManage).toBe(false);
+        expect(publicLookup?.maskedCustomerEmail).toBe('gu***@example.com');
+        expect(publicLookup?.seats[0]?.ticketQrCode).toBeNull();
+
+        const checkoutLookup = await repo.lookupPublicBooking('CNM-8X4K2P9Q', checkoutToken);
+        expect(checkoutLookup?.canManage).toBe(true);
+        expect(checkoutLookup?.seats[0]?.ticketQrCode).toBe('TKT-00112233445566778899AABBCCDDEEFF');
+
+        const emailLookup = await repo.lookupPublicBooking('CNM-8X4K2P9Q', emailToken.rawToken);
+        expect(emailLookup?.canManage).toBe(true);
+        expect(emailLookup?.seats[0]?.ticketQrCode).toBe('TKT-00112233445566778899AABBCCDDEEFF');
+
+        const expiredRepo = createKnexBookingsRepository(
+          db,
+          undefined,
+          () => new Date('2026-12-23T00:00:00.000Z'),
+          { guestManageSigningKey: signingKey },
+        );
+        expect(
+          await expiredRepo.lookupPublicBooking('CNM-8X4K2P9Q', emailToken.rawToken),
+        ).toBeNull();
+
+        currentBookingRow = { ...currentBookingRow, status: 'cancelled' };
+        currentSeatRow = { ...currentSeatRow, status: 'cancelled' };
+        const cancelledLookup = await repo.lookupPublicBooking('CNM-8X4K2P9Q', checkoutToken);
+        expect(cancelledLookup?.canManage).toBe(true);
+        expect(cancelledLookup?.seats[0]?.ticketQrCode).toBeNull();
+      } finally {
+        await db.destroy();
+      }
+    });
+
+    it('cancelBooking enforces guest token & policy and processPaymentWebhook issues opaque QR and email token for guests only', async () => {
+      const signingKey = deriveGuestManageSigningKey(TEST_SECRET);
+      const fixedNow = new Date('2026-12-20T10:00:00.000Z');
+      let claimRows: Array<{ event_id: string }> = [{ event_id: EVENT_ID }];
+      const updatedSeats: Array<{ ticket_qr_code?: string }> = [];
+      const { db } = makeMockKnex((sql, values) => {
         if (sql.includes('from "bookings"')) {
           return { rows: [sampleBookingRow] };
         }
@@ -836,6 +1006,7 @@ describe('Bookings & Payment Webhook Routes (Supertest)', () => {
               {
                 id: SHOWTIME_ID,
                 starts_at: '2099-06-14T12:30:00.000Z',
+                ends_at: '2099-06-14T14:30:00.000Z',
                 status: 'on_sale',
                 movie_title: 'Galaxy Odyssey',
                 cinema_name: 'Aura Dong Khoi',
@@ -849,6 +1020,13 @@ describe('Bookings & Payment Webhook Routes (Supertest)', () => {
         }
         if (sql.includes('from "booking_concessions"')) {
           return { rows: [] };
+        }
+        if (sql.startsWith('update "booking_seats"')) {
+          const qrArg = values.find(
+            (val): val is string => typeof val === 'string' && val.startsWith('TKT-'),
+          );
+          updatedSeats.push(qrArg ? { ticket_qr_code: qrArg } : {});
+          return { command: 'UPDATE', rows: [] };
         }
         if (sql.startsWith('update "bookings"')) {
           return {
@@ -869,13 +1047,16 @@ describe('Bookings & Payment Webhook Routes (Supertest)', () => {
       });
 
       try {
-        const repo = createKnexBookingsRepository(db);
+        const repo = createKnexBookingsRepository(db, undefined, () => fixedNow, {
+          guestManageSigningKey: signingKey,
+        });
         const cancelled = await repo.cancelBooking({
           bookingCode: 'CNM-8X4K2P9Q',
           guestManageToken: 'gst_0123456789abcdef0123456789abcdef',
           reason: 'Schedule conflict',
         });
         expect(cancelled.notificationContext.movieTitle).toBe('Galaxy Odyssey');
+        updatedSeats.length = 0;
 
         const confirmed = await repo.processPaymentWebhook({
           eventId: EVENT_ID,
@@ -893,6 +1074,13 @@ describe('Bookings & Payment Webhook Routes (Supertest)', () => {
         expect(confirmed.status).toBe('processed');
         if (confirmed.status === 'processed') {
           expect(confirmed.transition).toBe('confirmed');
+          expect(updatedSeats[0]?.ticket_qr_code).toMatch(/^TKT-[0-9A-F]{32}$/);
+          expect(updatedSeats[0]?.ticket_qr_code).not.toContain('CNM-8X4K2P9Q');
+          expect(updatedSeats[0]?.ticket_qr_code).not.toMatch(/-A1$/);
+          expect(confirmed.notificationContext?.guestManageToken).toMatch(/^gst_v1\./);
+          expect(confirmed.notificationContext?.guestManageExpiresAt).toBe(
+            '2099-06-15T14:30:00.000Z',
+          );
         }
 
         claimRows = [];
