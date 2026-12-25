@@ -62,11 +62,11 @@ services:
       - key: API_PUBLIC_URL
         sync: false
       - key: PAYMENT_SERVICE_URL
-        sync: false
+        value: https://ctbs-payment-wqis.onrender.com
       - key: PAYMENT_PUBLIC_URL
-        sync: false
+        value: https://ctbs-payment-wqis.onrender.com
       - key: NOTIFICATION_SERVICE_URL
-        sync: false
+        value: https://ctbs-notification-wqis.onrender.com
       - key: JWT_SECRET
         sync: false
       - key: INTERNAL_API_KEY
@@ -115,7 +115,7 @@ services:
       - key: PAYMENT_DATABASE_URL
         sync: false
       - key: API_SERVICE_URL
-        sync: false
+        value: https://ctbs-api-wqis.onrender.com
       - key: PAYMENT_CHECKOUT_ORIGINS
         sync: false
       - key: INTERNAL_API_KEY
