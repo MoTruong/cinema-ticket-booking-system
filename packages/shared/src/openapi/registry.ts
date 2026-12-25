@@ -1,6 +1,9 @@
 import { OpenAPIRegistry, type ResponseConfig } from '@asteasolutions/zod-to-openapi';
 import {
+  AdminUserListQuerySchema,
+  AdminUserSchema,
   AuthTokenResponseSchema,
+  AuthUserSchema,
   BookingCodeSchema,
   BookingListQuerySchema,
   BookingSchema,
@@ -11,6 +14,7 @@ import {
   CinemaListQuerySchema,
   CinemaSchema,
   ConcessionItemSchema,
+  CreateAdminUserRequestSchema,
   CreateBookingRequestSchema,
   CreateBookingResponseSchema,
   CreateCinemaRequestSchema,
@@ -33,6 +37,7 @@ import {
   MovieListQuerySchema,
   MovieSchema,
   OccupancyReportResponseSchema,
+  PaginatedAdminUsersResponseSchema,
   PaginatedBookingsResponseSchema,
   PaginatedCinemasResponseSchema,
   PaginatedMoviesResponseSchema,
@@ -49,16 +54,19 @@ import {
   ResetPasswordRequestSchema,
   RevenueReportResponseSchema,
   ScreenSchema,
+  ScreenSeatsResponseSchema,
   SeatSchema,
+  ShowtimeAttendeeListQuerySchema,
+  ShowtimeAttendeesResponseSchema,
   ShowtimeDetailSchema,
   ShowtimeListQuerySchema,
   ShowtimeSchema,
   ShowtimeSeatMapResponseSchema,
+  UpdateAdminUserRequestSchema,
   UpdateCinemaRequestSchema,
   UpdateMovieRequestSchema,
   UpdateProfileRequestSchema,
   UpdateShowtimeStatusRequestSchema,
-  AuthUserSchema,
   UuidSchema,
   VerifyEmailRequestSchema,
 } from '../schemas/index.js';
@@ -344,6 +352,106 @@ export function createOpenApiRegistry(): OpenAPIRegistry {
   });
 
   // ---------------------------------------------------------------------------
+  // Admin User & RBAC Management
+  // ---------------------------------------------------------------------------
+  registry.registerPath({
+    method: 'get',
+    path: '/api/v1/users',
+    operationId: 'listUsers',
+    tags: ['Auth'],
+    summary: 'List users with filters, search, sorting, and pagination (Admin)',
+    description:
+      'Retrieve paginated user accounts filtered by role, cinemaId, active status, or search keyword.',
+    security: BEARER_SECURITY,
+    request: {
+      query: AdminUserListQuerySchema,
+    },
+    responses: {
+      200: {
+        description: 'Paginated list of user accounts.',
+        content: jsonContent(PaginatedAdminUsersResponseSchema),
+      },
+      400: errorResponse('Invalid user list query parameters.'),
+      401: errorResponse('Authentication required.'),
+      403: errorResponse('Admin role required.'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/users',
+    operationId: 'createUser',
+    tags: ['Auth'],
+    summary: 'Create a user account and assign role/cinema (Admin)',
+    description:
+      'Create a user account for any role. Staff and manager accounts require an existing cinemaId; customer and admin accounts require cinemaId = null.',
+    security: BEARER_SECURITY,
+    request: {
+      body: { required: true, content: jsonContent(CreateAdminUserRequestSchema) },
+    },
+    responses: {
+      201: {
+        description: 'User account created.',
+        content: jsonContent(AdminUserSchema),
+      },
+      400: errorResponse('Invalid user payload or role/cinema scope.'),
+      401: errorResponse('Authentication required.'),
+      403: errorResponse('Admin role required.'),
+      404: errorResponse('Referenced cinema not found.'),
+      409: errorResponse('Email is already registered.'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/v1/users/{userId}',
+    operationId: 'getUserById',
+    tags: ['Auth'],
+    summary: 'Get user account details (Admin)',
+    description: 'Fetch a single user account and assigned cinema metadata by UUID.',
+    security: BEARER_SECURITY,
+    request: {
+      params: z.object({ userId: UuidSchema }),
+    },
+    responses: {
+      200: {
+        description: 'User account details.',
+        content: jsonContent(AdminUserSchema),
+      },
+      400: errorResponse('Invalid userId.'),
+      401: errorResponse('Authentication required.'),
+      403: errorResponse('Admin role required.'),
+      404: errorResponse('User not found.'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'patch',
+    path: '/api/v1/users/{userId}',
+    operationId: 'updateUser',
+    tags: ['Auth'],
+    summary: 'Update user role, cinema assignment, or lock status (Admin)',
+    description:
+      'Update a user account. Enforces staff/manager cinema scope, prevents admin self-lock or self-demotion, and revokes active refresh tokens when locking.',
+    security: BEARER_SECURITY,
+    request: {
+      params: z.object({ userId: UuidSchema }),
+      body: { required: true, content: jsonContent(UpdateAdminUserRequestSchema) },
+    },
+    responses: {
+      200: {
+        description: 'User account updated.',
+        content: jsonContent(AdminUserSchema),
+      },
+      400: errorResponse('Invalid user update payload or role/cinema scope.'),
+      401: errorResponse('Authentication required.'),
+      403: errorResponse('Admin role required.'),
+      404: errorResponse('User or referenced cinema not found.'),
+      409: errorResponse('Admin self-lock or self-demotion is forbidden.'),
+    },
+  });
+
+  // ---------------------------------------------------------------------------
   // Cinemas, Screens & Seats
   // ---------------------------------------------------------------------------
   registry.registerPath({
@@ -482,12 +590,36 @@ export function createOpenApiRegistry(): OpenAPIRegistry {
   });
 
   registry.registerPath({
+    method: 'get',
+    path: '/api/v1/screens/{screenId}/seats',
+    operationId: 'getScreenSeats',
+    tags: ['Cinemas'],
+    summary: 'Get seat layout for a screen (Admin)',
+    description: 'Retrieve screen metadata and its ordered seat layout.',
+    security: BEARER_SECURITY,
+    request: {
+      params: z.object({ screenId: UuidSchema }),
+    },
+    responses: {
+      200: {
+        description: 'Screen metadata and ordered seat layout.',
+        content: jsonContent(ScreenSeatsResponseSchema),
+      },
+      400: errorResponse('Invalid screenId.'),
+      401: errorResponse('Authentication required.'),
+      403: errorResponse('Admin role required.'),
+      404: errorResponse('Screen not found.'),
+    },
+  });
+
+  registry.registerPath({
     method: 'put',
     path: '/api/v1/screens/{screenId}/seats',
     operationId: 'replaceScreenSeats',
     tags: ['Cinemas'],
     summary: 'Configure seat layout for a screen (Admin)',
-    description: 'Replace or update the seat map layout of a screen.',
+    description:
+      'Replace or update the seat map layout of a screen, optionally updating rowCount in the same transaction.',
     security: BEARER_SECURITY,
     request: {
       params: z.object({ screenId: UuidSchema }),
@@ -502,6 +634,7 @@ export function createOpenApiRegistry(): OpenAPIRegistry {
       401: errorResponse('Authentication required.'),
       403: errorResponse('Admin role required.'),
       404: errorResponse('Screen not found.'),
+      409: errorResponse('Cannot replace seats that are already referenced by bookings.'),
     },
   });
 
@@ -771,6 +904,31 @@ export function createOpenApiRegistry(): OpenAPIRegistry {
 
   registry.registerPath({
     method: 'get',
+    path: '/api/v1/showtimes/{showtimeId}/attendees',
+    operationId: 'listShowtimeAttendees',
+    tags: ['Showtimes'],
+    summary: 'List confirmed attendees and check-in summary for a showtime (Staff/Manager/Admin)',
+    description:
+      'Return paginated per-seat confirmed ticket holders for a showtime with status/search filters and showtime-wide check-in counts. Staff and managers are scoped to their assigned cinema.',
+    security: BEARER_SECURITY,
+    request: {
+      params: z.object({ showtimeId: UuidSchema }),
+      query: ShowtimeAttendeeListQuerySchema,
+    },
+    responses: {
+      200: {
+        description: 'Paginated showtime attendees list and check-in summary.',
+        content: jsonContent(ShowtimeAttendeesResponseSchema),
+      },
+      400: errorResponse('Invalid showtimeId or attendee query parameters.'),
+      401: errorResponse('Authentication required.'),
+      403: errorResponse('Staff, Manager, or Admin role within scoped cinema required.'),
+      404: errorResponse('Showtime not found.'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
     path: '/api/v1/pricing-rules',
     operationId: 'listPricingRules',
     tags: ['Showtimes'],
@@ -950,9 +1108,9 @@ export function createOpenApiRegistry(): OpenAPIRegistry {
     path: '/api/v1/bookings/lookup',
     operationId: 'lookupPublicBooking',
     tags: ['Bookings'],
-    summary: 'Look up booking with masked PII (Guest)',
+    summary: 'Look up booking with masked PII and gated QR access (Guest)',
     description:
-      'Look up a booking by bookingCode with masked customer personal information for public ticket retrieval.',
+      'Look up a booking by bookingCode with always-masked customer PII. Passing bookingCode alone returns canManage: false with ticketQrCode: null for every seat. Supplying a valid guestManageToken (checkout session token or unexpired confirmation email token for a guest booking) returns canManage: true and reveals opaque per-seat ticketQrCode values only when the booking and seat status are confirmed. Invalid/expired tokens or tokens supplied for member-owned bookings return 404.',
     security: PUBLIC_SECURITY,
     request: {
       body: { required: true, content: jsonContent(PublicBookingLookupRequestSchema) },
@@ -997,7 +1155,8 @@ export function createOpenApiRegistry(): OpenAPIRegistry {
     operationId: 'cancelBooking',
     tags: ['Bookings'],
     summary: 'Cancel a booking (Customer owner or Guest with manage token)',
-    description: 'Cancel an eligible booking according to cancellation policy and release seats.',
+    description:
+      'Cancel an eligible booking according to cancellation policy (>= 2h before showtime by default, no checked-in seat) and release seats. Guests may authenticate with either the checkout session token or the unexpired emailed management token.',
     security: PUBLIC_SECURITY,
     request: {
       params: z.object({ bookingCode: BookingCodeSchema }),
@@ -1020,7 +1179,8 @@ export function createOpenApiRegistry(): OpenAPIRegistry {
     operationId: 'checkInTicket',
     tags: ['Bookings'],
     summary: 'Check in an e-ticket QR code (Staff/Manager/Admin)',
-    description: 'Validate QR code, enforce cinema scope, and mark the ticket seat as checked in.',
+    description:
+      'Validate ticket QR code against the selected showtime, enforce role/cinema scope, check-in time window, confirmed booking/seat status, and atomically mark the seat as checked in once.',
     security: BEARER_SECURITY,
     request: {
       body: { required: true, content: jsonContent(CheckInTicketRequestSchema) },
@@ -1030,11 +1190,14 @@ export function createOpenApiRegistry(): OpenAPIRegistry {
         description: 'Ticket checked in.',
         content: jsonContent(CheckInTicketResponseSchema),
       },
-      400: errorResponse('Invalid ticket QR payload.'),
+      400: errorResponse('Invalid ticket check-in payload.'),
       401: errorResponse('Authentication required.'),
       403: errorResponse('Staff, Manager, or Admin role within scoped cinema required.'),
-      404: errorResponse('Ticket QR code not found.'),
-      409: errorResponse('Ticket already checked in or booking not confirmed.'),
+      404: errorResponse('Showtime or ticket QR code not found.'),
+      409: errorResponse(
+        'Ticket already checked in, booking/seat not confirmed, or showtime outside check-in window.',
+      ),
+      422: errorResponse('Ticket does not belong to the selected showtime.'),
       429: errorResponse('Too many check-in attempts.'),
     },
   });

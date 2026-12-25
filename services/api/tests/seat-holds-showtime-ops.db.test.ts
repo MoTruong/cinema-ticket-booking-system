@@ -22,6 +22,13 @@ const TEST_IDS = {
   booking: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb05',
   bookingSeat: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb06',
   expiredHoldToken: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb07',
+  attendeesShowtimeCinema1: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb11',
+  attendeesShowtimeCinema2: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb12',
+  attBookingConfirmed1: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb21',
+  attBookingConfirmed2: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb22',
+  attBookingPending: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb23',
+  attBookingCancelled: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb24',
+  attBookingCinema2: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb25',
 } as const;
 
 describe.skipIf(!hasTestDatabase)(
@@ -32,11 +39,26 @@ describe.skipIf(!hasTestDatabase)(
     let authConfig: AuthConfig;
     let adminToken: string;
     let managerLangDaiHocToken: string;
+    let staffLangDaiHocToken: string;
     let managerTanPhuToken: string;
+    let staffTanPhuToken: string;
     let customerToken: string;
     let seatIdsByCode: Map<string, string>;
+    let tanPhuSeatIdsByCode: Map<string, string>;
 
     const createdShowtimeIds: string[] = [];
+
+    const attendeeBookingIds = [
+      TEST_IDS.attBookingConfirmed1,
+      TEST_IDS.attBookingConfirmed2,
+      TEST_IDS.attBookingPending,
+      TEST_IDS.attBookingCancelled,
+      TEST_IDS.attBookingCinema2,
+    ];
+    const attendeeShowtimeIds = [
+      TEST_IDS.attendeesShowtimeCinema1,
+      TEST_IDS.attendeesShowtimeCinema2,
+    ];
 
     beforeAll(async () => {
       if (!process.env.SEED_DEMO_PASSWORD) {
@@ -55,6 +77,8 @@ describe.skipIf(!hasTestDatabase)(
           TEST_IDS.pastShowtime,
         ])
         .del();
+      await db('booking_seats').whereIn('booking_id', attendeeBookingIds).del();
+      await db('bookings').whereIn('id', attendeeBookingIds).del();
       await db('booking_seats').where('id', TEST_IDS.bookingSeat).del();
       await db('bookings').where('id', TEST_IDS.booking).del();
       await db('showtimes')
@@ -62,6 +86,7 @@ describe.skipIf(!hasTestDatabase)(
           TEST_IDS.showtime,
           TEST_IDS.cancelledOverlapShowtime,
           TEST_IDS.pastShowtime,
+          ...attendeeShowtimeIds,
         ])
         .del();
       await db('pricing_rules').where('id', TEST_IDS.pricingOverride).del();
@@ -70,6 +95,11 @@ describe.skipIf(!hasTestDatabase)(
         .select('id', 'seat_code')
         .where('screen_id', SEED_IDS.screens.langDaiHocRoom1);
       seatIdsByCode = new Map(seatRows.map((row) => [row.seat_code, row.id]));
+
+      const tanPhuSeatRows = await db<{ id: string; seat_code: string }>('seats')
+        .select('id', 'seat_code')
+        .where('screen_id', SEED_IDS.screens.tanPhuRoom1);
+      tanPhuSeatIdsByCode = new Map(tanPhuSeatRows.map((row) => [row.seat_code, row.id]));
 
       // Future weekday morning showtime in AURA Làng Đại Học Room 1 (2027-06-14 is a Monday)
       await db('showtimes').insert([
@@ -183,11 +213,31 @@ describe.skipIf(!hasTestDatabase)(
           authConfig,
         )
       ).token;
+      staffLangDaiHocToken = (
+        await signAccessToken(
+          {
+            userId: SEED_IDS.users.staffLangDaiHoc,
+            role: 'staff',
+            cinemaId: SEED_IDS.cinemas.langDaiHoc,
+          },
+          authConfig,
+        )
+      ).token;
       managerTanPhuToken = (
         await signAccessToken(
           {
             userId: SEED_IDS.users.managerTanPhu,
             role: 'manager',
+            cinemaId: SEED_IDS.cinemas.tanPhu,
+          },
+          authConfig,
+        )
+      ).token;
+      staffTanPhuToken = (
+        await signAccessToken(
+          {
+            userId: SEED_IDS.users.staffTanPhu,
+            role: 'staff',
             cinemaId: SEED_IDS.cinemas.tanPhu,
           },
           authConfig,
@@ -232,6 +282,8 @@ describe.skipIf(!hasTestDatabase)(
             ...createdShowtimeIds,
           ])
           .del();
+        await db('booking_seats').whereIn('booking_id', attendeeBookingIds).del();
+        await db('bookings').whereIn('id', attendeeBookingIds).del();
         await db('booking_seats').where('id', TEST_IDS.bookingSeat).del();
         await db('bookings').where('id', TEST_IDS.booking).del();
         await db('showtimes')
@@ -239,6 +291,7 @@ describe.skipIf(!hasTestDatabase)(
             TEST_IDS.showtime,
             TEST_IDS.cancelledOverlapShowtime,
             TEST_IDS.pastShowtime,
+            ...attendeeShowtimeIds,
             ...createdShowtimeIds,
           ])
           .del();
@@ -535,6 +588,342 @@ describe.skipIf(!hasTestDatabase)(
       } finally {
         await request(app).delete(`/api/v1/seat-holds/${sharedHoldToken}`);
       }
+    });
+
+    it('lists per-seat confirmed attendees across two cinemas with pageSize=1, stable summary totals, filters, and scope enforcement', async () => {
+      await db('showtimes').insert([
+        {
+          id: TEST_IDS.attendeesShowtimeCinema1,
+          movie_id: SEED_IDS.movies.traiGiamHanhPhuc,
+          cinema_id: SEED_IDS.cinemas.langDaiHoc,
+          screen_id: SEED_IDS.screens.langDaiHocRoom1,
+          format: '2D',
+          starts_at: '2027-06-20T19:30:00+07:00',
+          ends_at: '2027-06-20T22:00:00+07:00',
+          status: 'on_sale',
+          created_by: SEED_IDS.users.managerLangDaiHoc,
+        },
+        {
+          id: TEST_IDS.attendeesShowtimeCinema2,
+          movie_id: SEED_IDS.movies.traiGiamHanhPhuc,
+          cinema_id: SEED_IDS.cinemas.tanPhu,
+          screen_id: SEED_IDS.screens.tanPhuRoom1,
+          format: '2D',
+          starts_at: '2027-06-20T19:30:00+07:00',
+          ends_at: '2027-06-20T22:00:00+07:00',
+          status: 'on_sale',
+          created_by: SEED_IDS.users.managerTanPhu,
+        },
+      ]);
+
+      await db('bookings').insert([
+        {
+          id: TEST_IDS.attBookingConfirmed1,
+          booking_code: 'CNM-ATT101',
+          showtime_id: TEST_IDS.attendeesShowtimeCinema1,
+          cinema_id: SEED_IDS.cinemas.langDaiHoc,
+          user_id: SEED_IDS.users.customer,
+          customer_name: 'Nguyen Van An 100%',
+          customer_email: 'an@example.com',
+          customer_phone: '0901112223',
+          status: 'confirmed',
+          seats_total_vnd: 150000,
+          concessions_total_vnd: 0,
+          total_amount_vnd: 150000,
+          confirmed_at: '2027-06-20T10:00:00.000Z',
+        },
+        {
+          id: TEST_IDS.attBookingConfirmed2,
+          booking_code: 'CNM-ATT102',
+          showtime_id: TEST_IDS.attendeesShowtimeCinema1,
+          cinema_id: SEED_IDS.cinemas.langDaiHoc,
+          user_id: null,
+          customer_name: 'Tran Thi Binh',
+          customer_email: 'binh@example.com',
+          customer_phone: '0987654321',
+          status: 'confirmed',
+          seats_total_vnd: 75000,
+          concessions_total_vnd: 0,
+          total_amount_vnd: 75000,
+          confirmed_at: '2027-06-20T10:05:00.000Z',
+        },
+        {
+          id: TEST_IDS.attBookingPending,
+          booking_code: 'CNM-ATTPND',
+          showtime_id: TEST_IDS.attendeesShowtimeCinema1,
+          cinema_id: SEED_IDS.cinemas.langDaiHoc,
+          user_id: null,
+          customer_name: 'Pending Guest',
+          customer_email: 'pending@example.com',
+          customer_phone: '0909998887',
+          status: 'pending_payment',
+          seats_total_vnd: 75000,
+          concessions_total_vnd: 0,
+          total_amount_vnd: 75000,
+        },
+        {
+          id: TEST_IDS.attBookingCancelled,
+          booking_code: 'CNM-ATTCNL',
+          showtime_id: TEST_IDS.attendeesShowtimeCinema1,
+          cinema_id: SEED_IDS.cinemas.langDaiHoc,
+          user_id: null,
+          customer_name: 'Cancelled Guest',
+          customer_email: 'cancelled@example.com',
+          customer_phone: '0907776665',
+          status: 'cancelled',
+          seats_total_vnd: 75000,
+          concessions_total_vnd: 0,
+          total_amount_vnd: 75000,
+          cancelled_at: '2027-06-20T10:10:00.000Z',
+        },
+        {
+          id: TEST_IDS.attBookingCinema2,
+          booking_code: 'CNM-ATT201',
+          showtime_id: TEST_IDS.attendeesShowtimeCinema2,
+          cinema_id: SEED_IDS.cinemas.tanPhu,
+          user_id: null,
+          customer_name: 'Le Tan Phu',
+          customer_email: 'tanphu@example.com',
+          customer_phone: '0912345678',
+          status: 'confirmed',
+          seats_total_vnd: 75000,
+          concessions_total_vnd: 0,
+          total_amount_vnd: 75000,
+          confirmed_at: '2027-06-20T10:15:00.000Z',
+        },
+      ]);
+
+      await db('booking_seats').insert([
+        {
+          booking_id: TEST_IDS.attBookingConfirmed1,
+          showtime_id: TEST_IDS.attendeesShowtimeCinema1,
+          seat_id: seatIdsByCode.get('A1')!,
+          seat_code_snapshot: 'A1',
+          seat_type_snapshot: 'standard',
+          unit_price_vnd: 75000,
+          status: 'confirmed',
+          ticket_qr_code: 'QR-CNM-ATT101-A1',
+          checked_in_at: '2027-06-20T12:15:00.000Z',
+          checked_in_by: SEED_IDS.users.staffLangDaiHoc,
+        },
+        {
+          booking_id: TEST_IDS.attBookingConfirmed1,
+          showtime_id: TEST_IDS.attendeesShowtimeCinema1,
+          seat_id: seatIdsByCode.get('A2')!,
+          seat_code_snapshot: 'A2',
+          seat_type_snapshot: 'standard',
+          unit_price_vnd: 75000,
+          status: 'confirmed',
+          ticket_qr_code: 'QR-CNM-ATT101-A2',
+          checked_in_at: null,
+          checked_in_by: null,
+        },
+        {
+          booking_id: TEST_IDS.attBookingConfirmed2,
+          showtime_id: TEST_IDS.attendeesShowtimeCinema1,
+          seat_id: seatIdsByCode.get('B1')!,
+          seat_code_snapshot: 'B1',
+          seat_type_snapshot: 'standard',
+          unit_price_vnd: 75000,
+          status: 'confirmed',
+          ticket_qr_code: 'QR-CNM-ATT102-B1',
+          checked_in_at: null,
+          checked_in_by: null,
+        },
+        {
+          booking_id: TEST_IDS.attBookingPending,
+          showtime_id: TEST_IDS.attendeesShowtimeCinema1,
+          seat_id: seatIdsByCode.get('B2')!,
+          seat_code_snapshot: 'B2',
+          seat_type_snapshot: 'standard',
+          unit_price_vnd: 75000,
+          status: 'pending_payment',
+          ticket_qr_code: null,
+        },
+        {
+          booking_id: TEST_IDS.attBookingCancelled,
+          showtime_id: TEST_IDS.attendeesShowtimeCinema1,
+          seat_id: seatIdsByCode.get('B3')!,
+          seat_code_snapshot: 'B3',
+          seat_type_snapshot: 'standard',
+          unit_price_vnd: 75000,
+          status: 'cancelled',
+          ticket_qr_code: null,
+        },
+        {
+          booking_id: TEST_IDS.attBookingCinema2,
+          showtime_id: TEST_IDS.attendeesShowtimeCinema2,
+          seat_id: tanPhuSeatIdsByCode.get('A1')!,
+          seat_code_snapshot: 'A1',
+          seat_type_snapshot: 'standard',
+          unit_price_vnd: 75000,
+          status: 'confirmed',
+          ticket_qr_code: 'QR-CNM-ATT201-A1',
+        },
+      ]);
+
+      const expectedSummary = {
+        totalValidTickets: 3,
+        checkedInCount: 1,
+        notCheckedInCount: 2,
+      };
+
+      // Warm up before timing check
+      await request(app)
+        .get(`/api/v1/showtimes/${TEST_IDS.attendeesShowtimeCinema1}/attendees?page=1&pageSize=1`)
+        .set('Authorization', `Bearer ${staffLangDaiHocToken}`);
+
+      // Paginate 3 confirmed seats with pageSize=1 and assert deterministic order + unchanged summary
+      const seenSeatCodes: string[] = [];
+      for (const page of [1, 2, 3]) {
+        const startedAt = performance.now();
+        const res = await request(app)
+          .get(
+            `/api/v1/showtimes/${TEST_IDS.attendeesShowtimeCinema1}/attendees?page=${page}&pageSize=1`,
+          )
+          .set('Authorization', `Bearer ${staffLangDaiHocToken}`);
+        const elapsedMs = performance.now() - startedAt;
+
+        expect(res.status).toBe(200);
+        expect(elapsedMs).toBeLessThan(200);
+        expect(res.headers['cache-control']).toBe('no-store');
+        expect(res.body.summary).toEqual(expectedSummary);
+        expect(res.body.pagination).toEqual({
+          page,
+          pageSize: 1,
+          totalItems: 3,
+          totalPages: 3,
+        });
+        expect(res.body.data).toHaveLength(1);
+        seenSeatCodes.push(res.body.data[0].seatCode);
+
+        if (page === 1) {
+          expect(res.body.data[0].seatCode).toBe('A1');
+          expect(res.body.data[0].checkInStatus).toBe('checked_in');
+          expect(res.body.data[0].checkedInAt).toBe('2027-06-20T12:15:00.000Z');
+          expect(res.body.data[0].checkedInBy).toBe(SEED_IDS.users.staffLangDaiHoc);
+          expect(res.body.data[0].checkedInByName).toBeTruthy();
+        } else {
+          expect(res.body.data[0].checkInStatus).toBe('not_checked_in');
+          expect(res.body.data[0].checkedInAt).toBeNull();
+          expect(res.body.data[0].checkedInBy).toBeNull();
+          expect(res.body.data[0].checkedInByName).toBeNull();
+        }
+      }
+      expect(seenSeatCodes).toEqual(['A1', 'A2', 'B1']);
+
+      // Filter status=checked_in keeps showtime-wide summary intact
+      const checkedInRes = await request(app)
+        .get(`/api/v1/showtimes/${TEST_IDS.attendeesShowtimeCinema1}/attendees?status=checked_in`)
+        .set('Authorization', `Bearer ${staffLangDaiHocToken}`);
+      expect(checkedInRes.status).toBe(200);
+      expect(checkedInRes.body.summary).toEqual(expectedSummary);
+      expect(checkedInRes.body.pagination.totalItems).toBe(1);
+      expect(checkedInRes.body.data.map((r: { seatCode: string }) => r.seatCode)).toEqual(['A1']);
+
+      // Filter status=not_checked_in with pageSize=1
+      const notCheckedPage1 = await request(app)
+        .get(
+          `/api/v1/showtimes/${TEST_IDS.attendeesShowtimeCinema1}/attendees?status=not_checked_in&pageSize=1&page=1`,
+        )
+        .set('Authorization', `Bearer ${staffLangDaiHocToken}`);
+      const notCheckedPage2 = await request(app)
+        .get(
+          `/api/v1/showtimes/${TEST_IDS.attendeesShowtimeCinema1}/attendees?status=not_checked_in&pageSize=1&page=2`,
+        )
+        .set('Authorization', `Bearer ${staffLangDaiHocToken}`);
+      expect(notCheckedPage1.body.summary).toEqual(expectedSummary);
+      expect(notCheckedPage2.body.summary).toEqual(expectedSummary);
+      expect(notCheckedPage1.body.pagination).toEqual({
+        page: 1,
+        pageSize: 1,
+        totalItems: 2,
+        totalPages: 2,
+      });
+      expect([
+        notCheckedPage1.body.data[0].seatCode,
+        notCheckedPage2.body.data[0].seatCode,
+      ]).toEqual(['A2', 'B1']);
+
+      // Search by phone, booking code, QR code, and literal % wildcard
+      const phoneRes = await request(app)
+        .get(`/api/v1/showtimes/${TEST_IDS.attendeesShowtimeCinema1}/attendees?q=654321`)
+        .set('Authorization', `Bearer ${staffLangDaiHocToken}`);
+      expect(phoneRes.status).toBe(200);
+      expect(phoneRes.body.summary).toEqual(expectedSummary);
+      expect(phoneRes.body.data.map((r: { seatCode: string }) => r.seatCode)).toEqual(['B1']);
+
+      const codeRes = await request(app)
+        .get(`/api/v1/showtimes/${TEST_IDS.attendeesShowtimeCinema1}/attendees?q=CNM-ATT102`)
+        .set('Authorization', `Bearer ${staffLangDaiHocToken}`);
+      expect(codeRes.status).toBe(200);
+      expect(codeRes.body.data.map((r: { seatCode: string }) => r.seatCode)).toEqual(['B1']);
+
+      const qrRes = await request(app)
+        .get(`/api/v1/showtimes/${TEST_IDS.attendeesShowtimeCinema1}/attendees?q=QR-CNM-ATT101-A2`)
+        .set('Authorization', `Bearer ${staffLangDaiHocToken}`);
+      expect(qrRes.status).toBe(200);
+      expect(qrRes.body.data.map((r: { seatCode: string }) => r.seatCode)).toEqual(['A2']);
+
+      const wildcardRes = await request(app)
+        .get(
+          `/api/v1/showtimes/${TEST_IDS.attendeesShowtimeCinema1}/attendees?q=${encodeURIComponent('100%')}`,
+        )
+        .set('Authorization', `Bearer ${staffLangDaiHocToken}`);
+      expect(wildcardRes.status).toBe(200);
+      expect(wildcardRes.body.summary).toEqual(expectedSummary);
+      expect(wildcardRes.body.data.map((r: { seatCode: string }) => r.seatCode)).toEqual([
+        'A1',
+        'A2',
+      ]);
+
+      // Cross-cinema isolation
+      for (const token of [staffTanPhuToken, managerTanPhuToken]) {
+        const forbiddenRes = await request(app)
+          .get(`/api/v1/showtimes/${TEST_IDS.attendeesShowtimeCinema1}/attendees`)
+          .set('Authorization', `Bearer ${token}`);
+        expect(forbiddenRes.status).toBe(403);
+        expect(forbiddenRes.body.error.code).toBe('AUTH_CINEMA_SCOPE_FORBIDDEN');
+        expect(forbiddenRes.body.data).toBeUndefined();
+      }
+
+      const reverseForbiddenRes = await request(app)
+        .get(`/api/v1/showtimes/${TEST_IDS.attendeesShowtimeCinema2}/attendees`)
+        .set('Authorization', `Bearer ${staffLangDaiHocToken}`);
+      expect(reverseForbiddenRes.status).toBe(403);
+      expect(reverseForbiddenRes.body.error.code).toBe('AUTH_CINEMA_SCOPE_FORBIDDEN');
+
+      const cinema2StaffRes = await request(app)
+        .get(`/api/v1/showtimes/${TEST_IDS.attendeesShowtimeCinema2}/attendees`)
+        .set('Authorization', `Bearer ${staffTanPhuToken}`);
+      expect(cinema2StaffRes.status).toBe(200);
+      expect(cinema2StaffRes.body.summary).toEqual({
+        totalValidTickets: 1,
+        checkedInCount: 0,
+        notCheckedInCount: 1,
+      });
+
+      const adminCinema1Res = await request(app)
+        .get(`/api/v1/showtimes/${TEST_IDS.attendeesShowtimeCinema1}/attendees`)
+        .set('Authorization', `Bearer ${adminToken}`);
+      const adminCinema2Res = await request(app)
+        .get(`/api/v1/showtimes/${TEST_IDS.attendeesShowtimeCinema2}/attendees`)
+        .set('Authorization', `Bearer ${adminToken}`);
+      expect(adminCinema1Res.status).toBe(200);
+      expect(adminCinema1Res.body.summary.totalValidTickets).toBe(3);
+      expect(adminCinema2Res.status).toBe(200);
+      expect(adminCinema2Res.body.summary.totalValidTickets).toBe(1);
+
+      const customerRes = await request(app)
+        .get(`/api/v1/showtimes/${TEST_IDS.attendeesShowtimeCinema1}/attendees`)
+        .set('Authorization', `Bearer ${customerToken}`);
+      expect(customerRes.status).toBe(403);
+
+      const notFoundRes = await request(app)
+        .get(`/api/v1/showtimes/${UNKNOWN_UUID}/attendees`)
+        .set('Authorization', `Bearer ${adminToken}`);
+      expect(notFoundRes.status).toBe(404);
+      expect(notFoundRes.body.error.code).toBe('SHOWTIME_NOT_FOUND');
     });
   },
 );

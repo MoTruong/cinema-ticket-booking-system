@@ -1,6 +1,7 @@
 import { PaymentWebhookPayloadSchema } from '@ctbs/shared';
 import { Router, type Request } from 'express';
 import type { Logger } from 'pino';
+import { buildGuestManageUrl } from '../lib/booking-helpers.js';
 import { AppError, getRequestId } from '../lib/errors.js';
 import type { NotificationClient } from '../lib/notification-client.js';
 import {
@@ -14,6 +15,7 @@ import type { BookingsRepository } from '../repositories/bookings.js';
 export interface WebhooksRouterOptions {
   webhookConfig: PaymentWebhookConfig;
   notificationClient?: NotificationClient;
+  spaBaseUrl?: string;
   logger?: Logger;
 }
 
@@ -89,6 +91,20 @@ export function createWebhooksRouter(
     ) {
       try {
         const ctx = result.notificationContext;
+        const guestManageFields = ctx.guestManageToken
+          ? {
+              guestManageToken: ctx.guestManageToken,
+              guestManageUrl: buildGuestManageUrl(
+                options.spaBaseUrl ?? 'http://localhost:5173',
+                ctx.bookingCode,
+                ctx.guestManageToken,
+              ),
+              ...(ctx.guestManageExpiresAt
+                ? { guestManageExpiresAt: ctx.guestManageExpiresAt }
+                : {}),
+            }
+          : {};
+
         await options.notificationClient.sendNotification(
           {
             type: 'booking_ticket',
@@ -105,6 +121,7 @@ export function createWebhooksRouter(
               ticketQrCodes: ctx.seats
                 .map((seat) => seat.ticketQrCode)
                 .filter((qr): qr is string => qr !== null),
+              ...guestManageFields,
             },
           },
           ...(requestId !== undefined ? [{ requestId }] : []),

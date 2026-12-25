@@ -425,6 +425,223 @@
         },
         "required": ["currentPassword", "newPassword"]
       },
+      "PaginatedAdminUsersResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminUser"
+            }
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/PaginationMeta"
+          }
+        },
+        "required": ["data", "pagination"]
+      },
+      "AdminUser": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID identifier",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 255,
+            "format": "email",
+            "description": "Email address",
+            "example": "customer@example.com"
+          },
+          "fullName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 150,
+            "example": "Tran Thi Staff"
+          },
+          "phone": {
+            "type": ["string", "null"],
+            "pattern": "^[+0-9\\s-]{8,20}$",
+            "description": "Contact phone number",
+            "example": "0901234567"
+          },
+          "role": {
+            "type": "string",
+            "enum": ["customer", "staff", "manager", "admin"],
+            "description": "Database-backed authenticated user role",
+            "example": "customer"
+          },
+          "cinemaId": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "UUID identifier",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "cinemaName": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 150,
+            "example": "AURA Làng Đại Học"
+          },
+          "isEmailVerified": {
+            "type": "boolean",
+            "example": true
+          },
+          "isActive": {
+            "type": "boolean",
+            "example": true
+          },
+          "lockedAt": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "ISO 8601 timestamp",
+            "example": "2026-12-20T12:30:00Z"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 timestamp",
+            "example": "2026-12-20T12:30:00Z"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 timestamp",
+            "example": "2026-12-20T12:30:00Z"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "fullName",
+          "phone",
+          "role",
+          "cinemaId",
+          "cinemaName",
+          "isEmailVerified",
+          "isActive",
+          "lockedAt",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "PaginationMeta": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "example": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "example": 20
+          },
+          "totalItems": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 42
+          },
+          "totalPages": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 3
+          }
+        },
+        "required": ["page", "pageSize", "totalItems", "totalPages"]
+      },
+      "CreateAdminUserRequest": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 255,
+            "format": "email",
+            "description": "Email address",
+            "example": "customer@example.com"
+          },
+          "password": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 128,
+            "description": "User password (8-128 characters, never returned in responses)",
+            "example": "CinemaPass123!"
+          },
+          "fullName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 150,
+            "example": "Tran Thi Staff"
+          },
+          "phone": {
+            "type": ["string", "null"],
+            "pattern": "^[+0-9\\s-]{8,20}$",
+            "description": "Contact phone number",
+            "example": "0901234567"
+          },
+          "role": {
+            "type": "string",
+            "enum": ["customer", "staff", "manager", "admin"],
+            "description": "Database-backed authenticated user role",
+            "example": "customer"
+          },
+          "cinemaId": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "default": null,
+            "description": "UUID identifier",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "isActive": {
+            "type": "boolean",
+            "default": true
+          },
+          "isEmailVerified": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "required": ["email", "password", "fullName", "role"]
+      },
+      "UpdateAdminUserRequest": {
+        "type": "object",
+        "properties": {
+          "fullName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 150
+          },
+          "phone": {
+            "type": ["string", "null"],
+            "pattern": "^[+0-9\\s-]{8,20}$",
+            "description": "Contact phone number",
+            "example": "0901234567"
+          },
+          "role": {
+            "type": "string",
+            "enum": ["customer", "staff", "manager", "admin"],
+            "description": "Database-backed authenticated user role",
+            "example": "customer"
+          },
+          "cinemaId": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "UUID identifier",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "isEmailVerified": {
+            "type": "boolean"
+          }
+        }
+      },
       "PaginatedCinemasResponse": {
         "type": "object",
         "properties": {
@@ -509,33 +726,6 @@
           "createdAt",
           "updatedAt"
         ]
-      },
-      "PaginationMeta": {
-        "type": "object",
-        "properties": {
-          "page": {
-            "type": "integer",
-            "minimum": 1,
-            "example": 1
-          },
-          "pageSize": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 100,
-            "example": 20
-          },
-          "totalItems": {
-            "type": "integer",
-            "minimum": 0,
-            "example": 42
-          },
-          "totalPages": {
-            "type": "integer",
-            "minimum": 0,
-            "example": 3
-          }
-        },
-        "required": ["page", "pageSize", "totalItems", "totalPages"]
       },
       "CreateCinemaRequest": {
         "type": "object",
@@ -729,6 +919,42 @@
         },
         "required": ["name", "rowCount", "colCount"]
       },
+      "ScreenSeatsResponse": {
+        "type": "object",
+        "properties": {
+          "screenId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID identifier",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "example": "Phòng 01"
+          },
+          "rowCount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30,
+            "example": 8
+          },
+          "colCount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 40,
+            "example": 13
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Seat"
+            }
+          }
+        },
+        "required": ["screenId", "name", "rowCount", "colCount", "data"]
+      },
       "Seat": {
         "type": "object",
         "properties": {
@@ -804,6 +1030,12 @@
       "ReplaceScreenSeatsRequest": {
         "type": "object",
         "properties": {
+          "rowCount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30,
+            "example": 10
+          },
           "seats": {
             "type": "array",
             "items": {
@@ -1617,6 +1849,173 @@
           "priceVnd"
         ]
       },
+      "ShowtimeAttendeesResponse": {
+        "type": "object",
+        "properties": {
+          "showtimeId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID identifier",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "cinemaId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID identifier",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ShowtimeAttendeesSummary"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShowtimeAttendeeItem"
+            }
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/PaginationMeta"
+          }
+        },
+        "required": ["showtimeId", "cinemaId", "summary", "data", "pagination"]
+      },
+      "ShowtimeAttendeesSummary": {
+        "type": "object",
+        "properties": {
+          "totalValidTickets": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Total confirmed (valid) seat tickets across the entire showtime, independent of pagination or filters",
+            "example": 42
+          },
+          "checkedInCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Total checked-in valid seat tickets across the entire showtime, independent of pagination or filters",
+            "example": 18
+          },
+          "notCheckedInCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Total valid seat tickets not yet checked in across the entire showtime, independent of pagination or filters",
+            "example": 24
+          }
+        },
+        "required": ["totalValidTickets", "checkedInCount", "notCheckedInCount"]
+      },
+      "ShowtimeAttendeeItem": {
+        "type": "object",
+        "properties": {
+          "bookingSeatId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID identifier",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "bookingId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID identifier",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "bookingCode": {
+            "type": "string",
+            "pattern": "^[A-Z0-9-]{4,16}$",
+            "description": "Public booking reference code",
+            "example": "CNM-8X4K2P9Q"
+          },
+          "seatId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID identifier",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "seatCode": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10,
+            "example": "E5"
+          },
+          "seatType": {
+            "type": "string",
+            "enum": ["standard", "vip", "couple"],
+            "description": "Seat tier inside a screen",
+            "example": "standard"
+          },
+          "ticketQrCode": {
+            "type": ["string", "null"],
+            "minLength": 8,
+            "maxLength": 64,
+            "example": "TKT-9F8E7D6C5B4A39281726354453627180"
+          },
+          "customerName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 150,
+            "example": "Nguyen Van A"
+          },
+          "customerEmail": {
+            "type": "string",
+            "maxLength": 255,
+            "format": "email",
+            "description": "Email address",
+            "example": "customer@example.com"
+          },
+          "customerPhone": {
+            "type": "string",
+            "pattern": "^[+0-9\\s-]{8,20}$",
+            "description": "Contact phone number",
+            "example": "0901234567"
+          },
+          "checkInStatus": {
+            "type": "string",
+            "enum": ["not_checked_in", "checked_in"],
+            "description": "Check-in status of a confirmed seat ticket",
+            "example": "not_checked_in"
+          },
+          "checkedInAt": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "ISO 8601 timestamp",
+            "example": "2026-12-20T12:30:00Z"
+          },
+          "checkedInBy": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "UUID identifier",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "checkedInByName": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 150,
+            "example": "Staff Demo"
+          },
+          "bookingConfirmedAt": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "ISO 8601 timestamp",
+            "example": "2026-12-20T12:30:00Z"
+          }
+        },
+        "required": [
+          "bookingSeatId",
+          "bookingId",
+          "bookingCode",
+          "seatId",
+          "seatCode",
+          "seatType",
+          "ticketQrCode",
+          "customerName",
+          "customerEmail",
+          "customerPhone",
+          "checkInStatus",
+          "checkedInAt",
+          "checkedInBy",
+          "checkedInByName",
+          "bookingConfirmedAt"
+        ]
+      },
       "PricingRule": {
         "type": "object",
         "properties": {
@@ -2172,7 +2571,8 @@
             "type": ["string", "null"],
             "minLength": 8,
             "maxLength": 64,
-            "example": "QR-CNM-8X4K2P9Q-E5"
+            "description": "Opaque per-seat check-in QR payload (non-derivable from bookingCode; null unless booking/seat are confirmed and caller is authorized to view entry tickets)",
+            "example": "TKT-9F8E7D6C5B4A39281726354453627180"
           },
           "checkedInAt": {
             "type": ["string", "null"],
@@ -2395,11 +2795,17 @@
             "description": "ISO 8601 timestamp",
             "example": "2026-12-20T12:30:00Z"
           },
+          "canManage": {
+            "type": "boolean",
+            "description": "True only when a valid guest management token was supplied for this guest booking, granting access to active entry QR codes and cancellation.",
+            "example": false
+          },
           "seats": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/BookingSeat"
-            }
+            },
+            "description": "Seat line items. ticketQrCode is always null when canManage is false or when the booking/seat status is not confirmed."
           },
           "concessions": {
             "type": "array",
@@ -2420,6 +2826,7 @@
           "concessionsTotalVnd",
           "totalAmountVnd",
           "confirmedAt",
+          "canManage",
           "seats",
           "concessions"
         ]
@@ -2437,7 +2844,7 @@
             "type": "string",
             "minLength": 16,
             "maxLength": 256,
-            "description": "Opaque guest management token emailed with the booking confirmation",
+            "description": "Guest management token from the checkout session (gst_<hex>) or expiring confirmation email link (gst_v1.<payload>.<sig>). Required to reveal active entry QR codes and authorize cancellation.",
             "example": "gst_7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c"
           }
         },
@@ -2455,7 +2862,8 @@
           "guestManageToken": {
             "type": "string",
             "minLength": 16,
-            "maxLength": 256
+            "maxLength": 256,
+            "description": "Guest management token from the checkout session (gst_<hex>) or expiring confirmation email link (gst_v1.<payload>.<sig>). Required for guest cancellations."
           }
         }
       },
@@ -2480,6 +2888,18 @@
             "description": "UUID identifier",
             "example": "550e8400-e29b-41d4-a716-446655440000"
           },
+          "cinemaId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID identifier",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "ticketQrCode": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 64,
+            "example": "TKT-9F8E7D6C5B4A39281726354453627180"
+          },
           "seatCode": {
             "type": "string",
             "minLength": 1,
@@ -2492,6 +2912,36 @@
             "description": "Seat tier inside a screen",
             "example": "standard"
           },
+          "customerName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 150,
+            "example": "Nguyen Van A"
+          },
+          "movieTitle": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "example": "Hanh Trinh Ngan Ha"
+          },
+          "cinemaName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 150,
+            "example": "AURA Lang Dai Hoc"
+          },
+          "screenName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "example": "Phong 01"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 timestamp",
+            "example": "2026-12-20T12:30:00Z"
+          },
           "checkedInAt": {
             "type": "string",
             "format": "date-time",
@@ -2503,29 +2953,50 @@
             "format": "uuid",
             "description": "UUID identifier",
             "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "checkedInByName": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 150,
+            "example": "Staff Demo"
           }
         },
         "required": [
           "bookingCode",
           "bookingSeatId",
           "showtimeId",
+          "cinemaId",
+          "ticketQrCode",
           "seatCode",
           "seatType",
+          "customerName",
+          "movieTitle",
+          "cinemaName",
+          "screenName",
+          "startsAt",
           "checkedInAt",
-          "checkedInBy"
+          "checkedInBy",
+          "checkedInByName"
         ]
       },
       "CheckInTicketRequest": {
         "type": "object",
         "properties": {
+          "showtimeId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Selected showtime UUID being checked in",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
           "ticketQrCode": {
             "type": "string",
             "minLength": 8,
             "maxLength": 64,
-            "example": "QR-CNM-8X4K2P9Q-E5"
+            "description": "Unique e-ticket QR code for a single seat",
+            "example": "TKT-9F8E7D6C5B4A39281726354453627180"
           }
         },
-        "required": ["ticketQrCode"]
+        "required": ["showtimeId", "ticketQrCode"]
       },
       "RevenueReportResponse": {
         "type": "object",
@@ -2549,26 +3020,7 @@
             "example": "day"
           },
           "summary": {
-            "type": "object",
-            "properties": {
-              "totalBookings": {
-                "type": "integer",
-                "minimum": 0,
-                "example": 120
-              },
-              "totalTicketsSold": {
-                "type": "integer",
-                "minimum": 0,
-                "example": 290
-              },
-              "totalRevenueVnd": {
-                "type": "integer",
-                "minimum": 0,
-                "description": "Monetary amount in integer VND",
-                "example": 95000
-              }
-            },
-            "required": ["totalBookings", "totalTicketsSold", "totalRevenueVnd"]
+            "$ref": "#/components/schemas/RevenueReportSummary"
           },
           "buckets": {
             "type": "array",
@@ -2578,6 +3030,46 @@
           }
         },
         "required": ["from", "to", "groupBy", "summary", "buckets"]
+      },
+      "RevenueReportSummary": {
+        "type": "object",
+        "properties": {
+          "totalBookings": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 120
+          },
+          "totalTicketsSold": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 290
+          },
+          "totalSeatsRevenueVnd": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Monetary amount in integer VND",
+            "example": 95000
+          },
+          "totalConcessionsRevenueVnd": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Monetary amount in integer VND",
+            "example": 95000
+          },
+          "totalRevenueVnd": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Monetary amount in integer VND",
+            "example": 95000
+          }
+        },
+        "required": [
+          "totalBookings",
+          "totalTicketsSold",
+          "totalSeatsRevenueVnd",
+          "totalConcessionsRevenueVnd",
+          "totalRevenueVnd"
+        ]
       },
       "RevenueReportBucket": {
         "type": "object",
@@ -3390,6 +3882,423 @@
         }
       }
     },
+    "/api/v1/users": {
+      "get": {
+        "operationId": "listUsers",
+        "tags": ["Auth"],
+        "summary": "List users with filters, search, sorting, and pagination (Admin)",
+        "description": "Retrieve paginated user accounts filtered by role, cinemaId, active status, or search keyword.",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "description": "1-based page number",
+              "example": 1
+            },
+            "required": false,
+            "description": "1-based page number",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "description": "Number of items per page (max 100)",
+              "example": 20
+            },
+            "required": false,
+            "description": "Number of items per page (max 100)",
+            "name": "pageSize",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["customer", "staff", "manager", "admin"],
+              "description": "Database-backed authenticated user role",
+              "example": "customer"
+            },
+            "required": false,
+            "description": "Database-backed authenticated user role",
+            "name": "role",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "UUID identifier",
+              "example": "550e8400-e29b-41d4-a716-446655440000"
+            },
+            "required": false,
+            "description": "UUID identifier",
+            "name": "cinemaId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "boolean",
+              "description": "Boolean query flag (true/false)",
+              "example": true
+            },
+            "required": false,
+            "description": "Boolean query flag (true/false)",
+            "name": "isActive",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 150,
+              "description": "Case-insensitive search across fullName, email, or phone",
+              "example": "staff"
+            },
+            "required": false,
+            "description": "Case-insensitive search across fullName, email, or phone",
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["createdAt", "fullName", "email", "role"],
+              "default": "createdAt",
+              "description": "Allowed sort column whitelist for admin user queries",
+              "example": "createdAt"
+            },
+            "required": false,
+            "description": "Allowed sort column whitelist for admin user queries",
+            "name": "sortBy",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["asc", "desc"],
+              "default": "desc",
+              "description": "Sort direction",
+              "example": "desc"
+            },
+            "required": false,
+            "description": "Sort direction",
+            "name": "sortOrder",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated list of user accounts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedAdminUsersResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid user list query parameters.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin role required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createUser",
+        "tags": ["Auth"],
+        "summary": "Create a user account and assign role/cinema (Admin)",
+        "description": "Create a user account for any role. Staff and manager accounts require an existing cinemaId; customer and admin accounts require cinemaId = null.",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAdminUserRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "User account created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUser"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid user payload or role/cinema scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin role required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Referenced cinema not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Email is already registered.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/users/{userId}": {
+      "get": {
+        "operationId": "getUserById",
+        "tags": ["Auth"],
+        "summary": "Get user account details (Admin)",
+        "description": "Fetch a single user account and assigned cinema metadata by UUID.",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "UUID identifier",
+              "example": "550e8400-e29b-41d4-a716-446655440000"
+            },
+            "required": true,
+            "description": "UUID identifier",
+            "name": "userId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "User account details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUser"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid userId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin role required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "User not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateUser",
+        "tags": ["Auth"],
+        "summary": "Update user role, cinema assignment, or lock status (Admin)",
+        "description": "Update a user account. Enforces staff/manager cinema scope, prevents admin self-lock or self-demotion, and revokes active refresh tokens when locking.",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "UUID identifier",
+              "example": "550e8400-e29b-41d4-a716-446655440000"
+            },
+            "required": true,
+            "description": "UUID identifier",
+            "name": "userId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAdminUserRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "User account updated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUser"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid user update payload or role/cinema scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin role required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "User or referenced cinema not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Admin self-lock or self-demotion is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/cinemas": {
       "get": {
         "operationId": "listCinemas",
@@ -3870,11 +4779,88 @@
       }
     },
     "/api/v1/screens/{screenId}/seats": {
+      "get": {
+        "operationId": "getScreenSeats",
+        "tags": ["Cinemas"],
+        "summary": "Get seat layout for a screen (Admin)",
+        "description": "Retrieve screen metadata and its ordered seat layout.",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "UUID identifier",
+              "example": "550e8400-e29b-41d4-a716-446655440000"
+            },
+            "required": true,
+            "description": "UUID identifier",
+            "name": "screenId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Screen metadata and ordered seat layout.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreenSeatsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid screenId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin role required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Screen not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
       "put": {
         "operationId": "replaceScreenSeats",
         "tags": ["Cinemas"],
         "summary": "Configure seat layout for a screen (Admin)",
-        "description": "Replace or update the seat map layout of a screen.",
+        "description": "Replace or update the seat map layout of a screen, optionally updating rowCount in the same transaction.",
         "security": [
           {
             "BearerAuth": []
@@ -3956,6 +4942,16 @@
           },
           "404": {
             "description": "Screen not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Cannot replace seats that are already referenced by bookings.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4923,6 +5919,137 @@
         }
       }
     },
+    "/api/v1/showtimes/{showtimeId}/attendees": {
+      "get": {
+        "operationId": "listShowtimeAttendees",
+        "tags": ["Showtimes"],
+        "summary": "List confirmed attendees and check-in summary for a showtime (Staff/Manager/Admin)",
+        "description": "Return paginated per-seat confirmed ticket holders for a showtime with status/search filters and showtime-wide check-in counts. Staff and managers are scoped to their assigned cinema.",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "UUID identifier",
+              "example": "550e8400-e29b-41d4-a716-446655440000"
+            },
+            "required": true,
+            "description": "UUID identifier",
+            "name": "showtimeId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "description": "1-based page number",
+              "example": 1
+            },
+            "required": false,
+            "description": "1-based page number",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "description": "Number of items per page (max 100)",
+              "example": 20
+            },
+            "required": false,
+            "description": "Number of items per page (max 100)",
+            "name": "pageSize",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["not_checked_in", "checked_in"],
+              "description": "Check-in status of a confirmed seat ticket",
+              "example": "not_checked_in"
+            },
+            "required": false,
+            "description": "Check-in status of a confirmed seat ticket",
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 150,
+              "description": "Case-insensitive search across ticket QR code, booking code, seat code, customer name, email, or phone",
+              "example": "Nguyen"
+            },
+            "required": false,
+            "description": "Case-insensitive search across ticket QR code, booking code, seat code, customer name, email, or phone",
+            "name": "q",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated showtime attendees list and check-in summary.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShowtimeAttendeesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid showtimeId or attendee query parameters.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Staff, Manager, or Admin role within scoped cinema required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Showtime not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/pricing-rules": {
       "get": {
         "operationId": "listPricingRules",
@@ -5468,8 +6595,8 @@
       "post": {
         "operationId": "lookupPublicBooking",
         "tags": ["Bookings"],
-        "summary": "Look up booking with masked PII (Guest)",
-        "description": "Look up a booking by bookingCode with masked customer personal information for public ticket retrieval.",
+        "summary": "Look up booking with masked PII and gated QR access (Guest)",
+        "description": "Look up a booking by bookingCode with always-masked customer PII. Passing bookingCode alone returns canManage: false with ticketQrCode: null for every seat. Supplying a valid guestManageToken (checkout session token or unexpired confirmation email token for a guest booking) returns canManage: true and reveals opaque per-seat ticketQrCode values only when the booking and seat status are confirmed. Invalid/expired tokens or tokens supplied for member-owned bookings return 404.",
         "security": [],
         "requestBody": {
           "required": true,
@@ -5599,7 +6726,7 @@
         "operationId": "cancelBooking",
         "tags": ["Bookings"],
         "summary": "Cancel a booking (Customer owner or Guest with manage token)",
-        "description": "Cancel an eligible booking according to cancellation policy and release seats.",
+        "description": "Cancel an eligible booking according to cancellation policy (>= 2h before showtime by default, no checked-in seat) and release seats. Guests may authenticate with either the checkout session token or the unexpired emailed management token.",
         "security": [],
         "parameters": [
           {
@@ -5674,7 +6801,7 @@
         "operationId": "checkInTicket",
         "tags": ["Bookings"],
         "summary": "Check in an e-ticket QR code (Staff/Manager/Admin)",
-        "description": "Validate QR code, enforce cinema scope, and mark the ticket seat as checked in.",
+        "description": "Validate ticket QR code against the selected showtime, enforce role/cinema scope, check-in time window, confirmed booking/seat status, and atomically mark the seat as checked in once.",
         "security": [
           {
             "BearerAuth": []
@@ -5702,7 +6829,7 @@
             }
           },
           "400": {
-            "description": "Invalid ticket QR payload.",
+            "description": "Invalid ticket check-in payload.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5732,7 +6859,7 @@
             }
           },
           "404": {
-            "description": "Ticket QR code not found.",
+            "description": "Showtime or ticket QR code not found.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5742,7 +6869,17 @@
             }
           },
           "409": {
-            "description": "Ticket already checked in or booking not confirmed.",
+            "description": "Ticket already checked in, booking/seat not confirmed, or showtime outside check-in window.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Ticket does not belong to the selected showtime.",
             "content": {
               "application/json": {
                 "schema": {
