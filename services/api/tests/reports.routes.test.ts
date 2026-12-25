@@ -1,0 +1,425 @@
+import { RevenueReportResponseSchema, type ReportQuery } from '@ctbs/shared';
+import knex, { type Knex } from 'knex';
+import request from 'supertest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createApp } from '../src/app.js';
+import { loadAuthConfig, signAccessToken, type AuthConfig } from '../src/auth/index.js';
+import { parseApiEnv } from '../src/config/env.js';
+import { createLogger } from '../src/lib/logger.js';
+import type { ReportsRepository } from '../src/repositories/reports.js';
+
+interface CapturedSqlQuery {
+  text: string;
+  values: unknown[];
+}
+
+type QueryResponder = (sql: string, values: unknown[]) => Record<string, unknown>[];
+
+function createMockPgKnex(responder: QueryResponder): {
+  db: Knex;
+  queries: CapturedSqlQuery[];
+} {
+  const queries: CapturedSqlQuery[] = [];
+  const db = knex({
+    client: 'pg',
+    connection: { connectionString: 'postgres://mock:mock@127.0.0.1:5432/mock' },
+    pool: { min: 0, max: 1 },
+  });
+
+  const client = db.client as unknown as {
+    acquireConnection: () => Promise<{
+      query: (
+        cfg: { text: string; values?: unknown[] },
+        cb: (
+          err: Error | null,
+          res?: { command: string; rows: unknown[]; rowCount: number },
+        ) => void,
+      ) => void;
+    }>;
+    releaseConnection: () => Promise<void>;
+  };
+
+  client.acquireConnection = async () => ({
+    query(cfg, cb) {
+      queries.push({ text: cfg.text, values: cfg.values ?? [] });
+      try {
+        const rows = responder(cfg.text, cfg.values ?? []);
+        cb(null, { command: 'SELECT', rows, rowCount: rows.length });
+      } catch (err) {
+        cb(err instanceof Error ? err : new Error(String(err)));
+      }
+    },
+  });
+  client.releaseConnection = async () => {};
+
+  return { db, queries };
+}
+
+const TEST_IDS = {
+  adminUser: '10000000-0000-4000-8000-000000000001',
+  customerUser: '10000000-0000-4000-8000-000000000002',
+  staffUser: '10000000-0000-4000-8000-000000000003',
+  managerCinemaA: '10000000-0000-4000-8000-000000000004',
+  cinemaA: '20000000-0000-4000-8000-000000000001',
+  cinemaB: '20000000-0000-4000-8000-000000000002',
+  movieA: '50000000-0000-4000-8000-000000000001',
+} as const;
+
+function makeAuthConfig(): AuthConfig {
+  return loadAuthConfig({
+    NODE_ENV: 'test',
+    JWT_SECRET: '0123456789abcdef0123456789abcdef-reports-route-test',
+    JWT_ISSUER: 'cinema-ticket-booking-system',
+    JWT_AUDIENCE: 'cinema-ticket-booking-web',
+    CORS_ORIGIN: 'http://localhost:5173',
+  });
+}
+
+function createTestEnv() {
+  return parseApiEnv({
+    NODE_ENV: 'test',
+    CORS_ORIGIN: 'http://localhost:5173',
+    LOG_LEVEL: 'silent',
+    RATE_LIMIT_MAX: '1000',
+  });
+}
+
+async function issueTokens(authConfig: AuthConfig) {
+  const admin = await signAccessToken(
+    { userId: TEST_IDS.adminUser, role: 'admin', cinemaId: null },
+    authConfig,
+  );
+  const customer = await signAccessToken(
+    { userId: TEST_IDS.customerUser, role: 'customer', cinemaId: null },
+    authConfig,
+  );
+  const staff = await signAccessToken(
+    { userId: TEST_IDS.staffUser, role: 'staff', cinemaId: TEST_IDS.cinemaA },
+    authConfig,
+  );
+  const manager = await signAccessToken(
+    { userId: TEST_IDS.managerCinemaA, role: 'manager', cinemaId: TEST_IDS.cinemaA },
+    authConfig,
+  );
+  const expired = await signAccessToken(
+    { userId: TEST_IDS.adminUser, role: 'admin', cinemaId: null },
+    authConfig,
+    { now: new Date(Date.now() - 2 * 60 * 60 * 1000) },
+  );
+
+  return {
+    admin: admin.token,
+    customer: customer.token,
+    staff: staff.token,
+    manager: manager.token,
+    expired: expired.token,
+  };
+}
+
+describe('GET /api/v1/reports/revenue (Supertest + RBAC + Scope + CTE SQL)', () => {
+  const cleanups: Array<() => Promise<void>> = [];
+
+  afterEach(async () => {
+    while (cleanups.length > 0) {
+      const fn = cleanups.pop();
+      if (fn) {
+        await fn();
+      }
+    }
+  });
+
+  function setupStubbedApp() {
+    const authConfig = makeAuthConfig();
+    const calls: ReportQuery[] = [];
+    const repo: ReportsRepository = {
+      getRevenueReport: vi.fn(async (query: ReportQuery) => {
+        calls.push(query);
+        return {
+          from: query.from,
+          to: query.to,
+          groupBy: query.groupBy,
+          summary: {
+            totalBookings: 2,
+            totalTicketsSold: 3,
+            totalSeatsRevenueVnd: 395000,
+            totalConcessionsRevenueVnd: 95000,
+            totalRevenueVnd: 490000,
+          },
+          buckets: [
+            {
+              key: '2026-12-20',
+              label: '20/12/2026',
+              bookingsCount: 2,
+              ticketsSold: 3,
+              seatsRevenueVnd: 395000,
+              concessionsRevenueVnd: 95000,
+              totalRevenueVnd: 490000,
+            },
+          ],
+        };
+      }),
+    };
+
+    const app = createApp({
+      env: createTestEnv(),
+      logger: createLogger({ level: 'silent' }),
+      authConfig,
+      reportsRepo: repo,
+    });
+
+    return { app, authConfig, repo, calls };
+  }
+
+  it('rejects unauthenticated (401), malformed/expired (401), and customer/staff (403) with no-store', async () => {
+    const { app, authConfig, calls } = setupStubbedApp();
+    const tokens = await issueTokens(authConfig);
+    const url = '/api/v1/reports/revenue?from=2026-12-20&to=2026-12-20';
+
+    const missingRes = await request(app).get(url);
+    expect(missingRes.status).toBe(401);
+    expect(missingRes.body.error.code).toBe('AUTH_MISSING_TOKEN');
+    expect(missingRes.headers['cache-control']).toBe('no-store');
+
+    const malformedRes = await request(app).get(url).set('Authorization', 'Bearer bad-token');
+    expect(malformedRes.status).toBe(401);
+    expect(malformedRes.body.error.code).toBe('AUTH_INVALID_TOKEN');
+    expect(malformedRes.headers['cache-control']).toBe('no-store');
+
+    const expiredRes = await request(app).get(url).set('Authorization', `Bearer ${tokens.expired}`);
+    expect(expiredRes.status).toBe(401);
+    expect(expiredRes.body.error.code).toBe('AUTH_TOKEN_EXPIRED');
+    expect(expiredRes.headers['cache-control']).toBe('no-store');
+
+    for (const forbiddenToken of [tokens.customer, tokens.staff]) {
+      const forbiddenRes = await request(app)
+        .get(url)
+        .set('Authorization', `Bearer ${forbiddenToken}`);
+      expect(forbiddenRes.status).toBe(403);
+      expect(forbiddenRes.body.error.code).toBe('AUTH_FORBIDDEN_ROLE');
+      expect(forbiddenRes.headers['cache-control']).toBe('no-store');
+    }
+
+    expect(calls).toHaveLength(0);
+  });
+
+  it('enforces manager cinema scope (default own cinema, allow matching, reject other cinema 403)', async () => {
+    const { app, authConfig, calls } = setupStubbedApp();
+    const tokens = await issueTokens(authConfig);
+
+    // Manager omits cinemaId -> implicitly scoped to cinemaA
+    const defaultScopeRes = await request(app)
+      .get('/api/v1/reports/revenue?from=2026-12-20&to=2026-12-20')
+      .set('Authorization', `Bearer ${tokens.manager}`);
+    expect(defaultScopeRes.status).toBe(200);
+    expect(defaultScopeRes.headers['cache-control']).toBe('no-store');
+    expect(calls[0]).toEqual({
+      from: '2026-12-20',
+      to: '2026-12-20',
+      groupBy: 'day',
+      cinemaId: TEST_IDS.cinemaA,
+    });
+
+    // Manager passes matching cinemaA -> 200
+    const matchingRes = await request(app)
+      .get(`/api/v1/reports/revenue?from=2026-12-20&to=2026-12-20&cinemaId=${TEST_IDS.cinemaA}`)
+      .set('Authorization', `Bearer ${tokens.manager}`);
+    expect(matchingRes.status).toBe(200);
+
+    // Manager requests cinemaB -> 403 AUTH_CINEMA_SCOPE_FORBIDDEN and repo not called again
+    const crossCinemaRes = await request(app)
+      .get(`/api/v1/reports/revenue?from=2026-12-20&to=2026-12-20&cinemaId=${TEST_IDS.cinemaB}`)
+      .set('Authorization', `Bearer ${tokens.manager}`);
+    expect(crossCinemaRes.status).toBe(403);
+    expect(crossCinemaRes.body.error.code).toBe('AUTH_CINEMA_SCOPE_FORBIDDEN');
+    expect(crossCinemaRes.headers['cache-control']).toBe('no-store');
+    expect(calls).toHaveLength(2);
+  });
+
+  it('allows admin chain-wide or filtered queries and validates query parameters (400)', async () => {
+    const { app, authConfig, calls } = setupStubbedApp();
+    const tokens = await issueTokens(authConfig);
+
+    // Admin chain-wide
+    const chainWideRes = await request(app)
+      .get('/api/v1/reports/revenue?from=2026-12-01&to=2026-12-31')
+      .set('Authorization', `Bearer ${tokens.admin}`);
+    expect(chainWideRes.status).toBe(200);
+    expect(calls[0]).toEqual({
+      from: '2026-12-01',
+      to: '2026-12-31',
+      groupBy: 'day',
+    });
+
+    // Admin filtered by cinema, movie, and groupBy=movie
+    const filteredRes = await request(app)
+      .get(
+        `/api/v1/reports/revenue?from=2026-12-01&to=2026-12-31&cinemaId=${TEST_IDS.cinemaB}&movieId=${TEST_IDS.movieA}&groupBy=movie`,
+      )
+      .set('Authorization', `Bearer ${tokens.admin}`);
+    expect(filteredRes.status).toBe(200);
+    expect(calls[1]).toEqual({
+      from: '2026-12-01',
+      to: '2026-12-31',
+      cinemaId: TEST_IDS.cinemaB,
+      movieId: TEST_IDS.movieA,
+      groupBy: 'movie',
+    });
+
+    // Invalid query parameters -> 400 VALIDATION_ERROR
+    const badQueries = [
+      '/api/v1/reports/revenue',
+      '/api/v1/reports/revenue?from=2026-12-20',
+      '/api/v1/reports/revenue?from=2026-12-21&to=2026-12-20',
+      '/api/v1/reports/revenue?from=20/12/2026&to=2026-12-20',
+      '/api/v1/reports/revenue?from=2026-12-20&to=2026-12-20&cinemaId=not-a-uuid',
+      '/api/v1/reports/revenue?from=2026-12-20&to=2026-12-20&movieId=not-a-uuid',
+      '/api/v1/reports/revenue?from=2026-12-20&to=2026-12-20&groupBy=password_hash',
+    ];
+
+    for (const badUrl of badQueries) {
+      const res = await request(app).get(badUrl).set('Authorization', `Bearer ${tokens.admin}`);
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe('VALIDATION_ERROR');
+      expect(res.headers['cache-control']).toBe('no-store');
+    }
+  });
+
+  it('builds parameterized CTE SQL across all 4 groupBy modes without joining booking_concessions', async () => {
+    const authConfig = makeAuthConfig();
+    const { db, queries } = createMockPgKnex((sql) => {
+      if (sql.includes('from "cinemas"')) {
+        return [];
+      }
+      if (sql.includes('"c"."name"')) {
+        return [
+          {
+            bucket_key: TEST_IDS.cinemaA,
+            bucket_label: 'AURA Làng Đại Học',
+            bookings_count: '2',
+            tickets_sold: '3',
+            seats_revenue_vnd: '395000',
+            concessions_revenue_vnd: '95000',
+            total_revenue_vnd: '490000',
+          },
+        ];
+      }
+      if (sql.includes('"m"."title"')) {
+        return [
+          {
+            bucket_key: TEST_IDS.movieA,
+            bucket_label: 'Mẹ Mìn',
+            bookings_count: '2',
+            tickets_sold: '3',
+            seats_revenue_vnd: '395000',
+            concessions_revenue_vnd: '95000',
+            total_revenue_vnd: '490000',
+          },
+        ];
+      }
+      if (sql.includes("'MM/YYYY'")) {
+        return [
+          {
+            bucket_key: '2026-12',
+            bucket_label: '12/2026',
+            bookings_count: '2',
+            tickets_sold: '3',
+            seats_revenue_vnd: '395000',
+            concessions_revenue_vnd: '95000',
+            total_revenue_vnd: '490000',
+          },
+        ];
+      }
+      return [
+        {
+          bucket_key: '2026-12-20',
+          bucket_label: '20/12/2026',
+          bookings_count: '2',
+          tickets_sold: '3',
+          seats_revenue_vnd: '395000',
+          concessions_revenue_vnd: '95000',
+          total_revenue_vnd: '490000',
+        },
+      ];
+    });
+    cleanups.push(() => db.destroy());
+
+    const app = createApp({
+      env: createTestEnv(),
+      logger: createLogger({ level: 'silent' }),
+      database: db,
+      authConfig,
+    });
+    const tokens = await issueTokens(authConfig);
+
+    for (const groupBy of ['day', 'month', 'cinema', 'movie'] as const) {
+      const res = await request(app)
+        .get(`/api/v1/reports/revenue?from=2026-12-20&to=2026-12-21&groupBy=${groupBy}`)
+        .set('Authorization', `Bearer ${tokens.admin}`);
+      expect(res.status).toBe(200);
+      const parsed = RevenueReportResponseSchema.parse(res.body);
+      expect(parsed.groupBy).toBe(groupBy);
+      expect(parsed.summary).toEqual({
+        totalBookings: 2,
+        totalTicketsSold: 3,
+        totalSeatsRevenueVnd: 395000,
+        totalConcessionsRevenueVnd: 95000,
+        totalRevenueVnd: 490000,
+      });
+    }
+
+    expect(queries).toHaveLength(4);
+    for (const q of queries) {
+      const normalized = q.text.toLowerCase();
+      expect(normalized).toContain('"filtered_bookings" as');
+      expect(normalized).toContain('"booking_ticket_counts" as');
+      expect(normalized).not.toContain('booking_concessions');
+      expect(q.values).toEqual(
+        expect.arrayContaining([
+          'confirmed',
+          '2026-12-19T17:00:00.000Z',
+          '2026-12-21T17:00:00.000Z',
+        ]),
+      );
+    }
+
+    expect(queries[0]?.text.toLowerCase()).not.toContain('join "cinemas"');
+    expect(queries[0]?.text.toLowerCase()).not.toContain('join "movies"');
+    expect(queries[2]?.text.toLowerCase()).toContain('join "cinemas"');
+    expect(queries[3]?.text.toLowerCase()).toContain('join "movies"');
+  });
+
+  it('ignores cinemaId in GET request body and filters both b.cinema_id and s.cinema_id when queried', async () => {
+    const { app, authConfig, calls } = setupStubbedApp();
+    const tokens = await issueTokens(authConfig);
+
+    const bodySpoofRes = await request(app)
+      .get('/api/v1/reports/revenue?from=2026-12-20&to=2026-12-20')
+      .set('Authorization', `Bearer ${tokens.admin}`)
+      .send({ cinemaId: 'not-a-uuid' });
+    expect(bodySpoofRes.status).toBe(200);
+    expect(calls[0]).toEqual({
+      from: '2026-12-20',
+      to: '2026-12-20',
+      groupBy: 'day',
+    });
+    expect(calls[0]?.cinemaId).toBeUndefined();
+
+    const { db, queries } = createMockPgKnex(() => []);
+    cleanups.push(() => db.destroy());
+    const sqlApp = createApp({
+      env: createTestEnv(),
+      logger: createLogger({ level: 'silent' }),
+      database: db,
+      authConfig,
+    });
+    const scopedRes = await request(sqlApp)
+      .get(`/api/v1/reports/revenue?from=2026-12-20&to=2026-12-20&cinemaId=${TEST_IDS.cinemaB}`)
+      .set('Authorization', `Bearer ${tokens.admin}`);
+    expect(scopedRes.status).toBe(200);
+    expect(queries).toHaveLength(1);
+    const sql = queries[0]!.text.toLowerCase();
+    expect(sql).toContain('"b"."cinema_id" = $4');
+    expect(sql).toContain('"s"."cinema_id" = $5');
+    expect(queries[0]!.values.slice(3, 5)).toEqual([TEST_IDS.cinemaB, TEST_IDS.cinemaB]);
+  });
+});

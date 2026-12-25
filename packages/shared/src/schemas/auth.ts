@@ -2,11 +2,18 @@ import { z } from '../zod.js';
 import {
   AuthenticatedRoleSchema,
   type AuthenticatedRole,
+  BooleanQuerySchema,
+  createPaginatedResponseSchema,
   EmailSchema,
   IsoDateTimeSchema,
+  PaginationQuerySchema,
   PhoneSchema,
+  SortOrderSchema,
   UuidSchema,
 } from './common.js';
+
+const ROLE_CINEMA_SCOPE_MESSAGE =
+  'cinemaId is required for staff/manager and must be null for customer/admin';
 
 export const PasswordSchema = z.string().min(8).max(128).openapi({
   description: 'User password (8-128 characters, never returned in responses)',
@@ -43,7 +50,7 @@ export const AuthUserSchema = z
       ctx.addIssue({
         code: 'custom',
         path: ['cinemaId'],
-        message: 'cinemaId is required for staff/manager and must be null for customer/admin',
+        message: ROLE_CINEMA_SCOPE_MESSAGE,
       });
     }
   })
@@ -124,6 +131,111 @@ export const RefreshTokenResponseSchema = z
   })
   .openapi('RefreshTokenResponse');
 
+export const AdminUserSchema = z
+  .object({
+    id: UuidSchema,
+    email: EmailSchema,
+    fullName: z.string().min(1).max(150).openapi({ example: 'Tran Thi Staff' }),
+    phone: PhoneSchema.nullable(),
+    role: AuthenticatedRoleSchema,
+    cinemaId: UuidSchema.nullable(),
+    cinemaName: z.string().min(1).max(150).nullable().openapi({ example: 'AURA Làng Đại Học' }),
+    isEmailVerified: z.boolean().openapi({ example: true }),
+    isActive: z.boolean().openapi({ example: true }),
+    lockedAt: IsoDateTimeSchema.nullable(),
+    createdAt: IsoDateTimeSchema,
+    updatedAt: IsoDateTimeSchema,
+  })
+  .superRefine((user, ctx) => {
+    if (!isValidRoleCinemaScope(user.role, user.cinemaId)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['cinemaId'],
+        message: ROLE_CINEMA_SCOPE_MESSAGE,
+      });
+    }
+  })
+  .openapi('AdminUser');
+
+export const ADMIN_USER_SORT_FIELDS = ['createdAt', 'fullName', 'email', 'role'] as const;
+export const AdminUserSortFieldSchema = z.enum(ADMIN_USER_SORT_FIELDS).openapi({
+  description: 'Allowed sort column whitelist for admin user queries',
+  example: 'createdAt',
+});
+
+export const AdminUserListQuerySchema = PaginationQuerySchema.extend({
+  role: AuthenticatedRoleSchema.optional(),
+  cinemaId: UuidSchema.optional(),
+  isActive: BooleanQuerySchema.optional(),
+  q: z.string().trim().min(1).max(150).optional().openapi({
+    description: 'Case-insensitive search across fullName, email, or phone',
+    example: 'staff',
+  }),
+  sortBy: AdminUserSortFieldSchema.default('createdAt'),
+  sortOrder: SortOrderSchema.default('desc'),
+});
+
+export const PaginatedAdminUsersResponseSchema = createPaginatedResponseSchema(
+  AdminUserSchema,
+  'PaginatedAdminUsersResponse',
+);
+
+export const CreateAdminUserRequestSchema = z
+  .object({
+    email: EmailSchema,
+    password: PasswordSchema,
+    fullName: z.string().trim().min(1).max(150).openapi({ example: 'Tran Thi Staff' }),
+    phone: PhoneSchema.nullable().optional(),
+    role: AuthenticatedRoleSchema,
+    cinemaId: UuidSchema.nullable().default(null),
+    isActive: z.boolean().default(true),
+    isEmailVerified: z.boolean().default(true),
+  })
+  .superRefine((data, ctx) => {
+    if (!isValidRoleCinemaScope(data.role, data.cinemaId)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['cinemaId'],
+        message: ROLE_CINEMA_SCOPE_MESSAGE,
+      });
+    }
+  })
+  .openapi('CreateAdminUserRequest');
+
+export const UpdateAdminUserRequestSchema = z
+  .object({
+    fullName: z.string().trim().min(1).max(150).optional(),
+    phone: PhoneSchema.nullable().optional(),
+    role: AuthenticatedRoleSchema.optional(),
+    cinemaId: UuidSchema.nullable().optional(),
+    isActive: z.boolean().optional(),
+    isEmailVerified: z.boolean().optional(),
+  })
+  .refine((data) => Object.values(data).some((value) => value !== undefined), {
+    message: 'At least one user field must be provided',
+  })
+  .superRefine((data, ctx) => {
+    if ((data.role === 'staff' || data.role === 'manager') && data.cinemaId === null) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['cinemaId'],
+        message: ROLE_CINEMA_SCOPE_MESSAGE,
+      });
+    }
+    if (
+      (data.role === 'customer' || data.role === 'admin') &&
+      data.cinemaId !== undefined &&
+      data.cinemaId !== null
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['cinemaId'],
+        message: ROLE_CINEMA_SCOPE_MESSAGE,
+      });
+    }
+  })
+  .openapi('UpdateAdminUserRequest');
+
 export type AuthUser = z.infer<typeof AuthUserSchema>;
 export type RegisterRequest = z.infer<typeof RegisterRequestSchema>;
 export type LoginRequest = z.infer<typeof LoginRequestSchema>;
@@ -134,3 +246,9 @@ export type ChangePasswordRequest = z.infer<typeof ChangePasswordRequestSchema>;
 export type UpdateProfileRequest = z.infer<typeof UpdateProfileRequestSchema>;
 export type AuthTokenResponse = z.infer<typeof AuthTokenResponseSchema>;
 export type RefreshTokenResponse = z.infer<typeof RefreshTokenResponseSchema>;
+export type AdminUser = z.infer<typeof AdminUserSchema>;
+export type AdminUserSortField = z.infer<typeof AdminUserSortFieldSchema>;
+export type AdminUserListQuery = z.infer<typeof AdminUserListQuerySchema>;
+export type PaginatedAdminUsersResponse = z.infer<typeof PaginatedAdminUsersResponseSchema>;
+export type CreateAdminUserRequest = z.infer<typeof CreateAdminUserRequestSchema>;
+export type UpdateAdminUserRequest = z.infer<typeof UpdateAdminUserRequestSchema>;

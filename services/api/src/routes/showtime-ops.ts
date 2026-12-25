@@ -1,11 +1,12 @@
 import {
   CreateShowtimeRequestSchema,
+  ShowtimeAttendeeListQuerySchema,
   UpdateShowtimeStatusRequestSchema,
   UuidSchema,
   type CreateShowtimeRequest,
   z,
 } from '@ctbs/shared';
-import { Router, type RequestHandler } from 'express';
+import { Router, type Request, type RequestHandler } from 'express';
 import type { AuthConfig } from '../auth/config.js';
 import { AppError } from '../lib/errors.js';
 import { parseWithSchema } from '../lib/validation.js';
@@ -46,6 +47,20 @@ export function createShowtimeOpsRouter(
   const router = Router();
   const requireAuth = createRequireAuthMiddleware(options.authConfig);
 
+  const validateShowtimeIdParam: RequestHandler = (req, _res, next) => {
+    parseWithSchema(ShowtimeIdParamsSchema, req.params, 'Invalid showtimeId');
+    next();
+  };
+
+  const resolveShowtimeCinemaId = async (req: Request): Promise<string> => {
+    const { showtimeId } = ShowtimeIdParamsSchema.parse(req.params);
+    const cinemaId = await repo.getShowtimeCinemaId(showtimeId);
+    if (!cinemaId) {
+      throw new AppError(404, 'SHOWTIME_NOT_FOUND', 'Showtime not found');
+    }
+    return cinemaId;
+  };
+
   router.get('/:showtimeId/seats', async (req, res) => {
     const { showtimeId } = parseWithSchema(
       ShowtimeIdParamsSchema,
@@ -66,6 +81,35 @@ export function createShowtimeOpsRouter(
     res.setHeader('Cache-Control', 'no-store');
     res.status(200).json(seatMap);
   });
+
+  router.get(
+    '/:showtimeId/attendees',
+    requireAuth,
+    authorize('staff', 'manager', 'admin'),
+    validateShowtimeIdParam,
+    scopeToCinema({ resolveCinemaId: resolveShowtimeCinemaId }),
+    async (req, res) => {
+      const { showtimeId } = ShowtimeIdParamsSchema.parse(req.params);
+      const query = parseWithSchema(
+        ShowtimeAttendeeListQuerySchema,
+        req.query,
+        'Invalid attendee query parameters',
+      );
+      const scopedCinemaId = req.auth!.role === 'admin' ? null : (req.scopedCinemaId ?? null);
+
+      const attendees = await repo.listShowtimeAttendees({
+        showtimeId,
+        scopedCinemaId,
+        query,
+      });
+      if (!attendees) {
+        throw new AppError(404, 'SHOWTIME_NOT_FOUND', 'Showtime not found');
+      }
+
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).json(attendees);
+    },
+  );
 
   const validateCreateShowtimeBody: RequestHandler = (req, _res, next) => {
     req.body = parseWithSchema(CreateShowtimeRequestSchema, req.body, 'Invalid showtime payload');
@@ -88,26 +132,12 @@ export function createShowtimeOpsRouter(
     },
   );
 
-  const validateShowtimeIdParam: RequestHandler = (req, _res, next) => {
-    parseWithSchema(ShowtimeIdParamsSchema, req.params, 'Invalid showtimeId');
-    next();
-  };
-
   router.patch(
     '/:showtimeId/status',
     requireAuth,
     authorize('manager', 'admin'),
     validateShowtimeIdParam,
-    scopeToCinema({
-      resolveCinemaId: async (req) => {
-        const { showtimeId } = ShowtimeIdParamsSchema.parse(req.params);
-        const cinemaId = await repo.getShowtimeCinemaId(showtimeId);
-        if (!cinemaId) {
-          throw new AppError(404, 'SHOWTIME_NOT_FOUND', 'Showtime not found');
-        }
-        return cinemaId;
-      },
-    }),
+    scopeToCinema({ resolveCinemaId: resolveShowtimeCinemaId }),
     async (req, res) => {
       const { showtimeId } = ShowtimeIdParamsSchema.parse(req.params);
       const { status } = parseWithSchema(
