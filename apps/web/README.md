@@ -15,12 +15,14 @@ Front-end SPA for Cinema Ticket Booking System (React 19, Vite, TypeScript, Reac
 ## Structure
 
 - `src/app/` — Root providers (`QueryClientProvider`, `RouterProvider`)
-- `src/components/ui/` — Customized `shadcn/ui` components (`Button`, `Badge`, `Card`, `Sheet`)
+- `src/components/admin/` — Shared operational `AdminTable`, `ConfirmActionDialog`, and user management modal forms (`UserFormDialog`)
+- `src/components/ui/` — Customized `shadcn/ui` components (`Button`, `Badge`, `Card`, `Dialog`, `Sheet`)
 - `src/components/seat-map/` — `SeatMap` (legend, screen, seat grid with arrow-key navigation) and `SeatButton`; seat images live in `public/seats/`
-- `src/contexts/` — `BookingContext` (Flux: `useReducer` + pure `bookingReducer`, see route-tree doc §5.2B)
-- `src/layouts/` — `RootLayout` and responsive `MainLayout` (header, mobile drawer nav, footer)
-- `src/lib/` — `cn` utility, `QueryClient` config, `Intl` VND/VN date-time formatters (`Asia/Ho_Chi_Minh`)
-- `src/pages/` — Lazy-loaded route pages
+- `src/contexts/` — `BookingContext` (Flux: `useReducer` + pure `bookingReducer`, see route-tree doc §5.2B) and `AuthContext`
+- `src/hooks/` — TanStack Query hooks including `use-ops`, `use-admin-users`, and `use-showtime-ops`
+- `src/layouts/` — `RootLayout`, responsive `MainLayout` (header, mobile drawer nav, footer), `AccountLayout`, `BookingLayout`, and `OpsLayout`
+- `src/lib/` — `cn` utility, `QueryClient` config, `api-client`, `admin-users-api`, and `Intl` VND/VN date-time formatters (`Asia/Ho_Chi_Minh`)
+- `src/pages/` — Lazy-loaded route pages (including `admin/UsersPage.tsx` for `/admin/users`)
 - `src/routes/` — React Router 8 Data Router configuration
 
 ## Scripts
