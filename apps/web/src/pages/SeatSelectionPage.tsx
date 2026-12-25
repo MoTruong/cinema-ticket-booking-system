@@ -1,3 +1,4 @@
+import { Info } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import {
@@ -210,9 +211,17 @@ export function Component() {
     <div className="space-y-5">
       <h1 className="sr-only">Chọn ghế</h1>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-gray-600">
-          Chọn tối đa {MAX_SELECTED_SEATS} ghế. Ghế được giữ 10 phút sau khi xác nhận.
-        </p>
+        <div className="flex items-start gap-2.5 rounded-xl border border-purple-200 bg-purple-50 px-4 py-3 text-purple-900">
+          <Info className="mt-0.5 h-5 w-5 shrink-0 text-purple-600" aria-hidden />
+          <p className="text-sm md:text-base">
+            Chọn tối đa <strong>{MAX_SELECTED_SEATS} ghế</strong>
+            <span className="text-purple-700">
+              {' '}
+              (đã chọn {state.selectedSeats.length}/{MAX_SELECTED_SEATS})
+            </span>
+            . Ghế được giữ <strong>10 phút</strong> sau khi xác nhận.
+          </p>
+        </div>
         <button
           type="button"
           disabled={state.selectedSeats.length === 0 || holdMutation.isPending}
