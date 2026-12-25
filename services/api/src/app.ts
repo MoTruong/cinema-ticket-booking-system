@@ -7,6 +7,7 @@ import type { AuthConfig } from './auth/config.js';
 import { createKnexAuthRepository, type AuthRepository } from './auth/repository.js';
 import type { ApiEnv, BookingPolicyConfig, SeatHoldPolicyConfig } from './config/env.js';
 import { createDocsRouter, loadOpenApiDocument, type OpenApiDocument } from './docs/openapi.js';
+import { deriveGuestManageSigningKey } from './lib/booking-helpers.js';
 import { createCorsMiddleware } from './lib/cors.js';
 import { createErrorHandler, notFoundHandler } from './lib/errors.js';
 import { API_SERVICE_NAME, createHttpLoggerMiddleware, createLogger } from './lib/logger.js';
@@ -18,9 +19,11 @@ import { createKnexBookingsRepository, type BookingsRepository } from './reposit
 import {
   createKnexAdminCatalogRepository,
   createKnexPublicCatalogRepositories,
+  createKnexReportsRepository,
   createKnexShareRepository,
   type AdminCatalogRepository,
   type PublicCatalogRepositories,
+  type ReportsRepository,
   type ShareRepository,
 } from './repositories/index.js';
 import {
@@ -28,13 +31,16 @@ import {
   type SeatHoldsShowtimesRepository,
 } from './repositories/seat-holds-showtimes.js';
 import { createAdminCatalogRouter } from './routes/admin-catalog.js';
+import { createAdminUsersRouter } from './routes/admin-users.js';
 import { createAuthRouter, type AuthRateLimitConfig } from './routes/auth.js';
 import { createBookingsRouter } from './routes/bookings.js';
 import { createHealthRouter, type HealthDatabase } from './routes/health.js';
 import { createPublicCatalogRouter } from './routes/public-catalog.js';
+import { createReportsRouter } from './routes/reports.js';
 import { createSeatHoldsRouter } from './routes/seat-holds.js';
 import { createShareRouter } from './routes/share.js';
 import { createShowtimeOpsRouter } from './routes/showtime-ops.js';
+import { createTicketsRouter } from './routes/tickets.js';
 import { createWebhooksRouter } from './routes/webhooks.js';
 
 export const API_SERVICE_VERSION = '0.1.0';
@@ -55,7 +61,10 @@ export interface CreateAppOptions {
   seatHoldsShowtimesRepo?: SeatHoldsShowtimesRepository;
   seatHoldPolicy?: SeatHoldPolicyConfig;
   bookingsRepo?: BookingsRepository;
-  bookingPolicy?: BookingPolicyConfig;
+  bookingPolicy?: Partial<BookingPolicyConfig>;
+  bookingClock?: () => Date;
+  guestManageTokenSecret?: string | Uint8Array;
+  reportsRepo?: ReportsRepository;
   paymentClient?: PaymentClient;
   paymentWebhookConfig?: PaymentWebhookConfig;
   openApiDocument?: OpenApiDocument;
@@ -151,6 +160,17 @@ export function createApp(options: CreateAppOptions): Express {
         now: options.authClock,
       }),
     );
+    app.use(
+      '/api/v1/users',
+      createAdminUsersRouter({
+        authConfig: options.authConfig,
+        repository: authRepository,
+        ...(options.authBcryptRounds !== undefined
+          ? { bcryptRounds: options.authBcryptRounds }
+          : {}),
+        ...(options.authClock !== undefined ? { now: options.authClock } : {}),
+      }),
+    );
   }
 
   const catalogRepositories =
@@ -200,10 +220,24 @@ export function createApp(options: CreateAppOptions): Express {
     );
   }
 
+  const rawGuestManageSecret =
+    options.guestManageTokenSecret ??
+    options.bookingPolicy?.guestManageTokenSecret ??
+    options.authConfig?.jwtSecret ??
+    options.paymentWebhookConfig?.secret;
+  const guestManageSigningKey = rawGuestManageSecret
+    ? deriveGuestManageSigningKey(rawGuestManageSecret)
+    : undefined;
+
   const bookingsRepo =
     options.bookingsRepo ??
     (options.database && isKnexClient(options.database)
-      ? createKnexBookingsRepository(options.database, options.bookingPolicy)
+      ? createKnexBookingsRepository(
+          options.database,
+          options.bookingPolicy,
+          options.bookingClock,
+          guestManageSigningKey ? { guestManageSigningKey } : {},
+        )
       : undefined);
 
   if (bookingsRepo) {
@@ -218,16 +252,40 @@ export function createApp(options: CreateAppOptions): Express {
       }),
     );
 
+    app.use(
+      '/api/v1/tickets',
+      createTicketsRouter(bookingsRepo, {
+        ...(options.authConfig ? { authConfig: options.authConfig } : {}),
+        ...(options.bookingPolicy ? { bookingPolicy: options.bookingPolicy } : {}),
+      }),
+    );
+
     if (options.paymentWebhookConfig) {
       app.use(
         '/api/v1/internal/webhooks',
         createWebhooksRouter(bookingsRepo, {
           webhookConfig: options.paymentWebhookConfig,
+          spaBaseUrl: env.corsOrigins[0] ?? 'http://localhost:5173',
           logger,
           ...(options.notificationClient ? { notificationClient: options.notificationClient } : {}),
         }),
       );
     }
+  }
+
+  const reportsRepo =
+    options.reportsRepo ??
+    (options.database && isKnexClient(options.database)
+      ? createKnexReportsRepository(options.database)
+      : undefined);
+
+  if (reportsRepo) {
+    app.use(
+      '/api/v1/reports',
+      createReportsRouter(reportsRepo, {
+        ...(options.authConfig ? { authConfig: options.authConfig } : {}),
+      }),
+    );
   }
 
   options.registerRoutes?.(app);

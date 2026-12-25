@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Writable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
-import { parseApiEnv } from '../src/config/env.js';
+import { parseApiEnv, parseBookingPolicy } from '../src/config/env.js';
 import { buildDefaultOpenApiDocument, loadOpenApiDocument } from '../src/docs/openapi.js';
 import { API_SERVICE_NAME, createLogger, resolveRequestId } from '../src/lib/logger.js';
 
@@ -154,6 +154,26 @@ describe('@ctbs/api env validation, logger & OpenAPI loader', () => {
     expect(resolveRequestId('bad id with spaces\n')).toMatch(UUID_V4_REGEX);
   });
 
+  it('parseBookingPolicy parses guest manage token grace hours and validates optional secret', () => {
+    const defaults = parseBookingPolicy({});
+    expect(defaults.guestManageGraceHoursAfterShowtime).toBe(24);
+    expect(defaults.guestManageTokenSecret).toBeUndefined();
+
+    const custom = parseBookingPolicy({
+      BOOKING_GUEST_MANAGE_GRACE_HOURS: '48',
+      BOOKING_GUEST_MANAGE_TOKEN_SECRET: 's'.repeat(32),
+    });
+    expect(custom.guestManageGraceHoursAfterShowtime).toBe(48);
+    expect(custom.guestManageTokenSecret).toBe('s'.repeat(32));
+
+    expect(() => parseBookingPolicy({ BOOKING_GUEST_MANAGE_GRACE_HOURS: '0' })).toThrow(
+      /BOOKING_GUEST_MANAGE_GRACE_HOURS/,
+    );
+    expect(() => parseBookingPolicy({ BOOKING_GUEST_MANAGE_TOKEN_SECRET: 'short' })).toThrow(
+      /BOOKING_GUEST_MANAGE_TOKEN_SECRET/,
+    );
+  });
+
   it('createLogger writes structured JSON with service metadata and redacts sensitive fields', () => {
     const capture = createCaptureStream();
     const logger = createLogger({ level: 'info', destination: capture.stream });
@@ -166,11 +186,19 @@ describe('@ctbs/api env validation, logger & OpenAPI loader', () => {
             cookie: 'refreshToken=secret-cookie',
             'x-api-key': 'secret-api-key',
           },
+          body: {
+            guestManageToken: 'gst_body_secret_token',
+          },
         },
+        guestManageToken: 'gst_top_secret_token',
+        guestManageUrl: 'https://aura.example.com/tickets/lookup?code=CNM-12345678&token=gst_url',
         payload: {
           password: 'PlainPassword123!',
           token: 'secret-token',
           apiKey: 'secret-key',
+          guestManageToken: 'gst_payload_secret_token',
+          guestManageUrl:
+            'https://aura.example.com/tickets/lookup?code=CNM-12345678&token=gst_nested',
           safeField: 'visible',
         },
       },
@@ -189,6 +217,11 @@ describe('@ctbs/api env validation, logger & OpenAPI loader', () => {
     expect(serialized).not.toContain('secret-api-key');
     expect(serialized).not.toContain('PlainPassword123!');
     expect(serialized).not.toContain('secret-token');
+    expect(serialized).not.toContain('gst_body_secret_token');
+    expect(serialized).not.toContain('gst_top_secret_token');
+    expect(serialized).not.toContain('gst_payload_secret_token');
+    expect(serialized).not.toContain('token=gst_url');
+    expect(serialized).not.toContain('token=gst_nested');
     expect(serialized).toContain('[REDACTED]');
     expect(serialized).toContain('visible');
   });
