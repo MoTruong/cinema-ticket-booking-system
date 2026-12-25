@@ -5,10 +5,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   SCREEN_FORMATS,
   type Cinema,
-  type PaginatedShowtimesResponse,
   type Screen,
-  type ShowtimeSeatMapResponse,
   type ScreenFormat,
+  type ScreenSeatsResponse,
   type SeatType,
 } from '@ctbs/shared';
 import {
@@ -64,18 +63,11 @@ function mapScreenError(err: unknown): string {
   return getApiErrorMessage(err);
 }
 
-// shortcut: there is no admin GET for a screen's seats, so read them through the screen's newest
-// showtime among the cinema's latest 100 (null = none found); switch to GET /screens/:id/seats once it exists.
-async function fetchCurrentRowTypes(cinemaId: string, screen: Screen): Promise<SeatType[] | null> {
-  const list = await apiClient.get<PaginatedShowtimesResponse>(
-    `/showtimes?cinemaId=${encodeURIComponent(cinemaId)}&pageSize=100&sortBy=createdAt&sortOrder=desc`,
+async function fetchCurrentRowTypes(screenId: string): Promise<SeatType[]> {
+  const res = await apiClient.get<ScreenSeatsResponse>(
+    `/screens/${encodeURIComponent(screenId)}/seats`,
   );
-  const showtime = list.data.find((s) => s.screenId === screen.id);
-  if (!showtime) return null;
-  const map = await apiClient.get<ShowtimeSeatMapResponse>(
-    `/showtimes/${encodeURIComponent(showtime.id)}/seats`,
-  );
-  return rowTypesFromSeats(map.seats, screen.rowCount);
+  return rowTypesFromSeats(res.data, res.rowCount);
 }
 
 /** Mirrors the customer SeatMap: seats 12→7, aisle, 6→1; a couple row is centred only when it is the last row. */
@@ -184,7 +176,7 @@ function ScreenLayoutDialog({ cinemaId, screen, onClose }: ScreenDialogProps) {
 
   const current = useQuery({
     queryKey: ['admin', 'screen-layout', screen?.id],
-    queryFn: () => fetchCurrentRowTypes(cinemaId, screen!),
+    queryFn: () => fetchCurrentRowTypes(screen!.id),
     enabled: screen !== null && !unsupportedGrid,
     staleTime: 0,
   });
@@ -195,9 +187,6 @@ function ScreenLayoutDialog({ cinemaId, screen, onClose }: ScreenDialogProps) {
   if (current.isLoading) layoutNote = 'Đang tải sơ đồ hiện tại…';
   else if (current.isError)
     layoutNote = 'Không tải được sơ đồ hiện tại, form bắt đầu với toàn ghế thường.';
-  else if (current.data === null)
-    layoutNote =
-      'Phòng chưa có suất chiếu nên chưa đọc được sơ đồ hiện tại, form bắt đầu với toàn ghế thường.';
 
   const save = useMutation({
     mutationFn: async () => {
@@ -216,6 +205,7 @@ function ScreenLayoutDialog({ cinemaId, screen, onClose }: ScreenDialogProps) {
         setCreated(saveTarget);
       }
       await apiClient.put(`/screens/${encodeURIComponent(saveTarget.id)}/seats`, {
+        rowCount: rowTypes.length,
         seats: buildSeatLayout(rowTypes),
       });
     },
@@ -319,18 +309,17 @@ function ScreenLayoutDialog({ cinemaId, screen, onClose }: ScreenDialogProps) {
 
         <div className="grid gap-5 md:grid-cols-[minmax(0,240px)_minmax(0,1fr)]">
           <div className="space-y-3">
-            {!target && (
-              <TextField
-                label="Số hàng ghế"
-                type="number"
-                required
-                min={1}
-                max={ROW_LABELS.length}
-                hint={`Tối đa ${ROW_LABELS.length} hàng (A–Z).`}
-                value={rowTypes.length}
-                onChange={(e) => setRowCount(Number(e.target.value))}
-              />
-            )}
+            <TextField
+              label="Số hàng ghế"
+              type="number"
+              required
+              min={1}
+              max={ROW_LABELS.length}
+              hint={`Tối đa ${ROW_LABELS.length} hàng (A–Z).`}
+              value={rowTypes.length}
+              disabled={unsupportedGrid}
+              onChange={(e) => setRowCount(Number(e.target.value))}
+            />
             <div className="max-h-80 space-y-1.5 overflow-y-auto pr-1">
               {rowTypes.map((type, i) => (
                 <div key={i} className="flex items-center gap-2">
