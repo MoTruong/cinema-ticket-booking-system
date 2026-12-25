@@ -145,7 +145,9 @@ Chạy `node scripts/generate-cloud-secrets.mjs` ở máy local để sinh bộ 
 | `NOTIFICATION_TIMEOUT_MS` | `api` | Timeout gọi `ctbs-notification` | `25000` |
 | `SERVICE_TOKEN_PRIVATE_KEY` | `api` | Private key Ed25519 ký S2S JWT | Sinh từ `scripts/generate-cloud-secrets.mjs` |
 | `SERVICE_TOKEN_PUBLIC_KEY` | `notification` | Public key Ed25519 xác thực S2S JWT | Sinh từ `scripts/generate-cloud-secrets.mjs` |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | `notification` | Cấu hình SMTP sandbox gửi email xác thực & vé QR | Thông số từ Mailtrap / Brevo / Resend |
+| `EMAIL_TRANSPORT` | `notification` | Chế độ gửi mail (`smtp` \| `mailtrap_sandbox`) | `mailtrap_sandbox` (bắt buộc trên **Render Free Tier** vì Render chặn cổng SMTP outbound `25`/`465`/`587`; local Docker vẫn dùng `smtp` + Mailpit) |
+| `MAILTRAP_INBOX_ID`, `MAILTRAP_API_TOKEN`, `MAILTRAP_API_BASE_URL` | `notification` | Thông số HTTPS Mailtrap Email Testing Sandbox API (cổng `443`) | Lấy từ Mailtrap → Email Testing → Inboxes (`MAILTRAP_API_BASE_URL` mặc định `https://sandbox.api.mailtrap.io`) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | `notification` | Cấu hình SMTP (chỉ cần `SMTP_FROM` khi dùng `mailtrap_sandbox`) | `SMTP_FROM=no-reply@aura-cinema.demo`; các biến host/port/auth dùng cho SMTP local hoặc Paid plan |
 | `SMTP_TIMEOUT_MS` | `notification` | Timeout kết nối/TLS SMTP cloud (ms) | `10000` |
 | `SMTP_HEALTH_CACHE_MS` | `notification` | Thời gian cache kết quả `mailer.verify()` thành công trên `/health` (tránh rate-limit SMTP) | `60000` (mặc định khi `NODE_ENV=production`) |
 | `DB_SSL` | `api`, `payment`, `notification` | Bắt buộc TLS khi kết nối Postgres cloud | `true` |
@@ -186,7 +188,7 @@ Chạy `node scripts/generate-cloud-secrets.mjs` ở máy local để sinh bộ 
   - **Option A — Same-Site Vercel Proxy (Khuyến nghị):** Trình duyệt chỉ gọi `https://<vercel-domain>/api/v1/*` cùng origin nên cookie `HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth` hoạt động ổn định cả trong **Chrome Incognito** lẫn **Safari ITP**, đáp ứng đúng [AGENT.md](../AGENT.md) §5.2.
   - **Option B — Direct Cross-Site (Fallback):** Vì `*.vercel.app` và `*.onrender.com` khác eTLD+1, bắt buộc đặt `AUTH_COOKIE_SAME_SITE=none` kết hợp `AUTH_COOKIE_SECURE=true` và `httpOnly: true`; lưu ý trình duyệt ẩn danh/Safari chặn third-party cookie có thể làm mất phiên khi nhấn **F5**. Trong cả hai phương án, `verifyCookieOrigin` vẫn kiểm tra header `Origin` đối chiếu `CORS_ORIGIN` để chống CSRF.
 - **CORS**: `CORS_ORIGIN` (API) và `PAYMENT_CHECKOUT_ORIGINS` (Payment) chỉ liệt kê origin HTTPS chính xác của Web SPA, không dùng `*`.
-- **Auth & Notification**: Khi đăng ký, `ctbs-api` dùng `CORS_ORIGIN[0]` làm `spaBaseUrl` để tạo liên kết `/verify-email?token=...` trỏ đúng domain Vercel và gửi qua `ctbs-notification` (S2S Ed25519 JWT) tới SMTP sandbox.
+- **Auth & Notification**: Khi đăng ký, `ctbs-api` dùng `CORS_ORIGIN[0]` làm `spaBaseUrl` để tạo liên kết `/verify-email?token=...` trỏ đúng domain Vercel và gửi qua `ctbs-notification` (S2S Ed25519 JWT). Do **Render Free Web Services chặn outbound SMTP `25`/`465`/`587`**, bản Cloud Preview Free dùng `EMAIL_TRANSPORT=mailtrap_sandbox` qua HTTPS cổng `443`; môi trường local Docker vẫn dùng `EMAIL_TRANSPORT=smtp` với Mailpit.
 - **Payment & Webhook**: `ctbs-api` gọi `ctbs-payment` qua `PAYMENT_SERVICE_URL` (`X-API-Key`), trả `paymentUrl` dựa trên `PAYMENT_PUBLIC_URL` cho trình duyệt checkout giả lập, sau đó `ctbs-payment` gửi webhook có chữ ký HMAC-SHA256 + timestamp + chống replay về `API_SERVICE_URL/api/v1/internal/webhooks/payment`.
 
 ### 5.6. Smoke Test Checklist & Trạng thái hiện tại
