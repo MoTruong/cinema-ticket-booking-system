@@ -1,10 +1,13 @@
-import { Clock } from 'lucide-react';
+import { Clock, TimerOff } from 'lucide-react';
+import { Link, useNavigate } from 'react-router';
+import { Dialog } from '@/components/ui/dialog';
 import { useCountdown } from '@/lib/use-countdown';
 import { cn } from '@/lib/utils';
 
 /** "Giữ ghế còn lại mm:ss" card under the summary column (combos + checkout). */
 export function HoldTimerCard({ expiresAt }: { expiresAt: string }) {
   const { secondsLeft, label } = useCountdown(Date.parse(expiresAt));
+  const navigate = useNavigate();
   return (
     <div className="flex items-center justify-between rounded-xl bg-white p-4 shadow-sm">
       <div className="flex items-center gap-2">
@@ -21,6 +24,21 @@ export function HoldTimerCard({ expiresAt }: { expiresAt: string }) {
       >
         {label}
       </span>
+      {/* modal blocks the page behind it, so an expired hold can't continue; any close goes back to seats */}
+      <Dialog
+        open={secondsLeft === 0}
+        onClose={() => navigate('../seats')}
+        title="Hết thời gian giữ ghế"
+        description="Ghế bạn chọn đã được trả lại cho khách khác. Vui lòng chọn lại ghế để tiếp tục đặt vé."
+        media={<TimerOff className="mx-auto mb-2 h-12 w-12 text-red-600" aria-hidden />}
+      >
+        <Link
+          to="../seats"
+          className="bg-brand hover:bg-brand-dark flex w-full items-center justify-center rounded-xl py-3.5 text-sm font-semibold text-white transition-colors"
+        >
+          Chọn lại ghế
+        </Link>
+      </Dialog>
     </div>
   );
 }
