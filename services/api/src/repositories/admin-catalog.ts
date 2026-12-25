@@ -15,6 +15,7 @@ import type {
   ReplaceScreenSeatsRequest,
   Screen,
   ScreenFormat,
+  ScreenSeatsResponse,
   Seat,
   SeatInput,
   SeatType,
@@ -65,6 +66,7 @@ interface ScreenRow {
 
 interface ScreenBoundsRow {
   id: string;
+  name: string;
   row_count: number;
   col_count: number;
 }
@@ -122,6 +124,7 @@ export interface AdminCatalogRepository {
   createCinema(input: CreateCinemaRequest): Promise<Cinema>;
   updateCinema(cinemaId: string, input: UpdateCinemaRequest): Promise<Cinema | null>;
   createCinemaScreen(cinemaId: string, input: CreateScreenRequest): Promise<Screen | null>;
+  getScreenSeats(screenId: string): Promise<ScreenSeatsResponse | null>;
   replaceScreenSeats(screenId: string, input: ReplaceScreenSeatsRequest): Promise<Seat[] | null>;
   createGenre(input: CreateGenreRequest): Promise<Genre>;
   createMovie(input: CreateMovieRequest): Promise<Movie>;
@@ -518,10 +521,36 @@ export function createKnexAdminCatalogRepository(db: Knex): AdminCatalogReposito
       }
     },
 
+    async getScreenSeats(screenId) {
+      const screen = await db<ScreenBoundsRow>('screens')
+        .select('id', 'name', 'row_count', 'col_count')
+        .where({ id: screenId })
+        .first();
+
+      if (!screen) {
+        return null;
+      }
+
+      const rows = await db<SeatRow>('seats')
+        .select(...SEAT_COLUMNS)
+        .where({ screen_id: screenId })
+        .orderBy('grid_row', 'asc')
+        .orderBy('grid_col', 'asc')
+        .orderBy('id', 'asc');
+
+      return {
+        screenId: screen.id,
+        name: screen.name,
+        rowCount: Number(screen.row_count),
+        colCount: Number(screen.col_count),
+        data: rows.map(mapSeatRow),
+      };
+    },
+
     async replaceScreenSeats(screenId, input) {
       return db.transaction(async (trx) => {
         const screen = await trx<ScreenBoundsRow>('screens')
-          .select('id', 'row_count', 'col_count')
+          .select('id', 'name', 'row_count', 'col_count')
           .where({ id: screenId })
           .forUpdate()
           .first();
@@ -530,11 +559,14 @@ export function createKnexAdminCatalogRepository(db: Knex): AdminCatalogReposito
           return null;
         }
 
-        const issues = validateSeatLayout(
-          input.seats,
-          Number(screen.row_count),
-          Number(screen.col_count),
-        );
+        const effectiveRowCount = input.rowCount ?? Number(screen.row_count);
+        if (input.rowCount !== undefined) {
+          await trx('screens')
+            .where({ id: screenId })
+            .update({ row_count: input.rowCount, updated_at: trx.fn.now() });
+        }
+
+        const issues = validateSeatLayout(input.seats, effectiveRowCount, Number(screen.col_count));
         if (issues.length > 0) {
           throw new AppError(400, 'VALIDATION_ERROR', 'Invalid screen seat layout', issues);
         }

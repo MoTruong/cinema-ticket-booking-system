@@ -919,6 +919,42 @@
         },
         "required": ["name", "rowCount", "colCount"]
       },
+      "ScreenSeatsResponse": {
+        "type": "object",
+        "properties": {
+          "screenId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID identifier",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "example": "Phòng 01"
+          },
+          "rowCount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30,
+            "example": 8
+          },
+          "colCount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 40,
+            "example": 13
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Seat"
+            }
+          }
+        },
+        "required": ["screenId", "name", "rowCount", "colCount", "data"]
+      },
       "Seat": {
         "type": "object",
         "properties": {
@@ -994,6 +1030,12 @@
       "ReplaceScreenSeatsRequest": {
         "type": "object",
         "properties": {
+          "rowCount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30,
+            "example": 10
+          },
           "seats": {
             "type": "array",
             "items": {
@@ -4737,11 +4779,88 @@
       }
     },
     "/api/v1/screens/{screenId}/seats": {
+      "get": {
+        "operationId": "getScreenSeats",
+        "tags": ["Cinemas"],
+        "summary": "Get seat layout for a screen (Admin)",
+        "description": "Retrieve screen metadata and its ordered seat layout.",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "UUID identifier",
+              "example": "550e8400-e29b-41d4-a716-446655440000"
+            },
+            "required": true,
+            "description": "UUID identifier",
+            "name": "screenId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Screen metadata and ordered seat layout.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreenSeatsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid screenId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin role required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Screen not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
       "put": {
         "operationId": "replaceScreenSeats",
         "tags": ["Cinemas"],
         "summary": "Configure seat layout for a screen (Admin)",
-        "description": "Replace or update the seat map layout of a screen.",
+        "description": "Replace or update the seat map layout of a screen, optionally updating rowCount in the same transaction.",
         "security": [
           {
             "BearerAuth": []
@@ -4823,6 +4942,16 @@
           },
           "404": {
             "description": "Screen not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Cannot replace seats that are already referenced by bookings.",
             "content": {
               "application/json": {
                 "schema": {
