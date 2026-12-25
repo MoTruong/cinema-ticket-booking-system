@@ -34,6 +34,8 @@ const sensitiveFields = [
   'refreshToken',
   'serviceToken',
   'apiKey',
+  'apiToken',
+  'MAILTRAP_API_TOKEN',
   'secret',
   'databaseUrl',
 ];
@@ -44,6 +46,7 @@ const redactPaths = [
   'req.headers.cookie',
   'req.headers["x-api-key"]',
   'req.headers["x-internal-api-key"]',
+  'req.headers["api-token"]',
   'res.headers["set-cookie"]',
   '*.auth.pass',
 ];

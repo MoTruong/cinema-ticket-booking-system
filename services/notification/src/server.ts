@@ -6,7 +6,7 @@ import { parseNotificationEnv } from './config.js';
 import { createDbClient } from './db/client.js';
 import { createKnexNotificationLogStore } from './log-store.js';
 import { createLogger } from './logger.js';
-import { createMailer } from './mail.js';
+import { createMailer, createMailtrapSandboxMailer } from './mail.js';
 import { createServiceTokenVerifier } from './service-auth.js';
 
 export function createCachedHealthCheck(
@@ -30,13 +30,20 @@ export function createCachedHealthCheck(
 export async function start(): Promise<Server> {
   const env = parseNotificationEnv();
   const logger = createLogger(env.level);
-  const mailer = createMailer(env.smtp);
+  const mailer =
+    env.emailTransport === 'mailtrap_sandbox'
+      ? createMailtrapSandboxMailer(env.mailtrap!)
+      : createMailer(env.smtp!);
   const database = createDbClient(env.nodeEnv);
   const verifyServiceToken = createServiceTokenVerifier(env.serviceAuth);
   const logStore = createKnexNotificationLogStore(database);
 
+  let startupStage: 'database' | 'mailer' | 'server' = 'database';
   try {
-    await Promise.all([database.raw('select 1'), mailer.verify()]);
+    await database.raw('select 1');
+    startupStage = 'mailer';
+    await mailer.verify();
+    startupStage = 'server';
     const app = createApp({
       database,
       checkSmtp: createCachedHealthCheck(mailer.verify, env.smtpHealthCacheMs),
@@ -73,7 +80,11 @@ export async function start(): Promise<Server> {
     return server;
   } catch {
     await database.destroy();
-    throw new Error('Notification service failed to start');
+    throw new Error(
+      startupStage === 'server'
+        ? 'Notification service failed to start'
+        : `Notification service failed to start (${startupStage} check failed)`,
+    );
   }
 }
 
@@ -81,7 +92,7 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(
   void start().catch((error: unknown) => {
     const message = error instanceof Error ? error.message : '';
     createLogger().fatal(
-      /^(Invalid Notification environment:|Invalid SERVICE_TOKEN_PUBLIC_KEY:|Missing required environment variable: NOTIFICATION_)/.test(
+      /^(Invalid Notification environment:|Invalid SERVICE_TOKEN_PUBLIC_KEY:|Missing required environment variable: NOTIFICATION_|Notification service failed to start \()/.test(
         message,
       )
         ? message
