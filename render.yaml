@@ -58,9 +58,9 @@ services:
       - key: API_DATABASE_URL
         sync: false
       - key: CORS_ORIGIN
-        sync: false
+        value: https://cinema-ticket-booking-system-woad.vercel.app
       - key: API_PUBLIC_URL
-        sync: false
+        value: https://cinema-ticket-booking-system-woad.vercel.app
       - key: PAYMENT_SERVICE_URL
         value: https://ctbs-payment-wqis.onrender.com
       - key: PAYMENT_PUBLIC_URL
@@ -117,7 +117,7 @@ services:
       - key: API_SERVICE_URL
         value: https://ctbs-api-wqis.onrender.com
       - key: PAYMENT_CHECKOUT_ORIGINS
-        sync: false
+        value: https://cinema-ticket-booking-system-woad.vercel.app
       - key: INTERNAL_API_KEY
         sync: false
       - key: PAYMENT_WEBHOOK_SECRET
