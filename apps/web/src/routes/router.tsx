@@ -175,39 +175,19 @@ export const routes: RouteObject[] = [
           },
           {
             path: 'genres',
-            lazy: async () => ({
-              Component: createPlaceholderComponent(
-                'Quản lý thể loại phim',
-                'Danh mục thể loại phim toàn hệ thống (Sprint 3).',
-              ),
-            }),
+            lazy: () => import('@/pages/admin/AdminGenresPage'),
           },
           {
             path: 'movies',
-            lazy: async () => ({
-              Component: createPlaceholderComponent(
-                'Quản lý phim',
-                'Danh sách và cấu hình phim chiếu rạp (Sprint 3).',
-              ),
-            }),
+            lazy: () => import('@/pages/admin/AdminMoviesPage'),
           },
           {
             path: 'pricing',
-            lazy: async () => ({
-              Component: createPlaceholderComponent(
-                'Cấu hình bảng giá vé',
-                'Thiết lập giá vé theo loại ghế và định dạng (Sprint 3).',
-              ),
-            }),
+            lazy: () => import('@/pages/admin/AdminPricingPage'),
           },
           {
             path: 'combos',
-            lazy: async () => ({
-              Component: createPlaceholderComponent(
-                'Quản lý combo bắp nước',
-                'Danh mục combo bắp nước bán kèm (Sprint 3).',
-              ),
-            }),
+            lazy: () => import('@/pages/admin/AdminCombosPage'),
           },
           {
             path: 'showtimes',
