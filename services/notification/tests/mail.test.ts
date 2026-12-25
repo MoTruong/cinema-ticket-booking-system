@@ -2,6 +2,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { parseNotificationEnv } from '../src/config.js';
 import { createMailer } from '../src/mail.js';
+import { createCachedHealthCheck } from '../src/server.js';
 
 const input = {
   NOTIFICATION_PORT: '3002',
@@ -22,6 +23,58 @@ describe('SMTP configuration and helpers', () => {
       requireTLS: false,
       auth: undefined,
     });
+  });
+  it('supports PORT fallback, SMTP_TIMEOUT_MS, and SMTP_HEALTH_CACHE_MS defaults', () => {
+    const withoutNotifPort = { ...input } as Record<string, string | undefined>;
+    delete withoutNotifPort.NOTIFICATION_PORT;
+    const devParsed = parseNotificationEnv({ ...withoutNotifPort, PORT: '10002' });
+    expect(devParsed.port).toBe(10002);
+    expect(devParsed.smtp.timeoutMs).toBe(5000);
+    expect(devParsed.smtpHealthCacheMs).toBe(0);
+
+    expect(parseNotificationEnv({ ...input, PORT: '10002' }).port).toBe(3002);
+
+    const prodParsed = parseNotificationEnv({
+      ...input,
+      NODE_ENV: 'production',
+      SMTP_TIMEOUT_MS: '10000',
+    });
+    expect(prodParsed.smtp.timeoutMs).toBe(10000);
+    expect(prodParsed.smtpHealthCacheMs).toBe(60000);
+
+    expect(parseNotificationEnv({ ...input, SMTP_HEALTH_CACHE_MS: '0' }).smtpHealthCacheMs).toBe(0);
+    expect(() => parseNotificationEnv({ ...input, SMTP_TIMEOUT_MS: '100' })).toThrow(/Invalid/);
+    expect(() => parseNotificationEnv({ ...input, SMTP_TIMEOUT_MS: '50000' })).toThrow(/Invalid/);
+    expect(() => parseNotificationEnv({ ...input, SMTP_HEALTH_CACHE_MS: '-1' })).toThrow(/Invalid/);
+    expect(() => parseNotificationEnv({ ...input, SMTP_HEALTH_CACHE_MS: '999999' })).toThrow(
+      /Invalid/,
+    );
+  });
+  it('caches only successful SMTP health checks for TTL', async () => {
+    let currentTime = 1_000;
+    const check = vi
+      .fn<() => Promise<void>>()
+      .mockRejectedValueOnce(new Error('temporary error'))
+      .mockResolvedValue(undefined);
+    const cachedCheck = createCachedHealthCheck(check, 60_000, () => currentTime);
+
+    await expect(cachedCheck()).rejects.toThrow('temporary error');
+    expect(check).toHaveBeenCalledTimes(1);
+
+    await expect(cachedCheck()).resolves.toBeUndefined();
+    expect(check).toHaveBeenCalledTimes(2);
+
+    currentTime += 30_000;
+    await expect(cachedCheck()).resolves.toBeUndefined();
+    expect(check).toHaveBeenCalledTimes(2);
+
+    currentTime += 30_000;
+    await expect(cachedCheck()).resolves.toBeUndefined();
+    expect(check).toHaveBeenCalledTimes(3);
+
+    const uncached = createCachedHealthCheck(check, 0, () => currentTime);
+    await expect(uncached()).resolves.toBeUndefined();
+    expect(check).toHaveBeenCalledTimes(4);
   });
   it('requires TLS for production or authentication', () => {
     expect(parseNotificationEnv({ ...input, NODE_ENV: 'production' }).smtp.requireTLS).toBe(true);

@@ -368,11 +368,12 @@ export function MovieDetailView(props: MovieDetailViewProps) {
 }
 
 const metaEnv = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
-// the share page lives on the API origin, outside /api/v1
-const API_ORIGIN = (metaEnv?.['VITE_API_BASE_URL'] || 'http://localhost:3000/api/v1').replace(
+// the share page lives on the API origin, outside /api/v1 (falls back to window origin for same-site proxy paths like "/api/v1")
+const RAW_API_ORIGIN = (metaEnv?.['VITE_API_BASE_URL'] || 'http://localhost:3000/api/v1').replace(
   /\/api\/v1\/?$/,
   '',
 );
+const API_ORIGIN = RAW_API_ORIGIN || (typeof window !== 'undefined' ? window.location.origin : '');
 
 export function Component() {
   const { movieId = '' } = useParams();

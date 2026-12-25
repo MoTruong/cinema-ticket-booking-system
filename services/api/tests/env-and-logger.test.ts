@@ -70,6 +70,16 @@ describe('@ctbs/api env validation, logger & OpenAPI loader', () => {
     expect(() => parseApiEnv({ CORS_ORIGIN: 'not-a-url' })).toThrow(/invalid origin URL/);
   });
 
+  it('parseApiEnv falls back to PORT when API_PORT is missing or blank and prefers API_PORT', () => {
+    expect(parseApiEnv({ CORS_ORIGIN: 'http://localhost:5173', PORT: '10000' }).port).toBe(10000);
+    expect(
+      parseApiEnv({ CORS_ORIGIN: 'http://localhost:5173', API_PORT: '  ', PORT: '10001' }).port,
+    ).toBe(10001);
+    expect(
+      parseApiEnv({ CORS_ORIGIN: 'http://localhost:5173', API_PORT: '3000', PORT: '10000' }).port,
+    ).toBe(3000);
+  });
+
   it('parseApiEnv rejects invalid API_PORT values', () => {
     for (const invalidPort of ['0', '65536', '-1', 'abc', '3000.5']) {
       expect(() =>

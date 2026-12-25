@@ -3,6 +3,8 @@ import { loadServicePublicKey } from './service-auth.js';
 
 const port = z.string().regex(/^\d+$/).transform(Number).pipe(z.int().min(1).max(65535));
 const nonEmpty = z.string().trim().min(1);
+const boundedInt = (min: number, max: number) =>
+  z.string().trim().regex(/^\d+$/).transform(Number).pipe(z.int().min(min).max(max));
 const optionalSecret = z
   .string()
   .optional()
@@ -21,6 +23,8 @@ const schema = z
     SMTP_SECURE: z.stringbool({ truthy: ['true', '1'], falsy: ['false', '0'] }).default(false),
     SMTP_USER: optionalSecret,
     SMTP_PASSWORD: optionalSecret,
+    SMTP_TIMEOUT_MS: boundedInt(500, 30_000).optional(),
+    SMTP_HEALTH_CACHE_MS: boundedInt(0, 600_000).optional(),
     SERVICE_TOKEN_PUBLIC_KEY: nonEmpty,
     SERVICE_TOKEN_ISSUER: nonEmpty.default('core-api'),
     SERVICE_TOKEN_AUDIENCE: nonEmpty.default('notification'),
@@ -46,12 +50,14 @@ export function parseNotificationEnv(input: NodeJS.ProcessEnv = process.env) {
     nodeEnv: env.NODE_ENV,
     level: env.LOG_LEVEL,
     port: env.NOTIFICATION_PORT,
+    smtpHealthCacheMs: env.SMTP_HEALTH_CACHE_MS ?? (env.NODE_ENV === 'production' ? 60_000 : 0),
     smtp: {
       host: env.SMTP_HOST,
       port: env.SMTP_PORT,
       from: env.SMTP_FROM,
       secure: env.SMTP_SECURE,
       requireTLS: env.NODE_ENV === 'production' || Boolean(env.SMTP_USER),
+      timeoutMs: env.SMTP_TIMEOUT_MS ?? 5_000,
       auth:
         env.SMTP_USER && env.SMTP_PASSWORD
           ? { user: env.SMTP_USER, pass: env.SMTP_PASSWORD }

@@ -104,54 +104,65 @@ flowchart LR
 | `ctbs-web` | Vercel (Static SPA) | `https://<vercel-domain>` | — | Managed HTTPS (443) | `/` |
 | `ctbs-api` | Render Web Service (Docker) | `https://<api-domain>` | `http://<api-internal-host>:<PORT>` | `API_PORT` hoặc `PORT` (Render mặc định `10000`) | `GET /health` |
 | `ctbs-payment` | Render Web Service (Docker) | `https://<payment-domain>` | `http://<payment-internal-host>:<PORT>` | `PAYMENT_PORT` hoặc `PORT` (Render mặc định `10000`) | `GET /health` |
-| `ctbs-notification` | Render Private/Web Service (Docker) | Không công khai | `http://<notif-internal-host>:<PORT>` | `NOTIFICATION_PORT` hoặc `PORT` (Render mặc định `10000`) | `GET /health` |
-| `ctbs-postgres` | Render Managed PostgreSQL 17 | Không công khai | Managed PostgreSQL Host (`5432`) | `5432` (TLS `DB_SSL=true`) | `pg_isready` / `/health` |
+| `ctbs-notification` | Render Private/Web Service (Docker, `plan: free` dùng Web Service) | Không công khai API nghiệp vụ (chỉ yêu cầu Ed25519 JWT) | `http://<notif-internal-host>:<PORT>` | `NOTIFICATION_PORT` hoặc `PORT` (Render mặc định `10000`) | `GET /health` |
+| `ctbs-postgres` | Render Managed PostgreSQL 17 (`singapore`) | Không công khai | Managed PostgreSQL Host (`5432`) | `5432` (TLS `DB_SSL=true`) | `pg_isready` / `/health` |
 
-> **Lưu ý về cổng:** Cả 3 service backend (`api`, `payment`, `notification`) đã hỗ trợ fallback đọc biến `PORT` do Render tự inject nếu không đặt `API_PORT` / `PAYMENT_PORT` / `NOTIFICATION_PORT`.
+> **Lưu ý về cổng & Render Free Tier:**
+> - Cả 3 service backend (`api`, `payment`, `notification`) đã hỗ trợ fallback đọc biến `PORT` do Render tự inject nếu không đặt `API_PORT` / `PAYMENT_PORT` / `NOTIFICATION_PORT`.
+> - Blueprint [render.yaml](../render.yaml) khai báo sẵn 3 Docker Web Service ở region `singapore` (khớp `ctbs-postgres`) và **không** tạo lại block `databases:` để tránh xung đột với DB free-tier hiện có.
+> - Trên Render Free Tier, service có thể "ngủ" sau ~15 phút không có traffic; cần cấu hình timeout S2S rộng hơn local (`PAYMENT_HTTP_TIMEOUT_MS=25000`, `NOTIFICATION_TIMEOUT_MS=25000`, `PAYMENT_WEBHOOK_TIMEOUT_MS=15000`).
 
 ### 5.3. Danh sách biến môi trường Cloud Preview (không chứa secret)
+
+Chạy `node scripts/generate-cloud-secrets.mjs` ở máy local để sinh bộ secret ngẫu nhiên mới (tuyệt đối không tái sử dụng `.env` local và không commit output).
 
 | Biến môi trường | Áp dụng cho | Công dụng | Giá trị khuyến nghị trên Cloud Preview |
 | --- | --- | --- | --- |
 | `NODE_ENV` | `api`, `payment`, `notification` | Chế độ runtime | `production` |
 | `LOG_LEVEL` | `api`, `payment`, `notification` | Mức log Pino | `info` |
 | `TZ` | Tất cả backend | Múi giờ chuẩn nghiệp vụ | `Asia/Ho_Chi_Minh` |
-| `VITE_API_BASE_URL` | `ctbs-web` (build-time) | Base URL API cho SPA | `https://<api-domain>/api/v1` |
+| `VITE_API_BASE_URL` | `ctbs-web` (build-time) | Base URL API cho SPA | `/api/v1` (**Option A Same-Site Proxy — khuyến nghị**) hoặc `https://<api-domain>/api/v1` (Option B Cross-Site) |
 | `CORS_ORIGIN` | `api` | Allowlist origin hợp lệ (không dùng `*`) | `https://<vercel-domain>` |
-| `API_PUBLIC_URL` | `api` | Canonical URL cho `/share/*` og:url | `https://<api-domain>` |
-| `TRUST_PROXY` | `api` | Tin cậy `X-Forwarded-*` sau proxy Render | `1` |
+| `API_PUBLIC_URL` | `api` | Canonical URL cho `/share/*` og:url | `https://<vercel-domain>` (Option A) hoặc `https://<api-domain>` (Option B) |
+| `TRUST_PROXY` | `api`, `payment` | Tin cậy `X-Forwarded-*` sau proxy Render (bắt buộc cho `express-rate-limit` và `req.protocol`) | `1` |
 | `AUTH_COOKIE_NAME` | `api` | Tên cookie refresh token | `ctbs_refresh_token` |
 | `AUTH_COOKIE_PATH` | `api` | Path giới hạn của refresh cookie | `/api/v1/auth` |
 | `AUTH_COOKIE_SECURE` | `api` | Bắt buộc HTTPS cho cookie | `true` |
-| `AUTH_COOKIE_SAME_SITE` | `api` | Chính sách SameSite (`strict` \| `lax` \| `none`) | `none` (khi Vercel ↔ Render khác eTLD+1; bắt buộc `AUTH_COOKIE_SECURE=true`) |
-| `JWT_SECRET` | `api` | Khóa ký access JWT HS256 (≥ 32 bytes) | Secret riêng cho Cloud |
+| `AUTH_COOKIE_SAME_SITE` | `api` | Chính sách SameSite (`strict` \| `lax` \| `none`) | `strict` (**Option A Same-Site Proxy — khuyến nghị**, tuân thủ [AGENT.md](../AGENT.md) §5.2); chỉ dùng `none` (+ `AUTH_COOKIE_SECURE=true`) cho Option B |
+| `JWT_SECRET` | `api` | Khóa ký access JWT HS256 (≥ 32 bytes) | Sinh từ `scripts/generate-cloud-secrets.mjs` |
 | `JWT_ISSUER` / `JWT_AUDIENCE` | `api` | Claims xác thực JWT | `cinema-ticket-booking-system` / `cinema-ticket-booking-web` |
-| `INTERNAL_API_KEY` | `api`, `payment` | Shared secret cho S2S `X-API-Key` | Secret ngẫu nhiên ≥ 16 ký tự |
-| `PAYMENT_SERVICE_URL` | `api` | Internal URL của `ctbs-payment` | `http://<payment-internal>:<PORT>` (hoặc HTTPS public nếu khác network) |
+| `BOOKING_GUEST_MANAGE_TOKEN_SECRET` | `api` | Khóa ký token quản lý vé khách (≥ 32 bytes, độc lập) | Sinh từ `scripts/generate-cloud-secrets.mjs` |
+| `INTERNAL_API_KEY` | `api`, `payment` | Shared secret cho S2S `X-API-Key` | Sinh từ `scripts/generate-cloud-secrets.mjs` |
+| `PAYMENT_SERVICE_URL` | `api` | URL gọi `ctbs-payment` (`X-API-Key`) | `https://<payment-domain>` (hoặc internal URL nếu cùng network) |
 | `PAYMENT_PUBLIC_URL` | `api` | URL công khai trả về trình duyệt để checkout | `https://<payment-domain>` |
-| `PAYMENT_CHECKOUT_TOKEN_SECRET` | `payment` | Khóa ký token phiên thanh toán (≥ 32 ký tự, độc lập) | Secret riêng |
-| `PAYMENT_WEBHOOK_SECRET` | `api`, `payment` | Khóa ký HMAC-SHA256 webhook (≥ 32 ký tự, độc lập) | Secret riêng |
+| `PAYMENT_HTTP_TIMEOUT_MS` | `api` | Timeout gọi `ctbs-payment` (tránh fail do cold start) | `25000` |
+| `PAYMENT_CHECKOUT_TOKEN_SECRET` | `payment` | Khóa ký token phiên thanh toán (≥ 32 ký tự, độc lập) | Sinh từ `scripts/generate-cloud-secrets.mjs` |
+| `PAYMENT_WEBHOOK_SECRET` | `api`, `payment` | Khóa ký HMAC-SHA256 webhook (≥ 32 ký tự, độc lập) | Sinh từ `scripts/generate-cloud-secrets.mjs` |
+| `PAYMENT_WEBHOOK_TIMEOUT_MS` | `payment` | Timeout gửi webhook về `ctbs-api` | `15000` |
 | `PAYMENT_CHECKOUT_ORIGINS` | `payment` | Allowlist CORS cho trang/API checkout giả lập | `https://<vercel-domain>` |
 | `API_SERVICE_URL` | `payment` | URL `ctbs-api` để gửi webhook callback | `https://<api-domain>` (hoặc internal URL) |
-| `NOTIFICATION_SERVICE_URL` | `api` | Internal URL của `ctbs-notification` | `http://<notif-internal>:<PORT>` |
-| `SERVICE_TOKEN_PRIVATE_KEY` | `api` | Private key Ed25519 ký S2S JWT | Cặp khóa riêng cho Cloud |
-| `SERVICE_TOKEN_PUBLIC_KEY` | `notification` | Public key Ed25519 xác thực S2S JWT | Cặp khóa riêng cho Cloud |
+| `NOTIFICATION_SERVICE_URL` | `api` | URL gọi `ctbs-notification` | `https://<notif-domain>` (hoặc internal URL) |
+| `NOTIFICATION_TIMEOUT_MS` | `api` | Timeout gọi `ctbs-notification` | `25000` |
+| `SERVICE_TOKEN_PRIVATE_KEY` | `api` | Private key Ed25519 ký S2S JWT | Sinh từ `scripts/generate-cloud-secrets.mjs` |
+| `SERVICE_TOKEN_PUBLIC_KEY` | `notification` | Public key Ed25519 xác thực S2S JWT | Sinh từ `scripts/generate-cloud-secrets.mjs` |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | `notification` | Cấu hình SMTP sandbox gửi email xác thực & vé QR | Thông số từ Mailtrap / Brevo / Resend |
+| `SMTP_TIMEOUT_MS` | `notification` | Timeout kết nối/TLS SMTP cloud (ms) | `10000` |
+| `SMTP_HEALTH_CACHE_MS` | `notification` | Thời gian cache kết quả `mailer.verify()` thành công trên `/health` (tránh rate-limit SMTP) | `60000` (mặc định khi `NODE_ENV=production`) |
 | `DB_SSL` | `api`, `payment`, `notification` | Bắt buộc TLS khi kết nối Postgres cloud | `true` |
 | `API_DATABASE_URL`, `PAYMENT_DATABASE_URL`, `NOTIFICATION_DATABASE_URL` | Tương ứng từng service | Chuỗi kết nối Postgres cô lập từng service | Render Managed Postgres URL (`?sslmode=require` hoặc `DB_SSL=true`) |
-| `SEED_DEMO_PASSWORD` | `api` (lúc seed) | Mật khẩu tài khoản demo khi chạy seed | Secret tạm cho môi trường demo |
+| `SEED_DEMO_PASSWORD` | `api` (lúc seed) | Mật khẩu tài khoản demo khi chạy seed | Sinh từ `scripts/generate-cloud-secrets.mjs` |
 
 ### 5.4. Hướng dẫn triển khai từng thành phần
 
 1. **PostgreSQL 17 (Render Managed PostgreSQL)**:
    - Tạo instance PostgreSQL 17 và 3 database riêng (`cinema_api`, `cinema_payment`, `cinema_notification`) với role riêng theo [infra/postgres/init-databases.sql](../infra/postgres/init-databases.sql).
    - Bật extension `btree_gist` và `pg_trgm` trên `cinema_api`.
-2. **Backend Services (Render — Docker)**:
-   - Tạo 3 service từ root repository với Dockerfile tương ứng (`services/api/Dockerfile`, `services/payment/Dockerfile`, `services/notification/Dockerfile`).
+2. **Backend Services (Render — Docker / Blueprint)**:
+   - Dùng Blueprint [render.yaml](../render.yaml) (hoặc tạo thủ công 3 Docker Web Service ở region `singapore` từ root repo với `services/api/Dockerfile`, `services/payment/Dockerfile`, `services/notification/Dockerfile`).
    - Cấu hình Health Check Path: `/health`.
-   - Nhập bộ biến môi trường theo bảng 5.3 (tạo secret mới, không dùng lại secret local).
+   - Chạy `node scripts/generate-cloud-secrets.mjs` để tạo bộ secret mới và nhập toàn bộ biến môi trường theo bảng 5.3 (không dùng lại secret local).
 3. **Migrate & Seed Database Demo**:
-   - Chạy migration cho từng service (qua Render Shell hoặc Pre-Deploy Command):
+   - Chạy migration cho từng service (qua Render Shell hoặc từ local với `DB_SSL=true`):
      ```bash
      npm run db:migrate --workspace @ctbs/api -- --env production
      npm run db:migrate --workspace @ctbs/payment -- --env production
@@ -164,16 +175,19 @@ flowchart LR
      npm run db:seed --workspace @ctbs/notification -- --env production
      ```
 4. **Frontend SPA (Vercel)**:
-   - Root Directory: `apps/web` (hoặc build command ở root: `npm run build --workspace @ctbs/shared && npm run build --workspace @ctbs/web`, Output Directory: `apps/web/dist`).
-   - File [vercel.json](../vercel.json) đã cấu hình `buildCommand`, `outputDirectory` (`apps/web/dist`) và rewrite `/(.*) -> /index.html` để hỗ trợ truy cập trực tiếp và F5 trên mọi route SPA.
-   - Đặt biến môi trường `VITE_API_BASE_URL=https://<api-domain>/api/v1` trước khi build.
+   - Import repo từ root (`vercel.json` đã cấu hình `buildCommand`, `outputDirectory: apps/web/dist`, security headers và rewrite `/(.*) -> /index.html`).
+   - **Khuyến nghị Option A (Same-Site Proxy):** Trước khi build, thêm rewrite `/api/:path*` → `https://<api-domain>/api/:path*` và `/share/:path*` → `https://<api-domain>/share/:path*` (đặt **trước** rule `/(.*) -> /index.html`) trong [vercel.json](../vercel.json), rồi đặt `VITE_API_BASE_URL=/api/v1` trên Vercel và `AUTH_COOKIE_SAME_SITE=strict` trên Render.
+   - **Dự phòng Option B (Cross-Site trực tiếp):** Giữ nguyên `vercel.json`, đặt `VITE_API_BASE_URL=https://<api-domain>/api/v1` trên Vercel và `AUTH_COOKIE_SAME_SITE=none` (+ `AUTH_COOKIE_SECURE=true`) trên Render.
 
 ### 5.5. Luồng HTTPS, Cookie, CORS, Auth, Payment & Notification
 
-- **HTTPS & Cookie**: `TRUST_PROXY=1` giúp Express nhận diện đúng `req.protocol === 'https'` và IP client. Vì `*.vercel.app` và `*.onrender.com` khác eTLD+1, cần đặt `AUTH_COOKIE_SAME_SITE=none` kết hợp `AUTH_COOKIE_SECURE=true` và `httpOnly: true`; `verifyCookieOrigin` vẫn kiểm tra header `Origin`/`Referer` đối chiếu `CORS_ORIGIN` để chống CSRF.
+- **HTTPS & Cookie (`Option A` vs `Option B`)**:
+  - `TRUST_PROXY=1` trên cả `ctbs-api` và `ctbs-payment` giúp Express nhận diện đúng `req.protocol === 'https'` và IP client thực phía sau proxy Render (bắt buộc cho `express-rate-limit` v8).
+  - **Option A — Same-Site Vercel Proxy (Khuyến nghị):** Trình duyệt chỉ gọi `https://<vercel-domain>/api/v1/*` cùng origin nên cookie `HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth` hoạt động ổn định cả trong **Chrome Incognito** lẫn **Safari ITP**, đáp ứng đúng [AGENT.md](../AGENT.md) §5.2.
+  - **Option B — Direct Cross-Site (Fallback):** Vì `*.vercel.app` và `*.onrender.com` khác eTLD+1, bắt buộc đặt `AUTH_COOKIE_SAME_SITE=none` kết hợp `AUTH_COOKIE_SECURE=true` và `httpOnly: true`; lưu ý trình duyệt ẩn danh/Safari chặn third-party cookie có thể làm mất phiên khi nhấn **F5**. Trong cả hai phương án, `verifyCookieOrigin` vẫn kiểm tra header `Origin` đối chiếu `CORS_ORIGIN` để chống CSRF.
 - **CORS**: `CORS_ORIGIN` (API) và `PAYMENT_CHECKOUT_ORIGINS` (Payment) chỉ liệt kê origin HTTPS chính xác của Web SPA, không dùng `*`.
 - **Auth & Notification**: Khi đăng ký, `ctbs-api` dùng `CORS_ORIGIN[0]` làm `spaBaseUrl` để tạo liên kết `/verify-email?token=...` trỏ đúng domain Vercel và gửi qua `ctbs-notification` (S2S Ed25519 JWT) tới SMTP sandbox.
-- **Payment & Webhook**: `ctbs-api` gọi `ctbs-payment` qua `PAYMENT_SERVICE_URL` (`X-API-Key`), trả `paymentUrl` dựa trên `PAYMENT_PUBLIC_URL` cho trình duyệt checkout giả lập, sau đó `ctbs-payment` gửi webhook có chữ ký HMAC-SHA256 + timestamp + chống replay về `API_SERVICE_URL/api/v1/webhooks/payment`.
+- **Payment & Webhook**: `ctbs-api` gọi `ctbs-payment` qua `PAYMENT_SERVICE_URL` (`X-API-Key`), trả `paymentUrl` dựa trên `PAYMENT_PUBLIC_URL` cho trình duyệt checkout giả lập, sau đó `ctbs-payment` gửi webhook có chữ ký HMAC-SHA256 + timestamp + chống replay về `API_SERVICE_URL/api/v1/internal/webhooks/payment`.
 
 ### 5.6. Smoke Test Checklist & Trạng thái hiện tại
 
@@ -185,7 +199,7 @@ flowchart LR
 - [ ] Đặt vé, mở checkout giả lập tại `PAYMENT_PUBLIC_URL`, hoàn tất thanh toán và kiểm tra webhook cập nhật trạng thái đơn đặt vé + gửi vé điện tử.
 - [ ] Kiểm tra DevTools: không có lỗi CORS, cookie, mixed content; các endpoint `/health` trả `200`.
 
-> **Trạng thái kiểm thử Cloud thực tế:** **BLOCKED** — Chưa có quyền truy cập tài khoản Vercel/Render, thông số PostgreSQL cloud, SMTP sandbox và domain thực tế nên chưa thể triển khai và thực hiện smoke test trên môi trường cloud.
+> **Trạng thái kiểm thử Cloud thực tế:** **BLOCKED (chờ thao tác dashboard thủ công)** — Đã hoàn tất toàn bộ cấu hình code, Blueprint `render.yaml`, script sinh secret và runbook. Chưa có Vercel CLI auth, thông số SMTP sandbox và xác nhận khởi tạo DB/service thật trên Render nên các bước tạo dịch vụ cloud và smoke test trên trình duyệt ẩn danh cần người dùng thực hiện theo hướng dẫn.
 
 ### 5.7. Hướng dẫn Rollback khi triển khai thất bại
 

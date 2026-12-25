@@ -23,21 +23,23 @@ const sendMailInput = z
   .refine(({ text, html }) => text !== undefined || html !== undefined);
 
 export type SendMailInput = z.input<typeof sendMailInput>;
-type SmtpConfig = ReturnType<typeof parseNotificationEnv>['smtp'];
+type SmtpConfig = Omit<ReturnType<typeof parseNotificationEnv>['smtp'], 'timeoutMs'> & {
+  timeoutMs?: number;
+};
 type MailTransport = Pick<ReturnType<typeof nodemailer.createTransport>, 'verify' | 'sendMail'>;
 
 export function createMailer(
-  { from, host, port, secure, requireTLS, auth }: SmtpConfig,
+  { from, host, port, secure, requireTLS, auth, timeoutMs = 5_000 }: SmtpConfig,
   transport: MailTransport = nodemailer.createTransport({
     host,
     port,
     secure,
     requireTLS: !secure && requireTLS,
     ...(auth ? { auth } : {}),
-    dnsTimeout: 2000,
-    connectionTimeout: 2000,
-    greetingTimeout: 2000,
-    socketTimeout: 4000,
+    dnsTimeout: timeoutMs,
+    connectionTimeout: timeoutMs,
+    greetingTimeout: timeoutMs,
+    socketTimeout: Math.max(timeoutMs * 2, 4_000),
     disableFileAccess: true,
     disableUrlAccess: true,
   }),

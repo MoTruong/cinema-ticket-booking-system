@@ -1,0 +1,175 @@
+# Render Blueprint (Infrastructure as Code) for Aura Cinema Cloud Preview (S3-10)
+# Note: Intentionally omits a `databases:` block so it connects cleanly to the existing
+# Render Managed PostgreSQL 17 instance (`ctbs-postgres`, region `singapore`).
+# Provision the 3 isolated databases/roles first using infra/postgres/init-databases.sql.
+services:
+  - type: web
+    name: ctbs-api
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./services/api/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: info
+      - key: TZ
+        value: Asia/Ho_Chi_Minh
+      - key: DB_SSL
+        value: 'true'
+      - key: DB_POOL_MIN
+        value: '1'
+      - key: DB_POOL_MAX
+        value: '5'
+      - key: DB_STATEMENT_TIMEOUT_MS
+        value: '5000'
+      - key: TRUST_PROXY
+        value: '1'
+      - key: AUTH_COOKIE_NAME
+        value: ctbs_refresh_token
+      - key: AUTH_COOKIE_PATH
+        value: /api/v1/auth
+      - key: AUTH_COOKIE_SECURE
+        value: 'true'
+      # Recommended with Vercel same-site proxy (/api/* & /share/* -> Render API).
+      # Switch to "none" only if calling Render directly cross-site from *.vercel.app.
+      - key: AUTH_COOKIE_SAME_SITE
+        value: strict
+      - key: JWT_ISSUER
+        value: cinema-ticket-booking-system
+      - key: JWT_AUDIENCE
+        value: cinema-ticket-booking-web
+      - key: JWT_ACCESS_TTL_SECONDS
+        value: '900'
+      - key: REFRESH_TOKEN_TTL_DAYS
+        value: '7'
+      - key: SERVICE_TOKEN_ISSUER
+        value: core-api
+      - key: SERVICE_TOKEN_AUDIENCE
+        value: notification
+      - key: PAYMENT_HTTP_TIMEOUT_MS
+        value: '25000'
+      - key: NOTIFICATION_TIMEOUT_MS
+        value: '25000'
+      - key: API_DATABASE_URL
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false
+      - key: API_PUBLIC_URL
+        sync: false
+      - key: PAYMENT_SERVICE_URL
+        sync: false
+      - key: PAYMENT_PUBLIC_URL
+        sync: false
+      - key: NOTIFICATION_SERVICE_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: INTERNAL_API_KEY
+        sync: false
+      - key: PAYMENT_WEBHOOK_SECRET
+        sync: false
+      - key: BOOKING_GUEST_MANAGE_TOKEN_SECRET
+        sync: false
+      - key: SERVICE_TOKEN_PRIVATE_KEY
+        sync: false
+
+  - type: web
+    name: ctbs-payment
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./services/payment/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: info
+      - key: TZ
+        value: Asia/Ho_Chi_Minh
+      - key: DB_SSL
+        value: 'true'
+      - key: DB_POOL_MIN
+        value: '1'
+      - key: DB_POOL_MAX
+        value: '5'
+      - key: DB_STATEMENT_TIMEOUT_MS
+        value: '5000'
+      - key: TRUST_PROXY
+        value: '1'
+      - key: PAYMENT_WEBHOOK_MAX_AGE_SECONDS
+        value: '300'
+      - key: PAYMENT_WEBHOOK_TIMEOUT_MS
+        value: '15000'
+      - key: PAYMENT_SESSION_TTL_SECONDS
+        value: '900'
+      - key: PAYMENT_CHECKOUT_RATE_LIMIT
+        value: '20'
+      - key: PAYMENT_DATABASE_URL
+        sync: false
+      - key: API_SERVICE_URL
+        sync: false
+      - key: PAYMENT_CHECKOUT_ORIGINS
+        sync: false
+      - key: INTERNAL_API_KEY
+        sync: false
+      - key: PAYMENT_WEBHOOK_SECRET
+        sync: false
+      - key: PAYMENT_CHECKOUT_TOKEN_SECRET
+        sync: false
+
+  - type: web
+    name: ctbs-notification
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./services/notification/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: info
+      - key: TZ
+        value: Asia/Ho_Chi_Minh
+      - key: DB_SSL
+        value: 'true'
+      - key: DB_POOL_MIN
+        value: '1'
+      - key: DB_POOL_MAX
+        value: '5'
+      - key: DB_STATEMENT_TIMEOUT_MS
+        value: '5000'
+      - key: SERVICE_TOKEN_ISSUER
+        value: core-api
+      - key: SERVICE_TOKEN_AUDIENCE
+        value: notification
+      - key: SMTP_TIMEOUT_MS
+        value: '10000'
+      - key: SMTP_HEALTH_CACHE_MS
+        value: '60000'
+      - key: NOTIFICATION_DATABASE_URL
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_SECURE
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+      - key: SERVICE_TOKEN_PUBLIC_KEY
+        sync: false
