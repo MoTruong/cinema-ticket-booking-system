@@ -3,6 +3,7 @@ import {
   AttendeeCheckInStatusSchema,
   BookingListQuerySchema,
   BookingSchema,
+  BookingShowtimeSummarySchema,
   CancelBookingRequestSchema,
   CheckInTicketRequestSchema,
   CheckInTicketResponseSchema,
@@ -21,6 +22,19 @@ const UUID_1 = '550e8400-e29b-41d4-a716-446655440000';
 const UUID_2 = '550e8400-e29b-41d4-a716-446655440001';
 const UUID_3 = '550e8400-e29b-41d4-a716-446655440002';
 const NOW_ISO = '2026-12-20T12:30:00Z';
+const SHOWTIME_END_ISO = '2026-12-20T14:45:00Z';
+const SAMPLE_SHOWTIME_SUMMARY = {
+  id: UUID_2,
+  movieId: UUID_1,
+  movieTitle: 'Hanh Trinh Ngan Ha',
+  cinemaId: UUID_3,
+  cinemaName: 'AURA Lang Dai Hoc',
+  screenId: UUID_1,
+  screenName: 'Phong 01',
+  format: '2D' as const,
+  startsAt: NOW_ISO,
+  endsAt: SHOWTIME_END_ISO,
+};
 
 describe('Bookings and Reports schemas', () => {
   it('validates HoldSeatsRequestSchema bounds (1..8 unique seats)', () => {
@@ -87,6 +101,7 @@ describe('Bookings and Reports schemas', () => {
       bookingCode: 'CNM-8X4K2P9Q',
       showtimeId: UUID_2,
       cinemaId: UUID_3,
+      showtime: SAMPLE_SHOWTIME_SUMMARY,
       userId: null,
       customerName: 'Le Minh C',
       customerEmail: 'guest@example.com',
@@ -119,6 +134,37 @@ describe('Bookings and Reports schemas', () => {
     });
 
     expect('guestManageTokenHash' in parsed).toBe(false);
+    expect(parsed.showtime).toEqual(SAMPLE_SHOWTIME_SUMMARY);
+  });
+
+  it('validates BookingShowtimeSummarySchema and strips unknown fields', () => {
+    const parsed = BookingShowtimeSummarySchema.parse({
+      ...SAMPLE_SHOWTIME_SUMMARY,
+      extraInternalField: 'should-be-stripped',
+    });
+    expect(parsed).toEqual(SAMPLE_SHOWTIME_SUMMARY);
+    expect('extraInternalField' in parsed).toBe(false);
+
+    expect(
+      BookingShowtimeSummarySchema.safeParse({
+        ...SAMPLE_SHOWTIME_SUMMARY,
+        id: 'not-a-uuid',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      BookingShowtimeSummarySchema.safeParse({
+        ...SAMPLE_SHOWTIME_SUMMARY,
+        format: '4DX',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      BookingShowtimeSummarySchema.safeParse({
+        ...SAMPLE_SHOWTIME_SUMMARY,
+        startsAt: 'invalid-datetime',
+      }).success,
+    ).toBe(false);
   });
 
   it('validates PublicBookingLookupRequestSchema and masked PublicBookingLookupResponseSchema', () => {
@@ -140,6 +186,7 @@ describe('Bookings and Reports schemas', () => {
         bookingCode: 'CNM-8X4K2P9Q',
         showtimeId: UUID_1,
         cinemaId: UUID_2,
+        showtime: SAMPLE_SHOWTIME_SUMMARY,
         status: 'confirmed',
         maskedCustomerName: 'L* M*** C',
         maskedCustomerEmail: 'gu***@example.com',
@@ -179,6 +226,7 @@ describe('Bookings and Reports schemas', () => {
         bookingCode: 'CNM-8X4K2P9Q',
         showtimeId: UUID_1,
         cinemaId: UUID_2,
+        showtime: SAMPLE_SHOWTIME_SUMMARY,
         status: 'confirmed',
         maskedCustomerName: 'L* M*** C',
         maskedCustomerEmail: 'gu***@example.com',
