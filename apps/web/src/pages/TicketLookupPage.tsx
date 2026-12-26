@@ -399,7 +399,7 @@ export function Component() {
         bookingCode: code,
         ...(tokenFromUrl ? { guestManageToken: tokenFromUrl } : {}),
       });
-      const meta = await resolveShowtimeMeta(res.showtimeId);
+      const meta = res.showtime ? undefined : await resolveShowtimeMeta(res.showtimeId);
       setShowtimeMeta(meta);
       setBooking(toGuestBooking(res, meta));
     } catch (err) {
@@ -440,7 +440,9 @@ export function Component() {
         cancelMutation
           .mutateAsync({ bookingCode: booking.bookingCode, reason, guestManageToken: token })
           .then(async (updated: GuestBookingResponse) => {
-            const meta = showtimeMeta ?? (await resolveShowtimeMeta(updated.showtimeId));
+            const meta = updated.showtime
+              ? undefined
+              : (showtimeMeta ?? (await resolveShowtimeMeta(updated.showtimeId)));
             setBooking(toGuestBooking(updated, meta));
           })
           .catch((err) => {
