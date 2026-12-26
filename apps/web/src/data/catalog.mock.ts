@@ -19,6 +19,7 @@ export interface CatalogMovie {
   /** Comma-separated, as MovieSchema.castMembers. */
   castMembers: string | null;
   posterUrl: string | null;
+  trailerUrl?: string | null;
   status: 'now_showing' | 'coming_soon';
   genres: { id: string; name: string }[];
 }
