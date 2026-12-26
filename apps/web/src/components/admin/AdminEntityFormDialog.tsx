@@ -1,5 +1,6 @@
-import { useEffect, useId, useState, type FormEvent } from 'react';
-import type { z } from 'zod';
+import { useEffect, useId } from 'react';
+import type { DefaultValues, FieldValues, Path, PathValue } from 'react-hook-form';
+import { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { FormError, SubmitButton, TextField } from '@/components/ui/form-field';
@@ -14,7 +15,7 @@ export interface AdminFieldOption {
   value: string;
 }
 
-export interface AdminFieldConfig<TValues extends object> {
+export interface AdminFieldConfig<TValues extends FieldValues> {
   name: keyof TValues & string;
   label: string;
   type: AdminFieldType;
@@ -30,7 +31,7 @@ export interface AdminFieldConfig<TValues extends object> {
   fullWidth?: boolean;
 }
 
-export interface AdminEntityFormDialogProps<TValues extends object> {
+export interface AdminEntityFormDialogProps<TValues extends FieldValues> {
   open: boolean;
   onClose: () => void;
   title: string;
@@ -55,7 +56,7 @@ const CONTROL_CLASS =
  * Shared modal form for admin catalog entities (genres, movies, pricing rules, concessions).
  * Uses `useFormMutation` to validate against `@ctbs/shared` Zod schemas and map API field errors.
  */
-export function AdminEntityFormDialog<TValues extends object>({
+export function AdminEntityFormDialog<TValues extends FieldValues>({
   open,
   onClose,
   title,
@@ -71,19 +72,11 @@ export function AdminEntityFormDialog<TValues extends object>({
   dialogClassName,
 }: AdminEntityFormDialogProps<TValues>) {
   const formId = useId();
-  const [values, setValues] = useState<TValues>(initialValues);
-  const [resetKey, setResetKey] = useState(0);
-
-  useEffect(() => {
-    if (open) {
-      setValues(initialValues);
-      setResetKey((k) => k + 1);
-    }
-  }, [open, initialValues]);
-
   const allowedFields = fields.map((f) => f.name);
-  const { submit, errors, formError, isPending } = useFormMutation<TValues>({
-    schema,
+  const { form, onSubmit, formError, isPending } = useFormMutation<TValues>({
+    // transformValues normalizes raw form state before the schema validates it
+    schema: transformValues ? z.preprocess((v) => transformValues(v as TValues), schema) : schema,
+    defaultValues: initialValues as DefaultValues<TValues>,
     allowedFields,
     mutateAsync,
     onSuccess: () => {
@@ -92,17 +85,24 @@ export function AdminEntityFormDialog<TValues extends object>({
     },
   });
 
-  function updateField(name: keyof TValues & string, nextValue: unknown) {
-    setValues((prev) => {
-      const updated = { ...prev, [name]: nextValue } as TValues;
-      return onValuesChange ? onValuesChange(updated, name, prev) : updated;
-    });
-  }
+  const { reset } = form;
+  useEffect(() => {
+    if (open) reset(initialValues);
+  }, [open, initialValues, reset]);
 
-  function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    const payload = transformValues ? transformValues(values) : values;
-    void submit(payload);
+  const values = form.watch();
+  const errors = form.formState.errors as Partial<Record<string, { message?: string }>>;
+
+  // Controlled fields so onValuesChange can derive dependent fields (e.g. slug from name).
+  function updateField(name: keyof TValues & string, nextValue: unknown) {
+    const prev = form.getValues();
+    const updated = { ...prev, [name]: nextValue } as TValues;
+    const next = onValuesChange ? onValuesChange(updated, name, prev) : updated;
+    for (const key of Object.keys(next) as Path<TValues>[]) {
+      if (next[key] !== prev[key]) {
+        form.setValue(key, next[key] as PathValue<TValues, Path<TValues>>, { shouldDirty: true });
+      }
+    }
   }
 
   return (
@@ -113,14 +113,14 @@ export function AdminEntityFormDialog<TValues extends object>({
       description={description}
       className={cn('max-w-2xl', dialogClassName)}
     >
-      <form key={resetKey} noValidate onSubmit={handleSubmit}>
+      <form noValidate onSubmit={onSubmit}>
         <fieldset disabled={isPending} className="space-y-4">
           <FormError>{formError}</FormError>
 
           <div className="grid gap-4 sm:grid-cols-2">
             {fields.map((field) => {
               const fieldId = `${formId}-${field.name}`;
-              const error = errors[field.name];
+              const error = errors[field.name]?.message;
               const rawVal = values[field.name];
 
               if (

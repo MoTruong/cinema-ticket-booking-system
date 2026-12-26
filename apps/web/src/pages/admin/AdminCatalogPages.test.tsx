@@ -62,8 +62,8 @@ describe('Admin catalog pages & shared form', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Tạo thể loại' }));
 
     // Client-side Zod validation renders inline field errors and skips POST
+    await waitFor(() => expect(document.querySelector('[aria-invalid="true"]')).toBeTruthy());
     expect(post).not.toHaveBeenCalled();
-    expect(document.querySelector('[aria-invalid="true"]')).toBeTruthy();
 
     fireEvent.change(dialog.getByLabelText(/Tên thể loại/i), {
       target: { value: 'Tài liệu' },
