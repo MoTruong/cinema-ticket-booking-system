@@ -114,3 +114,86 @@ Với repository **private** thuộc team **Vercel Hobby**, Vercel vẫn kiểm 
 1. Quy ước chỉ chủ team Vercel (`@MoTruong`) bấm **Merge pull request** vào `main`.
 2. Chuyển repository sang chế độ **Public** (Vercel cho phép collaborator miễn phí trên repo public).
 3. Nâng cấp lên **Vercel Pro** và thêm các thành viên nhóm vào team.
+
+---
+
+## 6. Sơ đồ Kiến trúc & Luồng Request trên Cloud
+
+```mermaid
+flowchart LR
+  User["Người dùng (Browser)"] -->|"HTTPS (SPA, F5 fallback)"| Vercel["Vercel SPA (apps/web)"]
+  Vercel -->|"/api/* & /share/* rewrite"| API["Render Web Service (ctbs-api)"]
+  API -->|"X-API-Key"| Payment["Render Service (ctbs-payment)"]
+  Payment -->|"HMAC Webhook"| API
+  API -->|"Ed25519 JWT"| Notification["Render Service (ctbs-notification)"]
+  Notification -->|"SMTP TLS"| SMTP["Cloud SMTP Sandbox (Mailtrap)"]
+  API -->|"SSL (DB_SSL=true)"| PG[("Render PostgreSQL 17")]
+  Payment -->|"SSL"| PG
+  Notification -->|"SSL"| PG
+```
+
+- **Luồng đặt vé & thanh toán:** Browser → Vercel SPA → `ctbs-api` (`/api/v1/seat-holds`, `/api/v1/bookings`) → `ctbs-payment` tạo phiên thanh toán → người dùng xác nhận thanh toán → `ctbs-payment` gửi HMAC webhook (`POST /api/v1/webhooks/payment`) về `ctbs-api` → `ctbs-api` xác nhận đơn và cấp mã QR.
+- **Luồng gửi email:** `ctbs-api` ký JWT Ed25519 (`aud=notification`, `exp <= 60s`) gọi `ctbs-notification` → `ctbs-notification` gửi email qua SMTP sandbox (`Mailtrap` trên Cloud, `Mailpit` ở local).
+
+---
+
+## 7. Hướng dẫn Triển khai (Vercel & Render)
+
+### 7.1. Vercel (Frontend SPA)
+
+- **Root Directory:** `.` (monorepo root)
+- **Install Command:** `npm ci --no-audit`
+- **Build Command:** `npm run build --workspace @ctbs/shared && npm run build --workspace @ctbs/web`
+- **Output Directory:** `apps/web/dist`
+- **Environment Variables:** `VITE_API_BASE_URL=/api/v1` (hoặc URL HTTPS công khai của `ctbs-api` + `/api/v1`; trong `vercel.json` đã cấu hình rewrite `/api/*` và `/share/*` sang `https://ctbs-api-wqis.onrender.com` và fallback `/*` → `/index.html` để F5 tại route con không bị 404).
+
+### 7.2. Render (Backend Services & PostgreSQL 17)
+
+1. **PostgreSQL 17:** Tạo Managed PostgreSQL 17 trên Render, tạo 3 database cô lập (`cinema_api`, `cinema_payment`, `cinema_notification`) với role riêng và bật extension `btree_gist`, `pg_trgm`, `unaccent` trên `cinema_api`.
+2. **3 Docker Services (`services/api/Dockerfile`, `services/payment/Dockerfile`, `services/notification/Dockerfile`):**
+   - Các service đọc `PORT` (hoặc `API_PORT`, `PAYMENT_PORT`, `NOTIFICATION_PORT`) và bind `0.0.0.0`.
+   - Cấu hình `NODE_ENV=production`, `DB_SSL=true`, `TRUST_PROXY=1`, `AUTH_COOKIE_SECURE=true`, `CORS_ORIGIN=https://cinema-ticket-booking-system-woad.vercel.app`, `API_PUBLIC_URL=https://ctbs-api-wqis.onrender.com`.
+   - Chạy migration trước khi start (hoặc qua Render Pre-Deploy Command):
+     - `npm run db:migrate --workspace @ctbs/api -- --env production`
+     - `npm run db:migrate --workspace @ctbs/payment -- --env production`
+     - `npm run db:migrate --workspace @ctbs/notification -- --env production`
+   - Seed dữ liệu demo (chỉ khi cần nạp/làm mới dữ liệu demo với `SEED_DEMO_PASSWORD` cấu hình trên Render):
+     - `npm run db:seed --workspace @ctbs/api -- --env development` (hoặc script seed an toàn cho demo).
+
+---
+
+## 8. Quy trình Kiểm thử & Khôi phục (Verification & Recovery)
+
+### 8.1. Checklist Kiểm thử Cloud
+
+1. **Health check:** `GET https://ctbs-api-wqis.onrender.com/health` trả HTTP `200` (`status: ok`, `checks.database: ok`).
+2. **Swagger UI:** `GET https://ctbs-api-wqis.onrender.com/docs/` tải thành công (`200`).
+3. **SPA Deep Link & F5:** Truy cập trực tiếp `https://cinema-ticket-booking-system-woad.vercel.app/movies` và nhấn `F5` không bị `404`.
+4. **API Proxy & Catalog:** `GET https://cinema-ticket-booking-system-woad.vercel.app/api/v1/movies` trả dữ liệu phim từ PostgreSQL trên Render.
+5. **Login, Booking, Checkout, Email & QR:** Kiểm tra trên trình duyệt sạch sau khi cập nhật dữ liệu suất chiếu còn hạn (`starts_at > now()`) và xác nhận email trong SMTP sandbox (Mailtrap).
+
+### 8.2. Xử lý sự cố & Rollback
+
+| Sự cố | Cách xử lý |
+| --- | --- |
+| **Frontend deploy thất bại** | Kiểm tra log workflow `Deploy Web to Vercel` (GitHub Actions); xác minh đủ `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`; rollback bằng Vercel **Deployments → Instant Rollback**. |
+| **Backend không healthy** | Kiểm tra Render Logs; xác minh `HEALTH` `/health`, `PORT` binding và biến môi trường bắt buộc (fail-fast khi thiếu env). |
+| **Lỗi kết nối Database** | Kiểm tra `DB_SSL=true`, connection string `*_DATABASE_URL` và trạng thái Render PostgreSQL instance. |
+| **Lỗi Migration** | Xem log `Pre-Deploy`; hoàn tác bằng `npm run db:rollback --workspace @ctbs/<service>` nếu cần và sửa migration trước khi deploy lại. |
+| **Email không gửi được** | Kiểm tra `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` (dùng SMTP sandbox trên Cloud, không dùng `mailpit`). |
+| **Rollback Render & DB** | Trên Render Dashboard chọn **Rollback to previous deploy**; với dữ liệu dùng **Render PostgreSQL Backups / Point-in-Time Recovery** (theo gói dịch vụ). |
+
+---
+
+## 9. Thông tin Triển khai (Deployment Information)
+
+- **Ngày kiểm tra thực tế:** `2026-12-26`
+- **Git Commit SHA (`main`):** `776e46e0d50aa338d46b250898978a86e7897f93`
+- **Frontend URL (Vercel Production):** https://cinema-ticket-booking-system-woad.vercel.app
+- **Backend Core API URL (Render):** https://ctbs-api-wqis.onrender.com
+- **Swagger UI URL:** https://ctbs-api-wqis.onrender.com/docs
+- **Database:** Render Managed PostgreSQL 17
+- **Trạng thái xác minh:**
+  - Frontend SPA + deep link `/movies` + API rewrite proxy: **Đã xác minh hoạt động (HTTP 200)**
+  - Core API `/health` (`database: ok`) & Swagger UI `/docs/`: **Đã xác minh hoạt động (HTTP 200)**
+  - Luồng Login, Booking, Checkout, Payment Webhook, Email/QR trên Cloud: **Chưa thể xác minh đầy đủ** vì không có quyền truy cập Render/Vercel Dashboard & Mailtrap inbox để kiểm tra/làm mới suất chiếu demo trên Cloud DB (suất chiếu hiện tại trên Cloud có `startsAt` ở `2026-12-16`).
