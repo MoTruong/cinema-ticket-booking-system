@@ -135,25 +135,27 @@ test.describe('L3: Customer booking flow (authenticated)', () => {
     const cancelDialog = page.getByRole('dialog');
     await expect(cancelDialog).toBeVisible();
     await cancelDialog.getByLabel('Lý do hủy').fill('Thay đổi lịch trình');
+
+    const cancelRequestPromise = page.waitForRequest(
+      (req) => req.url().includes(`/bookings/${bookingCode}/cancel`) && req.method() === 'POST',
+    );
     await cancelDialog.getByRole('button', { name: 'Xác nhận hủy vé' }).click();
+    const cancelRequest = await cancelRequestPromise;
+    const authHeader = cancelRequest.headers()['authorization'];
+    expect(authHeader).toBeTruthy();
 
     await expect(page.getByText('Đã hủy').first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Hủy vé' })).toHaveCount(0);
 
     // Không cho phép hủy lại lần thứ 2 (409 BOOKING_NOT_CANCELLABLE)
     const apiBase = getApiBaseUrl();
-    const refreshRes = await page.request.post(`${apiBase}/auth/refresh`);
-    expect(refreshRes.ok()).toBe(true);
-    const refreshJson = (await refreshRes.json()) as { accessToken?: string };
-    expect(refreshJson.accessToken).toBeTruthy();
-
     const duplicateCancelRes = await fetch(
       `${apiBase}/bookings/${encodeURIComponent(bookingCode)}/cancel`,
       {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${refreshJson.accessToken}`,
+          Authorization: authHeader!,
         },
         body: JSON.stringify({}),
       },
