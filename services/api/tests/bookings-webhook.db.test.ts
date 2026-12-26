@@ -705,6 +705,18 @@ describe.skipIf(!hasTestDatabase)(
         .set('Authorization', `Bearer ${otherCustomerToken}`);
       expect(otherDetailRes.status).toBe(404);
 
+      // Staff assigned to Lang Dai Hoc is restricted to own bookings only (cannot list or read customer bookings)
+      const staffListRes = await request(app)
+        .get(`/api/v1/bookings?bookingCode=${ldhBooking.bookingCode}`)
+        .set('Authorization', `Bearer ${staffToken}`);
+      expect(staffListRes.status).toBe(200);
+      expect(staffListRes.body.data).toHaveLength(0);
+
+      const staffDetailRes = await request(app)
+        .get(`/api/v1/bookings/${ldhBooking.bookingCode}`)
+        .set('Authorization', `Bearer ${staffToken}`);
+      expect(staffDetailRes.status).toBe(404);
+
       // Manager scoped to Lang Dai Hoc sees only own cinema bookings and gets 403 for Tan Phu
       const managerCrossCinema = await request(app)
         .get(`/api/v1/bookings?cinemaId=${SEED_IDS.cinemas.tanPhu}`)
