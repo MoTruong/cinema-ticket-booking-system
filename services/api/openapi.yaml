@@ -2131,7 +2131,7 @@ paths:
       tags:
         - Bookings
       summary: List bookings (Customer history or Staff/Manager/Admin scoped)
-      description: Customers receive only their own bookings; staff/manager receive bookings for their assigned cinema.
+      description: Customers receive only their own bookings; staff/manager receive bookings for their assigned cinema. Each booking includes its embedded showtime summary (movieTitle, cinemaName, screenName, format, startsAt, endsAt).
       security:
         - BearerAuth: []
       parameters:
@@ -2228,7 +2228,7 @@ paths:
       tags:
         - Bookings
       summary: Look up booking with masked PII and gated QR access (Guest)
-      description: 'Look up a booking by bookingCode with always-masked customer PII. Passing bookingCode alone returns canManage: false with ticketQrCode: null for every seat. Supplying a valid guestManageToken (checkout session token or unexpired confirmation email token for a guest booking) returns canManage: true and reveals opaque per-seat ticketQrCode values only when the booking and seat status are confirmed. Invalid/expired tokens or tokens supplied for member-owned bookings return 404.'
+      description: 'Look up a booking by bookingCode with always-masked customer PII and embedded showtime summary (movieTitle, cinemaName, screenName, format, startsAt, endsAt). Passing bookingCode alone returns canManage: false with ticketQrCode: null for every seat. Supplying a valid guestManageToken (checkout session token or unexpired confirmation email token for a guest booking) returns canManage: true and reveals opaque per-seat ticketQrCode values only when the booking and seat status are confirmed. Invalid/expired tokens or tokens supplied for member-owned bookings return 404.'
       security: []
       requestBody:
         required: true
@@ -2267,7 +2267,7 @@ paths:
       tags:
         - Bookings
       summary: Get booking details by code (Owner or Scoped Ops)
-      description: Retrieve full booking details; returns 404 when accessed by a non-owner to prevent IDOR.
+      description: Retrieve full booking details including its embedded showtime summary (movieTitle, cinemaName, screenName, format, startsAt, endsAt); returns 404 when accessed by a non-owner to prevent IDOR.
       security:
         - BearerAuth: []
       parameters:
@@ -2509,7 +2509,7 @@ paths:
       tags:
         - Reports
       summary: Get showtime seat occupancy report (Manager/Admin)
-      description: Compute seat occupancy rates across showtimes within the requested date range.
+      description: Compute capacity-weighted seat occupancy rates across eligible showtimes (on_sale, started, completed), including zero-ticket showtimes, within the requested Vietnam date range.
       security:
         - BearerAuth: []
       parameters:
@@ -2548,20 +2548,6 @@ paths:
           required: false
           description: UUID identifier
           name: movieId
-          in: query
-        - schema:
-            type: string
-            enum:
-              - day
-              - month
-              - cinema
-              - movie
-            default: day
-            description: Aggregation dimension for revenue report
-            example: day
-          required: false
-          description: Aggregation dimension for revenue report
-          name: groupBy
           in: query
       responses:
         '200':
@@ -4903,6 +4889,8 @@ components:
           format: uuid
           description: UUID identifier
           example: 550e8400-e29b-41d4-a716-446655440000
+        showtime:
+          $ref: '#/components/schemas/BookingShowtimeSummary'
         userId:
           type:
             - string
@@ -5008,6 +4996,7 @@ components:
         - bookingCode
         - showtimeId
         - cinemaId
+        - showtime
         - userId
         - customerName
         - customerEmail
@@ -5025,6 +5014,73 @@ components:
         - concessions
         - createdAt
         - updatedAt
+    BookingShowtimeSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: UUID identifier
+          example: 550e8400-e29b-41d4-a716-446655440000
+        movieId:
+          type: string
+          format: uuid
+          description: UUID identifier
+          example: 550e8400-e29b-41d4-a716-446655440000
+        movieTitle:
+          type: string
+          minLength: 1
+          maxLength: 200
+          example: Hanh Trinh Ngan Ha
+        cinemaId:
+          type: string
+          format: uuid
+          description: UUID identifier
+          example: 550e8400-e29b-41d4-a716-446655440000
+        cinemaName:
+          type: string
+          minLength: 1
+          maxLength: 150
+          example: AURA Lang Dai Hoc
+        screenId:
+          type: string
+          format: uuid
+          description: UUID identifier
+          example: 550e8400-e29b-41d4-a716-446655440000
+        screenName:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: Phong 01
+        format:
+          type: string
+          enum:
+            - 2D
+            - 3D
+            - IMAX
+          description: Cinema screening format
+          example: 2D
+        startsAt:
+          type: string
+          format: date-time
+          description: ISO 8601 timestamp
+          example: '2026-12-20T12:30:00Z'
+        endsAt:
+          type: string
+          format: date-time
+          description: ISO 8601 timestamp
+          example: '2026-12-20T12:30:00Z'
+      required:
+        - id
+        - movieId
+        - movieTitle
+        - cinemaId
+        - cinemaName
+        - screenId
+        - screenName
+        - format
+        - startsAt
+        - endsAt
     BookingSeat:
       type: object
       properties:
@@ -5227,6 +5283,8 @@ components:
           format: uuid
           description: UUID identifier
           example: 550e8400-e29b-41d4-a716-446655440000
+        showtime:
+          $ref: '#/components/schemas/BookingShowtimeSummary'
         status:
           type: string
           enum:
@@ -5568,11 +5626,23 @@ components:
           format: date
           description: ISO 8601 calendar date (YYYY-MM-DD)
           example: '2026-12-20'
+        totalShowtimes:
+          type: integer
+          minimum: 0
+          example: 2
+        totalSeats:
+          type: integer
+          minimum: 0
+          example: 30
+        totalSoldSeats:
+          type: integer
+          minimum: 0
+          example: 3
         averageOccupancyRate:
           type: number
           minimum: 0
           maximum: 100
-          example: 74.5
+          example: 10
         items:
           type: array
           items:
@@ -5580,6 +5650,9 @@ components:
       required:
         - from
         - to
+        - totalShowtimes
+        - totalSeats
+        - totalSoldSeats
         - averageOccupancyRate
         - items
     OccupancyReportItem:
@@ -5600,6 +5673,16 @@ components:
           minLength: 1
           maxLength: 150
           example: CGV Vincom Dong Khoi
+        screenId:
+          type: string
+          format: uuid
+          description: UUID identifier
+          example: 550e8400-e29b-41d4-a716-446655440000
+        screenName:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: Phong 01
         movieId:
           type: string
           format: uuid
@@ -5632,6 +5715,8 @@ components:
         - showtimeId
         - cinemaId
         - cinemaName
+        - screenId
+        - screenName
         - movieId
         - movieTitle
         - startsAt

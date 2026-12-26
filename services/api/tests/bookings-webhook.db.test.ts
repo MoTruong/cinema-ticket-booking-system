@@ -21,6 +21,7 @@ const WEBHOOK_SECRET = 'fedcba9876543210fedcba9876543210';
 
 const TEST_IDS = {
   showtime: 'cccccccc-cccc-4ccc-8ccc-cccccccccc01',
+  showtimeTanPhu: 'cccccccc-cccc-4ccc-8ccc-cccccccccc11',
   paymentId: 'cccccccc-cccc-4ccc-8ccc-cccccccccc02',
   webhookEventSuccess: 'cccccccc-cccc-4ccc-8ccc-cccccccccc03',
   webhookEventGuestB: 'cccccccc-cccc-4ccc-8ccc-cccccccccc04',
@@ -31,6 +32,8 @@ const TEST_IDS = {
 
 const SHOWTIME_STARTS_AT = '2027-07-15T19:30:00+07:00';
 const SHOWTIME_ENDS_AT = '2027-07-15T22:00:00+07:00';
+const SHOWTIME_TAN_PHU_STARTS_AT = '2027-07-16T20:00:00+07:00';
+const SHOWTIME_TAN_PHU_ENDS_AT = '2027-07-16T22:15:00+07:00';
 
 function sendSignedPaymentWebhook(
   app: Express,
@@ -81,7 +84,10 @@ describe.skipIf(!hasTestDatabase)(
     let customerToken: string;
     let otherCustomerToken: string;
     let staffToken: string;
+    let managerLangDaiHocToken: string;
+    let adminToken: string;
     let seatIdsByCode: Map<string, string>;
+    let tanPhuSeatIdsByCode: Map<string, string>;
     let notificationClient: NotificationClient;
     let sentNotifications: SendNotificationRequest[];
     let logChunks: string[];
@@ -105,26 +111,48 @@ describe.skipIf(!hasTestDatabase)(
           TEST_IDS.webhookEventCheckedIn,
         ])
         .del();
-      await db('seat_holds').where('showtime_id', TEST_IDS.showtime).del();
-      await db('bookings').where('showtime_id', TEST_IDS.showtime).del();
-      await db('showtimes').where('id', TEST_IDS.showtime).del();
+      await db('seat_holds')
+        .whereIn('showtime_id', [TEST_IDS.showtime, TEST_IDS.showtimeTanPhu])
+        .del();
+      await db('bookings')
+        .whereIn('showtime_id', [TEST_IDS.showtime, TEST_IDS.showtimeTanPhu])
+        .del();
+      await db('showtimes').whereIn('id', [TEST_IDS.showtime, TEST_IDS.showtimeTanPhu]).del();
 
       const seatRows = await db<{ id: string; seat_code: string }>('seats')
         .select('id', 'seat_code')
         .where('screen_id', SEED_IDS.screens.langDaiHocRoom1);
       seatIdsByCode = new Map(seatRows.map((row) => [row.seat_code, row.id]));
 
-      await db('showtimes').insert({
-        id: TEST_IDS.showtime,
-        movie_id: SEED_IDS.movies.hanhTrinhNganHa,
-        cinema_id: SEED_IDS.cinemas.langDaiHoc,
-        screen_id: SEED_IDS.screens.langDaiHocRoom1,
-        format: '2D',
-        starts_at: SHOWTIME_STARTS_AT,
-        ends_at: SHOWTIME_ENDS_AT,
-        status: 'on_sale',
-        created_by: SEED_IDS.users.managerLangDaiHoc,
-      });
+      const tanPhuSeatRows = await db<{ id: string; seat_code: string }>('seats')
+        .select('id', 'seat_code')
+        .where('screen_id', SEED_IDS.screens.tanPhuRoom1);
+      tanPhuSeatIdsByCode = new Map(tanPhuSeatRows.map((row) => [row.seat_code, row.id]));
+
+      await db('showtimes').insert([
+        {
+          id: TEST_IDS.showtime,
+          movie_id: SEED_IDS.movies.hanhTrinhNganHa,
+          cinema_id: SEED_IDS.cinemas.langDaiHoc,
+          screen_id: SEED_IDS.screens.langDaiHocRoom1,
+          format: '2D',
+          starts_at: SHOWTIME_STARTS_AT,
+          ends_at: SHOWTIME_ENDS_AT,
+          status: 'on_sale',
+          created_by: SEED_IDS.users.managerLangDaiHoc,
+        },
+        {
+          id: TEST_IDS.showtimeTanPhu,
+          movie_id: SEED_IDS.movies.meMin,
+          cinema_id: SEED_IDS.cinemas.tanPhu,
+          screen_id: SEED_IDS.screens.tanPhuRoom1,
+          format: '2D',
+          starts_at: SHOWTIME_TAN_PHU_STARTS_AT,
+          ends_at: SHOWTIME_TAN_PHU_ENDS_AT,
+          status: 'on_sale',
+          created_by: SEED_IDS.users.managerTanPhu,
+        },
+      ]);
 
       authConfig = loadAuthConfig({
         NODE_ENV: 'test',
@@ -152,6 +180,26 @@ describe.skipIf(!hasTestDatabase)(
             userId: SEED_IDS.users.staffLangDaiHoc,
             role: 'staff',
             cinemaId: SEED_IDS.cinemas.langDaiHoc,
+          },
+          authConfig,
+        )
+      ).token;
+      managerLangDaiHocToken = (
+        await signAccessToken(
+          {
+            userId: SEED_IDS.users.managerLangDaiHoc,
+            role: 'manager',
+            cinemaId: SEED_IDS.cinemas.langDaiHoc,
+          },
+          authConfig,
+        )
+      ).token;
+      adminToken = (
+        await signAccessToken(
+          {
+            userId: SEED_IDS.users.admin,
+            role: 'admin',
+            cinemaId: null,
           },
           authConfig,
         )
@@ -225,9 +273,13 @@ describe.skipIf(!hasTestDatabase)(
             TEST_IDS.webhookEventCheckedIn,
           ])
           .del();
-        await db('seat_holds').where('showtime_id', TEST_IDS.showtime).del();
-        await db('bookings').where('showtime_id', TEST_IDS.showtime).del();
-        await db('showtimes').where('id', TEST_IDS.showtime).del();
+        await db('seat_holds')
+          .whereIn('showtime_id', [TEST_IDS.showtime, TEST_IDS.showtimeTanPhu])
+          .del();
+        await db('bookings')
+          .whereIn('showtime_id', [TEST_IDS.showtime, TEST_IDS.showtimeTanPhu])
+          .del();
+        await db('showtimes').whereIn('id', [TEST_IDS.showtime, TEST_IDS.showtimeTanPhu]).del();
         await db.destroy();
       }
     });
@@ -566,6 +618,146 @@ describe.skipIf(!hasTestDatabase)(
         .post(`/api/v1/bookings/${createB1.body.booking.bookingCode}/cancel`)
         .send({ guestManageToken: tokenB1 });
       expect(expiredCancel.status).toBe(404);
+    });
+
+    it('returns consistent showtime summary across list, detail, and lookup with RBAC/scoping and pagination [S3-16]', async () => {
+      currentBookingClock = new Date('2027-07-10T02:01:00.000Z');
+      const seatC1 = seatIdsByCode.get('C1')!;
+      const tanPhuC1 = tanPhuSeatIdsByCode.get('C1')!;
+
+      const holdLdh = await request(app)
+        .post('/api/v1/seat-holds')
+        .set('Authorization', `Bearer ${customerToken}`)
+        .send({ showtimeId: TEST_IDS.showtime, seatIds: [seatC1] });
+      expect(holdLdh.status).toBe(200);
+
+      const createLdh = await request(app)
+        .post('/api/v1/bookings')
+        .set('Authorization', `Bearer ${customerToken}`)
+        .send({
+          showtimeId: TEST_IDS.showtime,
+          holdToken: holdLdh.body.holdToken,
+          customerName: 'Customer One',
+          customerEmail: 'customer@cinema.local',
+          customerPhone: '0901234567',
+        });
+      expect(createLdh.status).toBe(201);
+      const ldhBooking = createLdh.body.booking;
+      await db('bookings')
+        .where('id', ldhBooking.id)
+        .update({ created_at: '2027-07-10T02:01:00.000Z' });
+
+      const holdTp = await request(app)
+        .post('/api/v1/seat-holds')
+        .set('Authorization', `Bearer ${otherCustomerToken}`)
+        .send({ showtimeId: TEST_IDS.showtimeTanPhu, seatIds: [tanPhuC1] });
+      expect(holdTp.status).toBe(200);
+
+      const createTp = await request(app)
+        .post('/api/v1/bookings')
+        .set('Authorization', `Bearer ${otherCustomerToken}`)
+        .send({
+          showtimeId: TEST_IDS.showtimeTanPhu,
+          holdToken: holdTp.body.holdToken,
+          customerName: 'Customer Two',
+          customerEmail: 'other@cinema.local',
+          customerPhone: '0907654321',
+        });
+      expect(createTp.status).toBe(201);
+      const tpBooking = createTp.body.booking;
+
+      // Customer sees only own bookings with embedded showtime.startsAt (19:30+07:00 = 12:30Z), never createdAt (09:01+07:00 = 02:01Z)
+      const custListRes = await request(app)
+        .get(`/api/v1/bookings?bookingCode=${ldhBooking.bookingCode}`)
+        .set('Authorization', `Bearer ${customerToken}`);
+      expect(custListRes.status).toBe(200);
+      expect(custListRes.body.data).toHaveLength(1);
+      const listedLdh = custListRes.body.data[0];
+      expect(listedLdh.createdAt).toBe('2027-07-10T02:01:00.000Z');
+      expect(listedLdh.showtime).toMatchObject({
+        id: TEST_IDS.showtime,
+        movieId: SEED_IDS.movies.hanhTrinhNganHa,
+        cinemaId: SEED_IDS.cinemas.langDaiHoc,
+        screenId: SEED_IDS.screens.langDaiHocRoom1,
+        format: '2D',
+        startsAt: '2027-07-15T12:30:00.000Z',
+        endsAt: '2027-07-15T15:00:00.000Z',
+      });
+      expect(listedLdh.showtime.movieTitle).toBeTruthy();
+      expect(listedLdh.showtime.cinemaName).toBeTruthy();
+      expect(listedLdh.showtime.screenName).toBeTruthy();
+
+      const custDetailRes = await request(app)
+        .get(`/api/v1/bookings/${ldhBooking.bookingCode}`)
+        .set('Authorization', `Bearer ${customerToken}`);
+      expect(custDetailRes.status).toBe(200);
+      expect(custDetailRes.body.showtime).toEqual(listedLdh.showtime);
+
+      // Other customer cannot list or read Customer One's booking
+      const otherListRes = await request(app)
+        .get(`/api/v1/bookings?bookingCode=${ldhBooking.bookingCode}`)
+        .set('Authorization', `Bearer ${otherCustomerToken}`);
+      expect(otherListRes.status).toBe(200);
+      expect(otherListRes.body.data).toHaveLength(0);
+
+      const otherDetailRes = await request(app)
+        .get(`/api/v1/bookings/${ldhBooking.bookingCode}`)
+        .set('Authorization', `Bearer ${otherCustomerToken}`);
+      expect(otherDetailRes.status).toBe(404);
+
+      // Manager scoped to Lang Dai Hoc sees only own cinema bookings and gets 403 for Tan Phu
+      const managerCrossCinema = await request(app)
+        .get(`/api/v1/bookings?cinemaId=${SEED_IDS.cinemas.tanPhu}`)
+        .set('Authorization', `Bearer ${managerLangDaiHocToken}`);
+      expect(managerCrossCinema.status).toBe(403);
+
+      const managerTpFilter = await request(app)
+        .get(`/api/v1/bookings?bookingCode=${tpBooking.bookingCode}`)
+        .set('Authorization', `Bearer ${managerLangDaiHocToken}`);
+      expect(managerTpFilter.status).toBe(200);
+      expect(managerTpFilter.body.data).toHaveLength(0);
+
+      const managerLdhList = await request(app)
+        .get(`/api/v1/bookings?bookingCode=${ldhBooking.bookingCode}`)
+        .set('Authorization', `Bearer ${managerLangDaiHocToken}`);
+      expect(managerLdhList.status).toBe(200);
+      expect(managerLdhList.body.data).toHaveLength(1);
+      expect(managerLdhList.body.data[0].showtime).toEqual(listedLdh.showtime);
+
+      // Admin sees bookings across both cinemas with pageSize=1 pagination and showtime summary
+      const adminPage1 = await request(app)
+        .get('/api/v1/bookings?page=1&pageSize=1&status=pending_payment')
+        .set('Authorization', `Bearer ${adminToken}`);
+      expect(adminPage1.status).toBe(200);
+      expect(adminPage1.body.data).toHaveLength(1);
+      expect(adminPage1.body.pagination.totalItems).toBeGreaterThanOrEqual(2);
+      expect(adminPage1.body.data[0].showtime.movieTitle).toBeTruthy();
+
+      const adminTpFilter = await request(app)
+        .get(
+          `/api/v1/bookings?showtimeId=${TEST_IDS.showtimeTanPhu}&bookingCode=${tpBooking.bookingCode}`,
+        )
+        .set('Authorization', `Bearer ${adminToken}`);
+      expect(adminTpFilter.status).toBe(200);
+      expect(adminTpFilter.body.data).toHaveLength(1);
+      expect(adminTpFilter.body.data[0].showtime).toMatchObject({
+        id: TEST_IDS.showtimeTanPhu,
+        movieId: SEED_IDS.movies.meMin,
+        cinemaId: SEED_IDS.cinemas.tanPhu,
+        screenId: SEED_IDS.screens.tanPhuRoom1,
+        format: '2D',
+        startsAt: '2027-07-16T13:00:00.000Z',
+        endsAt: '2027-07-16T15:15:00.000Z',
+      });
+
+      // Public lookup includes showtime summary while masking PII and hiding QR
+      const lookupRes = await request(app)
+        .post('/api/v1/bookings/lookup')
+        .send({ bookingCode: ldhBooking.bookingCode });
+      expect(lookupRes.status).toBe(200);
+      expect(lookupRes.body.showtime).toEqual(listedLdh.showtime);
+      expect(lookupRes.body.canManage).toBe(false);
+      expect(lookupRes.body.seats[0].ticketQrCode).toBeNull();
     });
   },
 );

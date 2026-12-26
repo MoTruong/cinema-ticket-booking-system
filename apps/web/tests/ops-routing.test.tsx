@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '@/contexts/auth-context';
@@ -45,9 +45,28 @@ describe('Ops routing, layout, and role scope', () => {
     resetAuthSessionForTests();
     queryClient.clear();
     queryClient.setDefaultOptions({ queries: { retry: false } });
-    vi.spyOn(apiClient, 'get').mockResolvedValue([
-      { id: '22222222-2222-4222-8222-222222222222', name: 'Aura Làng Đại Học' },
-    ]);
+    vi.spyOn(apiClient, 'get').mockImplementation(async (path) => {
+      if (path === '/showtimes/st-123') {
+        return {
+          id: 'st-123',
+          cinemaId: '22222222-2222-4222-8222-222222222222',
+          movieTitle: 'Phim A',
+          cinemaName: 'Aura Làng Đại Học',
+          screenName: 'Phòng 1',
+          startsAt: '2026-12-23T12:00:00.000Z',
+          status: 'on_sale',
+        } as never;
+      }
+      if (path.startsWith('/showtimes/st-123/attendees?')) {
+        return {
+          showtimeId: 'st-123',
+          summary: { totalValidTickets: 0, checkedInCount: 0, notCheckedInCount: 0 },
+          data: [],
+          pagination: { page: 1, pageSize: 5, totalItems: 0, totalPages: 0 },
+        } as never;
+      }
+      return { id: '22222222-2222-4222-8222-222222222222', name: 'Aura Làng Đại Học' } as never;
+    });
   });
 
   afterEach(() => {
@@ -95,9 +114,11 @@ describe('Ops routing, layout, and role scope', () => {
   it('supports deep URL reload for staff, manager, and admin inside OpsLayout', async () => {
     setAuthenticatedSession('tok-staff', makeUser('staff'));
     renderAtPath('/staff/showtimes/st-123/attendees');
-    expect(await screen.findByRole('heading', { name: 'Danh sách khán giả' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Khán giả · Phim A' })).toBeTruthy();
     expect(screen.getByText('staff')).toBeTruthy();
-    expect(await screen.findByText('Cụm rạp: Aura Làng Đại Học')).toBeTruthy();
+    expect((await screen.findByTestId('ops-scope-badge')).textContent).toBe(
+      'Cụm rạp: Aura Làng Đại Học',
+    );
     expect(screen.queryByText('Quản lý suất chiếu')).toBeNull();
 
     cleanup();
@@ -110,13 +131,20 @@ describe('Ops routing, layout, and role scope', () => {
 
     cleanup();
     setAuthenticatedSession('tok-admin', makeUser('admin'));
+    // the rooms page reads a cinema object and a screens list, not the cinema list mocked above
+    vi.mocked(apiClient.get).mockImplementation(
+      async (path: string) =>
+        (path.endsWith('/screens')
+          ? []
+          : { id: 'c-1', name: 'Aura Làng Đại Học', address: '' }) as never,
+    );
     renderAtPath('/admin/cinemas/c-1/rooms');
     expect(await screen.findByRole('heading', { name: 'Phòng chiếu & Sơ đồ ghế' })).toBeTruthy();
     expect(screen.getByText('admin')).toBeTruthy();
     expect(screen.getAllByText('Phạm vi: Toàn chuỗi rạp').length).toBeGreaterThan(0);
   });
 
-  it('loads real UsersPage on /admin/users for admin, rejects manager with 403, and resolves paginated cinema scope for staff', async () => {
+  it('loads real UsersPage on /admin/users for admin, rejects manager with 403, and resolves assigned cinema scope for staff', async () => {
     const ASSIGNED_CINEMA_ID = '33333333-3333-4333-8333-333333333333';
     vi.spyOn(apiClient, 'get').mockImplementation(async (path: string) => {
       if (path.startsWith('/users')) {
@@ -124,6 +152,9 @@ describe('Ops routing, layout, and role scope', () => {
           data: [],
           pagination: { page: 1, pageSize: 5, totalItems: 0, totalPages: 0 },
         };
+      }
+      if (path === `/cinemas/${ASSIGNED_CINEMA_ID}`) {
+        return { id: ASSIGNED_CINEMA_ID, name: 'Aura Tân Phú' };
       }
       if (path.startsWith('/cinemas')) {
         return {
@@ -147,6 +178,8 @@ describe('Ops routing, layout, and role scope', () => {
     queryClient.clear();
     setAuthenticatedSession('tok-staff', makeUser('staff', ASSIGNED_CINEMA_ID));
     renderAtPath('/staff/check-in');
-    expect(await screen.findByText('Cụm rạp: Aura Tân Phú')).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getByTestId('ops-scope-badge').textContent).toBe('Cụm rạp: Aura Tân Phú');
+    });
   });
 });

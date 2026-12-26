@@ -36,6 +36,7 @@ import {
   MovieAutocompleteQuerySchema,
   MovieListQuerySchema,
   MovieSchema,
+  OccupancyReportQuerySchema,
   OccupancyReportResponseSchema,
   PaginatedAdminUsersResponseSchema,
   PaginatedBookingsResponseSchema,
@@ -1087,7 +1088,7 @@ export function createOpenApiRegistry(): OpenAPIRegistry {
     tags: ['Bookings'],
     summary: 'List bookings (Customer history or Staff/Manager/Admin scoped)',
     description:
-      'Customers receive only their own bookings; staff/manager receive bookings for their assigned cinema.',
+      'Customers receive only their own bookings; staff/manager receive bookings for their assigned cinema. Each booking includes its embedded showtime summary (movieTitle, cinemaName, screenName, format, startsAt, endsAt).',
     security: BEARER_SECURITY,
     request: {
       query: BookingListQuerySchema,
@@ -1110,7 +1111,7 @@ export function createOpenApiRegistry(): OpenAPIRegistry {
     tags: ['Bookings'],
     summary: 'Look up booking with masked PII and gated QR access (Guest)',
     description:
-      'Look up a booking by bookingCode with always-masked customer PII. Passing bookingCode alone returns canManage: false with ticketQrCode: null for every seat. Supplying a valid guestManageToken (checkout session token or unexpired confirmation email token for a guest booking) returns canManage: true and reveals opaque per-seat ticketQrCode values only when the booking and seat status are confirmed. Invalid/expired tokens or tokens supplied for member-owned bookings return 404.',
+      'Look up a booking by bookingCode with always-masked customer PII and embedded showtime summary (movieTitle, cinemaName, screenName, format, startsAt, endsAt). Passing bookingCode alone returns canManage: false with ticketQrCode: null for every seat. Supplying a valid guestManageToken (checkout session token or unexpired confirmation email token for a guest booking) returns canManage: true and reveals opaque per-seat ticketQrCode values only when the booking and seat status are confirmed. Invalid/expired tokens or tokens supplied for member-owned bookings return 404.',
     security: PUBLIC_SECURITY,
     request: {
       body: { required: true, content: jsonContent(PublicBookingLookupRequestSchema) },
@@ -1133,7 +1134,7 @@ export function createOpenApiRegistry(): OpenAPIRegistry {
     tags: ['Bookings'],
     summary: 'Get booking details by code (Owner or Scoped Ops)',
     description:
-      'Retrieve full booking details; returns 404 when accessed by a non-owner to prevent IDOR.',
+      'Retrieve full booking details including its embedded showtime summary (movieTitle, cinemaName, screenName, format, startsAt, endsAt); returns 404 when accessed by a non-owner to prevent IDOR.',
     security: BEARER_SECURITY,
     request: {
       params: z.object({ bookingCode: BookingCodeSchema }),
@@ -1233,10 +1234,11 @@ export function createOpenApiRegistry(): OpenAPIRegistry {
     operationId: 'getOccupancyReport',
     tags: ['Reports'],
     summary: 'Get showtime seat occupancy report (Manager/Admin)',
-    description: 'Compute seat occupancy rates across showtimes within the requested date range.',
+    description:
+      'Compute capacity-weighted seat occupancy rates across eligible showtimes (on_sale, started, completed), including zero-ticket showtimes, within the requested Vietnam date range.',
     security: BEARER_SECURITY,
     request: {
-      query: ReportQuerySchema,
+      query: OccupancyReportQuerySchema,
     },
     responses: {
       200: {
