@@ -186,6 +186,7 @@ export function Component() {
     () => [
       {
         header: 'Phim',
+        className: 'w-[34%]',
         render: (movie) => (
           <div>
             <p className="font-medium">{movie.title}</p>
@@ -197,15 +198,18 @@ export function Component() {
       },
       {
         header: 'Thể loại',
+        className: 'w-[26%]',
         render: (movie) =>
           movie.genres.length > 0 ? movie.genres.map((g) => g.name).join(', ') : '—',
       },
       {
         header: 'Khởi chiếu',
+        className: 'w-[14%]',
         render: (movie) => formatVnDate(movie.releaseDate),
       },
       {
         header: 'Trạng thái',
+        className: 'w-[16%]',
         render: (movie) => {
           const meta = MOVIE_STATUS_META[movie.status];
           return <StatusBadge tone={meta.tone}>{meta.label}</StatusBadge>;
@@ -213,6 +217,7 @@ export function Component() {
       },
       {
         header: 'Thao tác',
+        className: 'w-[10%]',
         render: (movie) => (
           <Button type="button" variant="outline" size="sm" onClick={() => setEditingMovie(movie)}>
             Sửa

@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   CreateConcessionItemRequest,
   CreateGenreRequest,
@@ -43,6 +43,7 @@ export function useAdminMoviesQuery(params: AdminMoviesParams) {
   return useQuery({
     queryKey: adminCatalogKeys.movies(params),
     queryFn: () => adminCatalogApi.listMovies(params),
+    placeholderData: keepPreviousData,
   });
 }
 

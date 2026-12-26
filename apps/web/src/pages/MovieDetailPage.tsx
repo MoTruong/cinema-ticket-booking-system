@@ -176,27 +176,78 @@ export function MovieDetailView(props: MovieDetailViewProps) {
   }
 
   const sectionHeading = 'border-brand border-l-4 pl-3 text-2xl font-bold text-gray-900';
+  const youtubeEmbedUrl = (() => {
+    const raw = movie.trailerUrl;
+    if (!raw) return null;
+    try {
+      const url = new URL(raw);
+      if (url.hostname.includes('youtube.com')) {
+        const id = url.searchParams.get('v');
+        if (id) return `https://www.youtube.com/embed/${id}`;
+        if (url.pathname.startsWith('/embed/')) return raw;
+      }
+      if (url.hostname === 'youtu.be') {
+        const id = url.pathname.slice(1);
+        if (id) return `https://www.youtube.com/embed/${id}`;
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  })();
 
   return (
     <div>
-      {/* shortcut: no trailerUrl in the catalog / MovieSchema yet; embed the video here once the API exposes one */}
       <section
         aria-label={`Trailer phim ${movie.title}`}
         className="relative grid aspect-video max-h-[75vh] w-full place-items-center overflow-hidden rounded-2xl bg-black"
       >
-        {movie.posterUrl && (
-          <img
-            src={movie.posterUrl}
-            alt=""
-            className="absolute inset-0 h-full w-full object-cover opacity-40 blur-sm"
+        {youtubeEmbedUrl ? (
+          <iframe
+            src={youtubeEmbedUrl}
+            title={`Trailer phim ${movie.title}`}
+            className="h-full w-full"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            allowFullScreen
           />
+        ) : movie.trailerUrl ? (
+          <>
+            {movie.posterUrl && (
+              <img
+                src={movie.posterUrl}
+                alt=""
+                className="absolute inset-0 h-full w-full object-cover opacity-40 blur-sm"
+              />
+            )}
+            <a
+              href={movie.trailerUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="relative flex flex-col items-center gap-3 text-white hover:opacity-90"
+            >
+              <span className="grid h-16 w-16 place-items-center rounded-full border-2 border-white/80 bg-white/10 md:h-20 md:w-20">
+                <Play className="ml-1 h-8 w-8" aria-hidden />
+              </span>
+              <p className="text-sm font-semibold underline md:text-base">Xem trailer</p>
+            </a>
+          </>
+        ) : (
+          <>
+            {movie.posterUrl && (
+              <img
+                src={movie.posterUrl}
+                alt=""
+                className="absolute inset-0 h-full w-full object-cover opacity-40 blur-sm"
+              />
+            )}
+            <div className="relative flex flex-col items-center gap-3 text-white">
+              <span className="grid h-16 w-16 place-items-center rounded-full border-2 border-white/80 bg-white/10 md:h-20 md:w-20">
+                <Play className="ml-1 h-8 w-8" aria-hidden />
+              </span>
+              <p className="text-sm font-semibold md:text-base">Trailer sắp ra mắt</p>
+            </div>
+          </>
         )}
-        <div className="relative flex flex-col items-center gap-3 text-white">
-          <span className="grid h-16 w-16 place-items-center rounded-full border-2 border-white/80 bg-white/10 md:h-20 md:w-20">
-            <Play className="ml-1 h-8 w-8" aria-hidden />
-          </span>
-          <p className="text-sm font-semibold md:text-base">Trailer sắp ra mắt</p>
-        </div>
       </section>
 
       <div className="mt-6 grid gap-10 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_380px]">
