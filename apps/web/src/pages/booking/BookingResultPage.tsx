@@ -90,19 +90,20 @@ export function BookingResultView({
             <p className="mt-3 break-words text-gray-500 md:text-lg">
               Vé điện tử đã được gửi đến {email || 'email của bạn'}.
             </p>
-            {/* shortcut: always shown; hide behind a dev flag once the real mail provider is wired (S2-15) */}
-            <p className="mt-2 text-sm text-gray-500">
-              Môi trường dev: mở Mailpit tại{' '}
-              <a
-                href="http://localhost:8025"
-                target="_blank"
-                rel="noreferrer"
-                className="text-purple-700 underline"
-              >
-                http://localhost:8025
-              </a>{' '}
-              để xem email vé.
-            </p>
+            {Boolean((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) && (
+              <p className="mt-2 text-sm text-gray-500">
+                Môi trường dev: mở Mailpit tại{' '}
+                <a
+                  href="http://localhost:8025"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-purple-700 underline"
+                >
+                  http://localhost:8025
+                </a>{' '}
+                để xem email vé.
+              </p>
+            )}
           </>
         )}
       </div>

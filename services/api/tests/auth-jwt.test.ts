@@ -183,6 +183,36 @@ describe('@ctbs/api auth config, JWT 15m verification & refresh token rotation',
     });
   });
 
+  it('supports AUTH_COOKIE_SAME_SITE (strict/lax/none) and enforces Secure=true for none', () => {
+    expect(makeTestConfig().cookieSameSite).toBe('strict');
+
+    const laxConfig = makeTestConfig({ AUTH_COOKIE_SAME_SITE: 'lax' });
+    expect(laxConfig.cookieSameSite).toBe('lax');
+    expect(buildRefreshCookieOptions(laxConfig).sameSite).toBe('lax');
+    expect(buildClearRefreshCookieOptions(laxConfig).sameSite).toBe('lax');
+
+    const noneSecureConfig = makeTestConfig({
+      NODE_ENV: 'production',
+      AUTH_COOKIE_SECURE: 'true',
+      AUTH_COOKIE_SAME_SITE: 'none',
+    });
+    expect(noneSecureConfig.cookieSameSite).toBe('none');
+    expect(buildRefreshCookieOptions(noneSecureConfig).sameSite).toBe('none');
+    expect(buildClearRefreshCookieOptions(noneSecureConfig).sameSite).toBe('none');
+
+    expect(() =>
+      makeTestConfig({
+        NODE_ENV: 'development',
+        AUTH_COOKIE_SECURE: 'false',
+        AUTH_COOKIE_SAME_SITE: 'none',
+      }),
+    ).toThrow(/requires AUTH_COOKIE_SECURE=true/);
+
+    expect(() => makeTestConfig({ AUTH_COOKIE_SAME_SITE: 'invalid' })).toThrow(
+      /AUTH_COOKIE_SAME_SITE/,
+    );
+  });
+
   it('rejects unsigned alg=none JWT tokens with 401 AUTH_INVALID_TOKEN', async () => {
     const config = makeTestConfig();
     const header = Buffer.from(JSON.stringify({ alg: 'none', typ: 'JWT' })).toString('base64url');

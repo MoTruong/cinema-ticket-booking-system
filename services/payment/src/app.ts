@@ -10,7 +10,7 @@ import { createPaymentRouter, type PaymentRoutesOptions } from './payments/route
 
 export interface CreateAppOptions {
   env: Pick<PaymentEnv, 'jsonBodyLimit' | 'logLevel'> &
-    Partial<Pick<PaymentEnv, 'checkoutOrigins'>>;
+    Partial<Pick<PaymentEnv, 'checkoutOrigins' | 'trustProxy'>>;
   database: HealthDatabase;
   logger?: Logger;
   registerRoutes?: (app: Express) => void;
@@ -22,6 +22,9 @@ export function createApp(options: CreateAppOptions): Express {
   const logger = options.logger ?? createLogger({ level: options.env.logLevel });
   const app = express();
   app.disable('x-powered-by');
+  if (options.env.trustProxy !== undefined && options.env.trustProxy !== false) {
+    app.set('trust proxy', options.env.trustProxy);
+  }
   app.use(helmet());
   app.use(createHttpLoggerMiddleware(logger));
   app.use('/health', createHealthRouter(options.database));
