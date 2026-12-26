@@ -1,5 +1,6 @@
 import { z } from '../zod.js';
 import {
+  BooleanQuerySchema,
   createPaginatedResponseSchema,
   DayTypeSchema,
   IsoDateSchema,
@@ -51,6 +52,11 @@ export const ShowtimeListQuerySchema = PaginationQuerySchema.extend({
   format: ScreenFormatSchema.optional(),
   timeSlot: TimeSlotSchema.optional(),
   status: ShowtimeStatusSchema.optional(),
+  upcomingOnly: BooleanQuerySchema.optional().openapi({
+    description:
+      'When true, exclude showtimes whose startsAt is at or before the current server time',
+    example: true,
+  }),
   sortBy: ShowtimeSortFieldSchema.default('startsAt'),
   sortOrder: SortOrderSchema.default('asc'),
 });
