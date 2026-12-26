@@ -1,4 +1,9 @@
-import { RevenueReportResponseSchema, type ReportQuery } from '@ctbs/shared';
+import {
+  OccupancyReportResponseSchema,
+  RevenueReportResponseSchema,
+  type OccupancyReportQuery,
+  type ReportQuery,
+} from '@ctbs/shared';
 import knex, { type Knex } from 'knex';
 import request from 'supertest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -62,6 +67,10 @@ const TEST_IDS = {
   managerCinemaA: '10000000-0000-4000-8000-000000000004',
   cinemaA: '20000000-0000-4000-8000-000000000001',
   cinemaB: '20000000-0000-4000-8000-000000000002',
+  screen1A: '40000000-0000-4000-8000-000000000001',
+  screen1B: '40000000-0000-4000-8000-000000000002',
+  showtime1: '30000000-0000-4000-8000-000000000001',
+  showtime2: '30000000-0000-4000-8000-000000000002',
   movieA: '50000000-0000-4000-8000-000000000001',
 } as const;
 
@@ -116,6 +125,88 @@ async function issueTokens(authConfig: AuthConfig) {
   };
 }
 
+function setupStubbedApp() {
+  const authConfig = makeAuthConfig();
+  const calls: ReportQuery[] = [];
+  const occupancyCalls: OccupancyReportQuery[] = [];
+  const repo: ReportsRepository = {
+    getRevenueReport: vi.fn(async (query: ReportQuery) => {
+      calls.push(query);
+      return {
+        from: query.from,
+        to: query.to,
+        groupBy: query.groupBy,
+        summary: {
+          totalBookings: 2,
+          totalTicketsSold: 3,
+          totalSeatsRevenueVnd: 395000,
+          totalConcessionsRevenueVnd: 95000,
+          totalRevenueVnd: 490000,
+        },
+        buckets: [
+          {
+            key: '2026-12-20',
+            label: '20/12/2026',
+            bookingsCount: 2,
+            ticketsSold: 3,
+            seatsRevenueVnd: 395000,
+            concessionsRevenueVnd: 95000,
+            totalRevenueVnd: 490000,
+          },
+        ],
+      };
+    }),
+    getOccupancyReport: vi.fn(async (query: OccupancyReportQuery) => {
+      occupancyCalls.push(query);
+      return {
+        from: query.from,
+        to: query.to,
+        totalShowtimes: 2,
+        totalSeats: 30,
+        totalSoldSeats: 3,
+        averageOccupancyRate: 10,
+        items: [
+          {
+            showtimeId: TEST_IDS.showtime1,
+            cinemaId: query.cinemaId ?? TEST_IDS.cinemaA,
+            cinemaName: 'AURA Làng Đại Học',
+            screenId: TEST_IDS.screen1A,
+            screenName: 'Phòng 01',
+            movieId: query.movieId ?? TEST_IDS.movieA,
+            movieTitle: 'Hành Trình Ngân Hà',
+            startsAt: '2026-12-20T07:00:00.000Z',
+            totalSeats: 10,
+            soldSeats: 1,
+            occupancyRate: 10,
+          },
+          {
+            showtimeId: TEST_IDS.showtime2,
+            cinemaId: query.cinemaId ?? TEST_IDS.cinemaA,
+            cinemaName: 'AURA Làng Đại Học',
+            screenId: TEST_IDS.screen1B,
+            screenName: 'Phòng 02',
+            movieId: query.movieId ?? TEST_IDS.movieA,
+            movieTitle: 'Hành Trình Ngân Hà',
+            startsAt: '2026-12-20T12:00:00.000Z',
+            totalSeats: 20,
+            soldSeats: 2,
+            occupancyRate: 10,
+          },
+        ],
+      };
+    }),
+  };
+
+  const app = createApp({
+    env: createTestEnv(),
+    logger: createLogger({ level: 'silent' }),
+    authConfig,
+    reportsRepo: repo,
+  });
+
+  return { app, authConfig, repo, calls, occupancyCalls };
+}
+
 describe('GET /api/v1/reports/revenue (Supertest + RBAC + Scope + CTE SQL)', () => {
   const cleanups: Array<() => Promise<void>> = [];
 
@@ -127,48 +218,6 @@ describe('GET /api/v1/reports/revenue (Supertest + RBAC + Scope + CTE SQL)', () 
       }
     }
   });
-
-  function setupStubbedApp() {
-    const authConfig = makeAuthConfig();
-    const calls: ReportQuery[] = [];
-    const repo: ReportsRepository = {
-      getRevenueReport: vi.fn(async (query: ReportQuery) => {
-        calls.push(query);
-        return {
-          from: query.from,
-          to: query.to,
-          groupBy: query.groupBy,
-          summary: {
-            totalBookings: 2,
-            totalTicketsSold: 3,
-            totalSeatsRevenueVnd: 395000,
-            totalConcessionsRevenueVnd: 95000,
-            totalRevenueVnd: 490000,
-          },
-          buckets: [
-            {
-              key: '2026-12-20',
-              label: '20/12/2026',
-              bookingsCount: 2,
-              ticketsSold: 3,
-              seatsRevenueVnd: 395000,
-              concessionsRevenueVnd: 95000,
-              totalRevenueVnd: 490000,
-            },
-          ],
-        };
-      }),
-    };
-
-    const app = createApp({
-      env: createTestEnv(),
-      logger: createLogger({ level: 'silent' }),
-      authConfig,
-      reportsRepo: repo,
-    });
-
-    return { app, authConfig, repo, calls };
-  }
 
   it('rejects unauthenticated (401), malformed/expired (401), and customer/staff (403) with no-store', async () => {
     const { app, authConfig, calls } = setupStubbedApp();
@@ -421,5 +470,245 @@ describe('GET /api/v1/reports/revenue (Supertest + RBAC + Scope + CTE SQL)', () 
     expect(sql).toContain('"b"."cinema_id" = $4');
     expect(sql).toContain('"s"."cinema_id" = $5');
     expect(queries[0]!.values.slice(3, 5)).toEqual([TEST_IDS.cinemaB, TEST_IDS.cinemaB]);
+  });
+});
+
+describe('GET /api/v1/reports/occupancy (Supertest + RBAC + Scope + CTE SQL)', () => {
+  const cleanups: Array<() => Promise<void>> = [];
+
+  afterEach(async () => {
+    while (cleanups.length > 0) {
+      const fn = cleanups.pop();
+      if (fn) {
+        await fn();
+      }
+    }
+  });
+
+  it('rejects unauthenticated (401), malformed/expired (401), and customer/staff (403) with no-store', async () => {
+    const { app, authConfig, occupancyCalls } = setupStubbedApp();
+    const tokens = await issueTokens(authConfig);
+    const url = '/api/v1/reports/occupancy?from=2026-12-20&to=2026-12-20';
+
+    const missingRes = await request(app).get(url);
+    expect(missingRes.status).toBe(401);
+    expect(missingRes.body.error.code).toBe('AUTH_MISSING_TOKEN');
+    expect(missingRes.headers['cache-control']).toBe('no-store');
+
+    const malformedRes = await request(app).get(url).set('Authorization', 'Bearer bad-token');
+    expect(malformedRes.status).toBe(401);
+    expect(malformedRes.body.error.code).toBe('AUTH_INVALID_TOKEN');
+    expect(malformedRes.headers['cache-control']).toBe('no-store');
+
+    const expiredRes = await request(app).get(url).set('Authorization', `Bearer ${tokens.expired}`);
+    expect(expiredRes.status).toBe(401);
+    expect(expiredRes.body.error.code).toBe('AUTH_TOKEN_EXPIRED');
+    expect(expiredRes.headers['cache-control']).toBe('no-store');
+
+    for (const forbiddenToken of [tokens.customer, tokens.staff]) {
+      const forbiddenRes = await request(app)
+        .get(url)
+        .set('Authorization', `Bearer ${forbiddenToken}`);
+      expect(forbiddenRes.status).toBe(403);
+      expect(forbiddenRes.body.error.code).toBe('AUTH_FORBIDDEN_ROLE');
+      expect(forbiddenRes.headers['cache-control']).toBe('no-store');
+    }
+
+    expect(occupancyCalls).toHaveLength(0);
+  });
+
+  it('enforces manager cinema scope and ignores GET body cinemaId spoofing', async () => {
+    const { app, authConfig, occupancyCalls } = setupStubbedApp();
+    const tokens = await issueTokens(authConfig);
+
+    const defaultScopeRes = await request(app)
+      .get('/api/v1/reports/occupancy?from=2026-12-20&to=2026-12-20')
+      .set('Authorization', `Bearer ${tokens.manager}`);
+    expect(defaultScopeRes.status).toBe(200);
+    expect(defaultScopeRes.headers['cache-control']).toBe('no-store');
+    expect(occupancyCalls[0]).toEqual({
+      from: '2026-12-20',
+      to: '2026-12-20',
+      cinemaId: TEST_IDS.cinemaA,
+    });
+
+    const matchingRes = await request(app)
+      .get(`/api/v1/reports/occupancy?from=2026-12-20&to=2026-12-20&cinemaId=${TEST_IDS.cinemaA}`)
+      .set('Authorization', `Bearer ${tokens.manager}`);
+    expect(matchingRes.status).toBe(200);
+
+    const crossCinemaRes = await request(app)
+      .get(`/api/v1/reports/occupancy?from=2026-12-20&to=2026-12-20&cinemaId=${TEST_IDS.cinemaB}`)
+      .set('Authorization', `Bearer ${tokens.manager}`);
+    expect(crossCinemaRes.status).toBe(403);
+    expect(crossCinemaRes.body.error.code).toBe('AUTH_CINEMA_SCOPE_FORBIDDEN');
+    expect(crossCinemaRes.headers['cache-control']).toBe('no-store');
+
+    const bodySpoofRes = await request(app)
+      .get('/api/v1/reports/occupancy?from=2026-12-20&to=2026-12-20')
+      .set('Authorization', `Bearer ${tokens.admin}`)
+      .send({ cinemaId: 'not-a-uuid' });
+    expect(bodySpoofRes.status).toBe(200);
+    expect(occupancyCalls[2]).toEqual({
+      from: '2026-12-20',
+      to: '2026-12-20',
+    });
+    expect(occupancyCalls).toHaveLength(3);
+  });
+
+  it('allows admin chain-wide or filtered queries, strips groupBy, and validates query parameters (400)', async () => {
+    const { app, authConfig, occupancyCalls } = setupStubbedApp();
+    const tokens = await issueTokens(authConfig);
+
+    const chainWideRes = await request(app)
+      .get('/api/v1/reports/occupancy?from=2026-12-01&to=2026-12-31&groupBy=day')
+      .set('Authorization', `Bearer ${tokens.admin}`);
+    expect(chainWideRes.status).toBe(200);
+    expect(OccupancyReportResponseSchema.parse(chainWideRes.body)).toBeTruthy();
+    expect(occupancyCalls[0]).toEqual({
+      from: '2026-12-01',
+      to: '2026-12-31',
+    });
+
+    const filteredRes = await request(app)
+      .get(
+        `/api/v1/reports/occupancy?from=2026-12-01&to=2026-12-31&cinemaId=${TEST_IDS.cinemaB}&movieId=${TEST_IDS.movieA}`,
+      )
+      .set('Authorization', `Bearer ${tokens.admin}`);
+    expect(filteredRes.status).toBe(200);
+    expect(occupancyCalls[1]).toEqual({
+      from: '2026-12-01',
+      to: '2026-12-31',
+      cinemaId: TEST_IDS.cinemaB,
+      movieId: TEST_IDS.movieA,
+    });
+
+    const badQueries = [
+      '/api/v1/reports/occupancy',
+      '/api/v1/reports/occupancy?from=2026-12-20',
+      '/api/v1/reports/occupancy?from=2026-12-21&to=2026-12-20',
+      '/api/v1/reports/occupancy?from=20/12/2026&to=2026-12-20',
+      '/api/v1/reports/occupancy?from=2026-12-20&to=2026-12-20&cinemaId=not-a-uuid',
+      '/api/v1/reports/occupancy?from=2026-12-20&to=2026-12-20&movieId=not-a-uuid',
+    ];
+
+    for (const badUrl of badQueries) {
+      const res = await request(app).get(badUrl).set('Authorization', `Bearer ${tokens.admin}`);
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe('VALIDATION_ERROR');
+      expect(res.headers['cache-control']).toBe('no-store');
+    }
+  });
+
+  it('builds 3-CTE SQL with left joins for zero-ticket showtimes and computes capacity-weighted rate', async () => {
+    const authConfig = makeAuthConfig();
+    const { db, queries } = createMockPgKnex(() => [
+      {
+        showtime_id: TEST_IDS.showtime1,
+        cinema_id: TEST_IDS.cinemaA,
+        cinema_name: 'AURA Làng Đại Học',
+        screen_id: TEST_IDS.screen1A,
+        screen_name: 'Phòng 01',
+        movie_id: TEST_IDS.movieA,
+        movie_title: 'Hành Trình Ngân Hà',
+        starts_at: '2026-12-20T07:00:00.000Z',
+        total_seats: '10',
+        sold_seats: '0',
+      },
+      {
+        showtime_id: TEST_IDS.showtime2,
+        cinema_id: TEST_IDS.cinemaA,
+        cinema_name: 'AURA Làng Đại Học',
+        screen_id: TEST_IDS.screen1B,
+        screen_name: 'Phòng 02',
+        movie_id: TEST_IDS.movieA,
+        movie_title: 'Hành Trình Ngân Hà',
+        starts_at: '2026-12-20T12:00:00.000Z',
+        total_seats: '20',
+        sold_seats: '2',
+      },
+    ]);
+    cleanups.push(() => db.destroy());
+
+    const app = createApp({
+      env: createTestEnv(),
+      logger: createLogger({ level: 'silent' }),
+      database: db,
+      authConfig,
+    });
+    const tokens = await issueTokens(authConfig);
+
+    const res = await request(app)
+      .get(
+        `/api/v1/reports/occupancy?from=2026-12-20&to=2026-12-21&cinemaId=${TEST_IDS.cinemaA}&movieId=${TEST_IDS.movieA}`,
+      )
+      .set('Authorization', `Bearer ${tokens.admin}`);
+
+    expect(res.status).toBe(200);
+    const parsed = OccupancyReportResponseSchema.parse(res.body);
+    expect(parsed).toEqual({
+      from: '2026-12-20',
+      to: '2026-12-21',
+      totalShowtimes: 2,
+      totalSeats: 30,
+      totalSoldSeats: 2,
+      averageOccupancyRate: 6.67,
+      items: [
+        {
+          showtimeId: TEST_IDS.showtime1,
+          cinemaId: TEST_IDS.cinemaA,
+          cinemaName: 'AURA Làng Đại Học',
+          screenId: TEST_IDS.screen1A,
+          screenName: 'Phòng 01',
+          movieId: TEST_IDS.movieA,
+          movieTitle: 'Hành Trình Ngân Hà',
+          startsAt: '2026-12-20T07:00:00.000Z',
+          totalSeats: 10,
+          soldSeats: 0,
+          occupancyRate: 0,
+        },
+        {
+          showtimeId: TEST_IDS.showtime2,
+          cinemaId: TEST_IDS.cinemaA,
+          cinemaName: 'AURA Làng Đại Học',
+          screenId: TEST_IDS.screen1B,
+          screenName: 'Phòng 02',
+          movieId: TEST_IDS.movieA,
+          movieTitle: 'Hành Trình Ngân Hà',
+          startsAt: '2026-12-20T12:00:00.000Z',
+          totalSeats: 20,
+          soldSeats: 2,
+          occupancyRate: 10,
+        },
+      ],
+    });
+
+    expect(queries).toHaveLength(1);
+    const q = queries[0]!;
+    const sql = q.text.toLowerCase();
+    expect(sql).toContain('"filtered_showtimes" as');
+    expect(sql).toContain('"screen_capacities" as');
+    expect(sql).toContain('"sold_seat_counts" as');
+    expect(sql).toContain('left join "screen_capacities" as "cap"');
+    expect(sql).toContain('left join "sold_seat_counts" as "ssc"');
+    expect(sql).toContain('"s"."status" in ($1, $2, $3)');
+    expect(sql).toContain('"s"."cinema_id" = $6');
+    expect(sql).toContain('"s"."movie_id" = $7');
+    expect(sql).toContain('"st"."is_active" = $8');
+    expect(sql).toContain('"b"."status" = $9');
+    expect(sql).toContain('"bs"."status" = $10');
+    expect(sql).toContain('order by "fs"."starts_at" asc, "fs"."showtime_id" asc');
+    expect(q.values).toEqual([
+      'on_sale',
+      'started',
+      'completed',
+      '2026-12-19T17:00:00.000Z',
+      '2026-12-21T17:00:00.000Z',
+      TEST_IDS.cinemaA,
+      TEST_IDS.movieA,
+      true,
+      'confirmed',
+      'confirmed',
+    ]);
   });
 });

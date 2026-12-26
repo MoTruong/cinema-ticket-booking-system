@@ -6,7 +6,11 @@ import type { NotificationLogStore } from './log-store.js';
 import { createHttpLogger, createLogger, NOTIFICATION_SERVICE_NAME } from './logger.js';
 import type { SendMailInput } from './mail.js';
 import { requireServiceToken, type createServiceTokenVerifier } from './service-auth.js';
-import { renderNotificationEmail, sendNotificationBodySchema } from './templates.js';
+import {
+  NotificationTemplateError,
+  renderNotificationEmail,
+  sendNotificationBodySchema,
+} from './templates.js';
 
 export const NOTIFICATION_SEND_SCOPE = 'notification:send';
 
@@ -59,7 +63,21 @@ export function createApp({
           }
 
           const input = parsed.data;
-          const rendered = await renderNotificationEmail(input);
+          let rendered;
+          try {
+            rendered = await renderNotificationEmail(input);
+          } catch (templateErr) {
+            if (templateErr instanceof NotificationTemplateError) {
+              res.status(templateErr.statusCode).json({
+                error: {
+                  code: templateErr.code,
+                  message: templateErr.message,
+                },
+              });
+              return;
+            }
+            throw templateErr;
+          }
           const requestId = typeof req.id === 'string' ? req.id : undefined;
 
           const notificationId = logStore

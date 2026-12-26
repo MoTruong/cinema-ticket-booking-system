@@ -9,6 +9,7 @@ import {
   CheckInTicketResponseSchema,
   CreateBookingRequestSchema,
   HoldSeatsRequestSchema,
+  OccupancyReportQuerySchema,
   OccupancyReportResponseSchema,
   PublicBookingLookupRequestSchema,
   PublicBookingLookupResponseSchema,
@@ -327,6 +328,55 @@ describe('Bookings and Reports schemas', () => {
     ).toBe(false);
   });
 
+  it('validates OccupancyReportQuerySchema filters and strips groupBy', () => {
+    const minimal = OccupancyReportQuerySchema.parse({
+      from: '2026-12-01',
+      to: '2026-12-31',
+    });
+    expect(minimal).toEqual({
+      from: '2026-12-01',
+      to: '2026-12-31',
+    });
+
+    const fullWithExtraGroupBy = OccupancyReportQuerySchema.parse({
+      from: '2026-12-01',
+      to: '2026-12-31',
+      cinemaId: UUID_1,
+      movieId: UUID_2,
+      groupBy: 'day',
+    });
+    expect(fullWithExtraGroupBy).toEqual({
+      from: '2026-12-01',
+      to: '2026-12-31',
+      cinemaId: UUID_1,
+      movieId: UUID_2,
+    });
+    expect('groupBy' in fullWithExtraGroupBy).toBe(false);
+
+    expect(
+      OccupancyReportQuerySchema.safeParse({
+        from: '2026-12-20',
+        to: '2026-12-01',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      OccupancyReportQuerySchema.safeParse({
+        from: '2026-12-01',
+        to: '2026-12-31',
+        cinemaId: 'not-a-uuid',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      OccupancyReportQuerySchema.safeParse({
+        from: '2026-12-01',
+        to: '2026-12-31',
+        movieId: 'not-a-uuid',
+      }).success,
+    ).toBe(false);
+  });
+
   it('validates RevenueReportResponseSchema and OccupancyReportResponseSchema boundaries', () => {
     expect(
       RevenueReportResponseSchema.safeParse({
@@ -388,8 +438,109 @@ describe('Bookings and Reports schemas', () => {
       OccupancyReportResponseSchema.safeParse({
         from: '2026-12-01',
         to: '2026-12-31',
+        totalShowtimes: 2,
+        totalSeats: 30,
+        totalSoldSeats: 3,
+        averageOccupancyRate: 10,
+        items: [
+          {
+            showtimeId: UUID_1,
+            cinemaId: UUID_2,
+            cinemaName: 'AURA Lang Dai Hoc',
+            screenId: UUID_3,
+            screenName: 'Phong 01',
+            movieId: UUID_1,
+            movieTitle: 'Hanh Trinh Ngan Ha',
+            startsAt: NOW_ISO,
+            totalSeats: 10,
+            soldSeats: 1,
+            occupancyRate: 10,
+          },
+          {
+            showtimeId: UUID_2,
+            cinemaId: UUID_2,
+            cinemaName: 'AURA Lang Dai Hoc',
+            screenId: UUID_1,
+            screenName: 'Phong 02',
+            movieId: UUID_1,
+            movieTitle: 'Hanh Trinh Ngan Ha',
+            startsAt: NOW_ISO,
+            totalSeats: 20,
+            soldSeats: 2,
+            occupancyRate: 10,
+          },
+        ],
+      }).success,
+    ).toBe(true);
+
+    expect(
+      OccupancyReportResponseSchema.safeParse({
+        from: '2026-12-01',
+        to: '2026-12-31',
+        totalShowtimes: 0,
+        totalSeats: 0,
+        totalSoldSeats: 0,
+        averageOccupancyRate: 0,
+        items: [],
+      }).success,
+    ).toBe(true);
+
+    expect(
+      OccupancyReportResponseSchema.safeParse({
+        from: '2026-12-01',
+        to: '2026-12-31',
+        totalShowtimes: 0,
+        totalSeats: 0,
+        totalSoldSeats: 0,
         averageOccupancyRate: 120,
         items: [],
+      }).success,
+    ).toBe(false);
+
+    expect(
+      OccupancyReportResponseSchema.safeParse({
+        from: '2026-12-01',
+        to: '2026-12-31',
+        averageOccupancyRate: 10,
+        items: [],
+      }).success,
+    ).toBe(false);
+
+    expect(
+      OccupancyReportResponseSchema.safeParse({
+        from: '2026-12-01',
+        to: '2026-12-31',
+        totalShowtimes: -1,
+        totalSeats: 0,
+        totalSoldSeats: 0,
+        averageOccupancyRate: 0,
+        items: [],
+      }).success,
+    ).toBe(false);
+
+    expect(
+      OccupancyReportResponseSchema.safeParse({
+        from: '2026-12-01',
+        to: '2026-12-31',
+        totalShowtimes: 1,
+        totalSeats: 10,
+        totalSoldSeats: 1,
+        averageOccupancyRate: 10,
+        items: [
+          {
+            showtimeId: UUID_1,
+            cinemaId: UUID_2,
+            cinemaName: 'AURA Lang Dai Hoc',
+            screenId: UUID_3,
+            screenName: 'Phong 01',
+            movieId: UUID_1,
+            movieTitle: 'Hanh Trinh Ngan Ha',
+            startsAt: NOW_ISO,
+            totalSeats: 10,
+            soldSeats: 11,
+            occupancyRate: 101,
+          },
+        ],
       }).success,
     ).toBe(false);
   });

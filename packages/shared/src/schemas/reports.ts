@@ -7,12 +7,16 @@ export const ReportGroupBySchema = z.enum(REPORT_GROUP_BY).openapi({
   example: 'day',
 });
 
+const BaseReportFilterShape = {
+  from: IsoDateSchema,
+  to: IsoDateSchema,
+  cinemaId: UuidSchema.optional(),
+  movieId: UuidSchema.optional(),
+};
+
 export const ReportQuerySchema = z
   .object({
-    from: IsoDateSchema,
-    to: IsoDateSchema,
-    cinemaId: UuidSchema.optional(),
-    movieId: UuidSchema.optional(),
+    ...BaseReportFilterShape,
     groupBy: ReportGroupBySchema.default('day'),
   })
   .refine((data) => data.to >= data.from, {
@@ -20,6 +24,14 @@ export const ReportQuerySchema = z
     path: ['to'],
   })
   .openapi('ReportQuery');
+
+export const OccupancyReportQuerySchema = z
+  .object(BaseReportFilterShape)
+  .refine((data) => data.to >= data.from, {
+    message: 'to date must be on or after from date',
+    path: ['to'],
+  })
+  .openapi('OccupancyReportQuery');
 
 export const RevenueReportBucketSchema = z
   .object({
@@ -58,6 +70,8 @@ export const OccupancyReportItemSchema = z
     showtimeId: UuidSchema,
     cinemaId: UuidSchema,
     cinemaName: z.string().min(1).max(150).openapi({ example: 'CGV Vincom Dong Khoi' }),
+    screenId: UuidSchema,
+    screenName: z.string().min(1).max(100).openapi({ example: 'Phong 01' }),
     movieId: UuidSchema,
     movieTitle: z.string().min(1).max(255).openapi({ example: 'Dune: Part Two' }),
     startsAt: IsoDateTimeSchema,
@@ -71,13 +85,17 @@ export const OccupancyReportResponseSchema = z
   .object({
     from: IsoDateSchema,
     to: IsoDateSchema,
-    averageOccupancyRate: z.number().min(0).max(100).openapi({ example: 74.5 }),
+    totalShowtimes: z.number().int().min(0).openapi({ example: 2 }),
+    totalSeats: z.number().int().min(0).openapi({ example: 30 }),
+    totalSoldSeats: z.number().int().min(0).openapi({ example: 3 }),
+    averageOccupancyRate: z.number().min(0).max(100).openapi({ example: 10 }),
     items: z.array(OccupancyReportItemSchema),
   })
   .openapi('OccupancyReportResponse');
 
 export type ReportGroupBy = z.infer<typeof ReportGroupBySchema>;
 export type ReportQuery = z.infer<typeof ReportQuerySchema>;
+export type OccupancyReportQuery = z.infer<typeof OccupancyReportQuerySchema>;
 export type RevenueReportBucket = z.infer<typeof RevenueReportBucketSchema>;
 export type RevenueReportSummary = z.infer<typeof RevenueReportSummarySchema>;
 export type RevenueReportResponse = z.infer<typeof RevenueReportResponseSchema>;
