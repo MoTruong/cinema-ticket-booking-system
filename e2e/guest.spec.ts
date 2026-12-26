@@ -103,12 +103,14 @@ test.describe('L4: Guest booking, lookup, masking, and cancellation', () => {
       await expect(freshPage.getByRole('heading', { name: showtime.movieTitle })).toBeVisible();
       await expect(freshPage.getByText(bookingCode).first()).toBeVisible();
       await expect(freshPage.getByText(expectedTotalText).first()).toBeVisible();
-      // Đảm bảo thông tin nhạy cảm bị che và không lộ email/SĐT đầy đủ
-      await expect(freshPage.getByText(/\*\*\*\*/).first()).toBeVisible();
+      // Đảm bảo thông tin nhạy cảm bị che đúng định dạng *** (không khớp chú thích tĩnh ****) và không lộ email/SĐT đầy đủ
+      const ticketCard = freshPage.locator('article');
+      await expect(ticketCard.getByText(/^[a-z0-9]{1,2}\*{3}@/i)).toBeVisible();
+      await expect(ticketCard.getByText(/^\d{3}\*{3}\d{4}$/)).toBeVisible();
       await expect(freshPage.getByText(guest.email)).toHaveCount(0);
       await expect(freshPage.getByText(guest.phone)).toHaveCount(0);
 
-      // Không cho phép hủy trái phép với token giả
+      // Không cho phép hủy trái phép với token giả (404 BOOKING_NOT_FOUND theo IDOR)
       const unauthorizedCancelRes = await fetch(
         `${apiBase}/bookings/${encodeURIComponent(bookingCode)}/cancel`,
         {
@@ -117,7 +119,7 @@ test.describe('L4: Guest booking, lookup, masking, and cancellation', () => {
           body: JSON.stringify({ guestManageToken: 'invalid-guest-token' }),
         },
       );
-      expect([401, 403, 404]).toContain(unauthorizedCancelRes.status);
+      expect(unauthorizedCancelRes.status).toBe(404);
 
       // B. Mở liên kết quản lý từ email để hủy vé hợp lệ
       await freshPage.goto(guestManageUrl);
@@ -141,8 +143,7 @@ test.describe('L4: Guest booking, lookup, masking, and cancellation', () => {
           body: JSON.stringify({ guestManageToken }),
         },
       );
-      expect(duplicateCancelRes.ok).toBe(false);
-      expect([400, 409, 422]).toContain(duplicateCancelRes.status);
+      expect(duplicateCancelRes.status).toBe(409);
 
       // D. Vé đã hủy không còn QR hoạt động trên trang kết quả
       await freshPage.goto(
@@ -200,5 +201,72 @@ test.describe('L4: Guest booking, lookup, masking, and cancellation', () => {
     await page.getByRole('button', { name: /Tiếp tục với mã QR/i }).click();
     await expect(page.getByRole('heading', { name: 'Thanh toán không thành công' })).toBeVisible();
     await expect(page).not.toHaveURL(/\/bookings\/result\//);
+  });
+
+  test('cancels booking at payment step, releases seat, and renders ticket unusable', async ({
+    page,
+  }) => {
+    const discovery = await findBookableShowtime({ minAvailableStandard: 1 });
+    const { showtime, availableStandard } = discovery;
+    const seat = availableStandard[0]!;
+    const guest = createGuestContact();
+    const apiBase = getApiBaseUrl();
+
+    await page.goto(`/booking/${showtime.id}/seats`);
+    await page.locator(`[data-seat-id="${seat.seatCode}"]`).click();
+    await page.getByRole('button', { name: 'Xác nhận chỗ ngồi' }).click();
+    await expect(page).toHaveURL(new RegExp(`/booking/${showtime.id}/combos$`));
+
+    await page.getByRole('button', { name: 'Bỏ qua chọn bắp nước' }).click();
+    await expect(page).toHaveURL(new RegExp(`/booking/${showtime.id}/checkout$`));
+
+    await page.getByLabel(/^Họ và tên/).fill(guest.fullName);
+    await page.getByLabel(/^Số điện thoại/).fill(guest.phone);
+    await page.getByLabel(/^Email/).fill(guest.email);
+    await page.getByRole('checkbox').check();
+    await page.getByRole('button', { name: /Tiếp tục thanh toán/i }).click();
+    await expect(page).toHaveURL(new RegExp(`/booking/${showtime.id}/payment$`));
+
+    const bookingCodeLocator = page.getByText(/^CNM-[A-Z0-9]+$/).first();
+    await expect(bookingCodeLocator).toBeVisible();
+    const bookingCode = (await bookingCodeLocator.textContent())!.trim();
+
+    // Gửi outcome: 'CANCELLED' tới payment service thật để kiểm tra hủy ở bước thanh toán
+    await page.route('**/checkout', async (route) => {
+      if (route.request().method() === 'POST') {
+        await route.continue({
+          postData: JSON.stringify({ outcome: 'CANCELLED' }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+    await page.getByRole('button', { name: /Tiếp tục với mã QR/i }).click();
+    await expect(page.getByRole('heading', { name: 'Thanh toán không thành công' })).toBeVisible();
+    await expect(page).not.toHaveURL(/\/bookings\/result\//);
+
+    // Ghế được giải phóng trở lại trạng thái available sau webhook payment.cancelled
+    await expect
+      .poll(async () => {
+        const seatsRes = await fetch(
+          `${apiBase}/showtimes/${encodeURIComponent(showtime.id)}/seats`,
+        );
+        if (!seatsRes.ok) return null;
+        const seatsJson = (await seatsRes.json()) as {
+          seats?: Array<{ seatCode: string; status: string }>;
+        };
+        return seatsJson.seats?.find((s) => s.seatCode === seat.seatCode)?.status ?? null;
+      })
+      .toBe('available');
+
+    // Vé bị hủy không còn dùng được (tra cứu hiển thị Đã hủy, trang kết quả không có QR)
+    await page.goto('/tickets/lookup');
+    await page.getByLabel('Mã đặt chỗ').fill(bookingCode);
+    await page.getByRole('button', { name: 'Tra cứu' }).click();
+    await expect(page.getByText('Đã hủy').first()).toBeVisible();
+
+    await page.goto(`/bookings/result/${bookingCode}`);
+    await expect(page.getByRole('heading', { name: 'Đơn hàng đã hủy' })).toBeVisible();
+    await expect(page.locator('svg[aria-label^="Mã QR vé"]')).toHaveCount(0);
   });
 });
