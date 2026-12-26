@@ -81,6 +81,7 @@ Core back-end service for Cinema Ticket Booking System (Node.js 22, Express 5, P
 | `GET`    | `/api/v1/concessions`                     | Active popcorn/drink combos (optionally filtered by `cinemaId`, including chain-wide items).                                                                                                                                |
 | `POST`   | `/api/v1/concessions`                     | `[admin]` Create a concession combo (`201`, `404` if specified `cinemaId` does not exist).                                                                                                                                  |
 | `GET`    | `/api/v1/reports/revenue`                 | `[manager/admin]` Aggregate ticket & concession revenue by VN day, month, cinema, or movie (`Cache-Control: no-store`).                                                                                                     |
+| `GET`    | `/api/v1/reports/occupancy`               | `[manager/admin]` Compute capacity-weighted showtime seat occupancy rates across `on_sale`/`started`/`completed` showtimes (including zero-ticket showtimes, filtered by VN date range, `cinemaId`, `movieId`; `no-store`). |
 
 ## Environment Variables
 
