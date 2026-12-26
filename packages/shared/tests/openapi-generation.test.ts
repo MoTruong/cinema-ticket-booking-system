@@ -140,6 +140,23 @@ describe('OpenAPI 3.1.0 specification generator', () => {
     expect(lookupSchema?.properties).not.toHaveProperty('customerPhone');
   });
 
+  it('registers GET /api/v1/screens/{screenId}/seats and optional rowCount on ReplaceScreenSeatsRequest', () => {
+    const getOp = doc.paths?.['/api/v1/screens/{screenId}/seats']?.get as
+      OpenApiOperation | undefined;
+    expect(getOp?.operationId).toBe('getScreenSeats');
+    expect(getOp?.responses).toHaveProperty('200');
+    expect(getOp?.responses).toHaveProperty('404');
+
+    const putOp = doc.paths?.['/api/v1/screens/{screenId}/seats']?.put as
+      OpenApiOperation | undefined;
+    expect(putOp?.responses).toHaveProperty('409');
+
+    const replaceSchema = doc.components?.schemas?.ReplaceScreenSeatsRequest as
+      { required?: string[]; properties?: Record<string, unknown> } | undefined;
+    expect(replaceSchema?.properties).toHaveProperty('rowCount');
+    expect(replaceSchema?.required ?? []).not.toContain('rowCount');
+  });
+
   it('never leaks passwordHash, tokenHash, or guestManageTokenHash in component schemas', () => {
     const serializedSchemas = JSON.stringify(doc.components?.schemas ?? {});
     const forbiddenKeys = [
