@@ -44,5 +44,6 @@ for api_database in "$API_DB_NAME" "$API_TEST_DB_NAME"; do
     --dbname "$api_database" <<-'SQL'
 CREATE EXTENSION IF NOT EXISTS btree_gist;
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
+CREATE EXTENSION IF NOT EXISTS unaccent;
 SQL
 done
