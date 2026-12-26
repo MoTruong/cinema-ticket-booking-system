@@ -1,5 +1,5 @@
 import { Search } from 'lucide-react';
-import { useId, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import type { CatalogMovie } from '@/data/catalog.mock';
 import { cn } from '@/lib/utils';
 
@@ -26,15 +26,25 @@ export function MovieSearch({
   const listId = useId();
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
-  const expanded = open && value.trim() !== '';
+  const [draft, setDraft] = useState(value);
+  const isComposingRef = useRef(false);
+  const expanded = open && draft.trim() !== '';
+
+  useEffect(() => {
+    if (!isComposingRef.current) {
+      setDraft(value);
+    }
+  }, [value]);
 
   const pick = (movie: CatalogMovie) => {
     setOpen(false);
     setActive(-1);
+    setDraft(movie.title);
     onPick(movie);
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing || isComposingRef.current) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       if (!suggestions.length) return;
@@ -47,11 +57,14 @@ export function MovieSearch({
       if (movie) pick(movie);
       else {
         setOpen(false);
-        onSubmit?.(value.trim());
+        onSubmit?.(draft.trim());
       }
     } else if (e.key === 'Escape') {
       if (expanded) setOpen(false);
-      else onValueChange('');
+      else {
+        setDraft('');
+        onValueChange('');
+      }
       setActive(-1);
     }
   };
@@ -70,11 +83,29 @@ export function MovieSearch({
           aria-activedescendant={expanded && active >= 0 ? `${listId}-${active}` : undefined}
           autoComplete="off"
           placeholder="Tìm tên phim…"
-          value={value}
-          onChange={(e) => {
-            onValueChange(e.target.value);
+          value={draft}
+          onCompositionStart={() => {
+            isComposingRef.current = true;
+          }}
+          onCompositionEnd={(e) => {
+            isComposingRef.current = false;
+            const next = e.currentTarget.value;
+            setDraft(next);
+            onValueChange(next);
             setOpen(true);
             setActive(-1);
+          }}
+          onChange={(e) => {
+            const next = e.target.value;
+            setDraft(next);
+            setOpen(true);
+            setActive(-1);
+            const nativeComposing = Boolean(
+              (e.nativeEvent as { isComposing?: boolean }).isComposing,
+            );
+            if (!isComposingRef.current && !nativeComposing) {
+              onValueChange(next);
+            }
           }}
           onFocus={() => setOpen(true)}
           onBlur={() => setOpen(false)}
