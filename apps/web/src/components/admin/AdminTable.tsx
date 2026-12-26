@@ -210,7 +210,10 @@ export function AdminTable<T>({
           renderMobileRow && 'hidden md:block',
         )}
       >
-        <table className="w-full min-w-[720px] text-sm" aria-busy={isLoading || undefined}>
+        <table
+          className="w-full min-w-[720px] table-fixed text-sm"
+          aria-busy={isLoading || undefined}
+        >
           <thead className="bg-secondary text-secondary-foreground">
             <tr>
               {columns.map((c) => (
