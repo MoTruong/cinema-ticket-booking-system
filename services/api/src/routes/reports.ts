@@ -1,4 +1,10 @@
-import { ReportQuerySchema, type ReportQuery } from '@ctbs/shared';
+import {
+  OccupancyReportQuerySchema,
+  ReportQuerySchema,
+  type OccupancyReportQuery,
+  type ReportQuery,
+  type z,
+} from '@ctbs/shared';
 import { Router, type RequestHandler } from 'express';
 import type { AuthConfig } from '../auth/config.js';
 import { AppError } from '../lib/errors.js';
@@ -21,6 +27,26 @@ function createRequireAuthMiddleware(authConfig?: AuthConfig): RequestHandler {
   };
 }
 
+function createReportQueryValidator(schema: z.ZodType): RequestHandler {
+  return (req, res, next) => {
+    res.locals.reportQuery = parseWithSchema(schema, req.query, 'Invalid report query parameters');
+    next();
+  };
+}
+
+function applyScopedCinema<TQuery extends { cinemaId?: string }>(
+  query: TQuery,
+  scopedCinemaId: string | null | undefined,
+): TQuery {
+  const { cinemaId: _ignoredCinemaId, ...rest } = query;
+  return {
+    ...rest,
+    ...(scopedCinemaId !== null && scopedCinemaId !== undefined
+      ? { cinemaId: scopedCinemaId }
+      : {}),
+  } as TQuery;
+}
+
 /**
  * Create the /api/v1/reports router enforcing manager/admin RBAC,
  * single-cinema scoping for managers, and Cache-Control: no-store.
@@ -37,34 +63,40 @@ export function createReportsRouter(
     next();
   });
 
-  const validateReportQuery: RequestHandler = (req, res, next) => {
-    res.locals.reportQuery = parseWithSchema(
-      ReportQuerySchema,
-      req.query,
-      'Invalid report query parameters',
-    );
-    next();
-  };
+  const validateRevenueQuery = createReportQueryValidator(ReportQuerySchema);
+  const validateOccupancyQuery = createReportQueryValidator(OccupancyReportQuerySchema);
+  const scopeReportCinema = scopeToCinema({
+    resolveCinemaId: (req) => (typeof req.query.cinemaId === 'string' ? req.query.cinemaId : null),
+  });
 
   router.get(
     '/revenue',
     requireAuth,
     authorize('manager', 'admin'),
-    validateReportQuery,
-    scopeToCinema({
-      resolveCinemaId: (req) =>
-        typeof req.query.cinemaId === 'string' ? req.query.cinemaId : null,
-    }),
+    validateRevenueQuery,
+    scopeReportCinema,
     async (req, res) => {
-      const query = res.locals.reportQuery as ReportQuery;
-      const scopedCinemaId = req.scopedCinemaId ?? undefined;
-      const { cinemaId: _ignoredCinemaId, ...rest } = query;
-      const effectiveQuery: ReportQuery = {
-        ...rest,
-        ...(scopedCinemaId !== undefined ? { cinemaId: scopedCinemaId } : {}),
-      };
-
+      const effectiveQuery = applyScopedCinema(
+        res.locals.reportQuery as ReportQuery,
+        req.scopedCinemaId,
+      );
       const report = await repo.getRevenueReport(effectiveQuery);
+      res.status(200).json(report);
+    },
+  );
+
+  router.get(
+    '/occupancy',
+    requireAuth,
+    authorize('manager', 'admin'),
+    validateOccupancyQuery,
+    scopeReportCinema,
+    async (req, res) => {
+      const effectiveQuery = applyScopedCinema(
+        res.locals.reportQuery as OccupancyReportQuery,
+        req.scopedCinemaId,
+      );
+      const report = await repo.getOccupancyReport(effectiveQuery);
       res.status(200).json(report);
     },
   );
