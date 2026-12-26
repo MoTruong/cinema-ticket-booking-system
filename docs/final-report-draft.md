@@ -310,19 +310,19 @@ flowchart LR
 
 > **Nguyên tắc:** Không ghi `Đạt` cho hạng mục chưa có bằng chứng kiểm thử chốt trong ma trận `S3-33`. Bằng chứng chi tiết Nhóm 3, 6 và 8 do **Trường (`TV1`)** lập trong nhánh **`docs/security-evidence-tv1`**; tổng hợp toàn bộ 9 nhóm do **Tuấn (`TV4`)** chốt tại **`S3-33`**.
 
-| #   | Nhóm bảo mật                           | Chủ bằng chứng                 | Biện pháp trong mã nguồn                                                                                                                                                                                                       | Kết quả kiểm thử                              |
-| --- | -------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------- |
-| 1   | Xác thực bằng JWT                      | Tuấn (`TV4`)                   | `jose`, whitelist `HS256`, `JWT_SECRET >= 32 byte`, hạn ≤ `900s` (15p), kiểm tra `iss`/`aud`/`exp`, lưu in-memory                                                                                                              | `[CHỜ S3-33 — Tuấn]`                          |
-| 2   | Refresh token                          | Tuấn (`TV4`)                   | Token ngẫu nhiên băm SHA-256 trong `refresh_tokens`, cookie `HttpOnly`/`Secure`/`SameSite`/`Path`, rotation + reuse detection theo `family_id`, thu hồi khi logout/đổi MK/khóa TK                                              | `[CHỜ S3-33 — Tuấn]`                          |
-| 3   | Phân quyền & Chống IDOR                | **Trường (`TV1`)**             | `authorize`, `scopeToCinema` trên mọi endpoint bảo vệ, kiểm tra sở hữu vé/đơn trả `404`, tra cứu công khai che PII không lộ QR _(Xem quyết định mở A4 bên dưới)_                                                               | `[CHỜ PR docs/security-evidence-tv1 & S3-33]` |
-| 4   | Injection & XSS                        | Tuấn (`TV4`)                   | Knex parameterized queries, allowlist `sort`, Zod 4 validation, React auto-escape, `escapeHtml` + `sanitizeHttpUrl` trong SSR `/share/*` và template email                                                                     | `[CHỜ S3-33 — Tuấn]`                          |
-| 5   | CSRF & CORS                            | Vân (`TV2`)                    | API dùng header `Authorization`; `/auth/refresh` & `/auth/logout` kiểm tra `Origin` (`verifyCookieOrigin` → `403`); CORS allowlist không dùng `*` kèm `credentials`                                                            | `[CHỜ S3-33 — Vân/Tuấn]`                      |
-| 6   | Chống DoS & Giới hạn tài nguyên        | **Trường (`TV1`)**             | Global + per-route `express-rate-limit` (login, forgot-password, lookup, seat-holds, check-in → `429`), giới hạn body (`413`), `pageSize <= 100`, PG `statement_timeout = 5000ms`, timeout HTTP S2S, trần `MAX_HOLD_SEATS = 8` | `[CHỜ PR docs/security-evidence-tv1 & S3-33]` |
-| 7   | Bảo mật server-to-server               | Cường (`TV5`)                  | So sánh 3 kỹ thuật ở bảng dưới (`X-API-Key` timing-safe, `HMAC-SHA256` webhook + timestamp + event ID, `Ed25519` JWT `aud`/`scope`/`exp <= 60s`)                                                                               | `[CHỜ S3-33 — Cường/Tuấn]`                    |
-| 8   | Dữ liệu server → client & HTTP headers | Trường (`TV1`) / Phong (`TV3`) | DTO chỉ trả trường cho phép (không `password_hash`/`token_hash`), che PII, error handler ẩn stack/SQL, `helmet` (CSP, HSTS, `nosniff`), HTTPS, `Cache-Control: no-store` cho dữ liệu cá nhân                                   | `[CHỜ PR docs/security-evidence-tv1 & S3-33]` |
-| 9   | Bí mật cấu hình & Thư viện             | Cường (`TV5`)                  | Kiểm chứng env fail-fast khi khởi động, `.env` không commit, Pino log redaction, `npm audit --audit-level=high --include=dev` trong CI, rà soát `apps/web/dist`                                                                | `[CHỜ S3-33 — Cường/Tuấn]`                    |
+| #   | Nhóm bảo mật                           | Chủ bằng chứng                 | Biện pháp trong mã nguồn                                                                                                                                                                                                       | Kết quả kiểm thử                                             |
+| --- | -------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
+| 1   | Xác thực bằng JWT                      | Tuấn (`TV4`)                   | `jose`, whitelist `HS256`, `JWT_SECRET >= 32 byte`, hạn ≤ `900s` (15p), kiểm tra `iss`/`aud`/`exp`, lưu in-memory                                                                                                              | `[CHỜ S3-33 — Tuấn]`                                         |
+| 2   | Refresh token                          | Tuấn (`TV4`)                   | Token ngẫu nhiên băm SHA-256 trong `refresh_tokens`, cookie `HttpOnly`/`Secure`/`SameSite`/`Path`, rotation + reuse detection theo `family_id`, thu hồi khi logout/đổi MK/khóa TK                                              | `[CHỜ S3-33 — Tuấn]`                                         |
+| 3   | Phân quyền & Chống IDOR                | **Trường (`TV1`)**             | `authorize`, `scopeToCinema` trên mọi endpoint bảo vệ, kiểm tra sở hữu vé/đơn trả `404`, tra cứu công khai che PII không lộ QR _(Đã chốt A4 tại `fix/staff-bookings-rbac` `0877049`)_                                          | `[ĐÃ CÓ TV1: docs/security-evidence-tv1 d219786; CHỜ S3-33]` |
+| 4   | Injection & XSS                        | Tuấn (`TV4`)                   | Knex parameterized queries, allowlist `sort`, Zod 4 validation, React auto-escape, `escapeHtml` + `sanitizeHttpUrl` trong SSR `/share/*` và template email                                                                     | `[CHỜ S3-33 — Tuấn]`                                         |
+| 5   | CSRF & CORS                            | Vân (`TV2`)                    | API dùng header `Authorization`; `/auth/refresh` & `/auth/logout` kiểm tra `Origin` (`verifyCookieOrigin` → `403`); CORS allowlist không dùng `*` kèm `credentials`                                                            | `[CHỜ S3-33 — Vân/Tuấn]`                                     |
+| 6   | Chống DoS & Giới hạn tài nguyên        | **Trường (`TV1`)**             | Global + per-route `express-rate-limit` (login, forgot-password, lookup, seat-holds, check-in → `429`), giới hạn body (`413`), `pageSize <= 100`, PG `statement_timeout = 5000ms`, timeout HTTP S2S, trần `MAX_HOLD_SEATS = 8` | `[ĐÃ CÓ TV1: docs/security-evidence-tv1 d219786; CHỜ S3-33]` |
+| 7   | Bảo mật server-to-server               | Cường (`TV5`)                  | So sánh 3 kỹ thuật ở bảng dưới (`X-API-Key` timing-safe, `HMAC-SHA256` webhook + timestamp + event ID, `Ed25519` JWT `aud`/`scope`/`exp <= 60s`)                                                                               | `[CHỜ S3-33 — Cường/Tuấn]`                                   |
+| 8   | Dữ liệu server → client & HTTP headers | Trường (`TV1`) / Phong (`TV3`) | DTO chỉ trả trường cho phép (không `password_hash`/`token_hash`), che PII, error handler ẩn stack/SQL, `helmet` (CSP, HSTS, `nosniff`), HTTPS, `Cache-Control: no-store` cho dữ liệu cá nhân                                   | `[ĐÃ CÓ TV1: docs/security-evidence-tv1 d219786; CHỜ S3-33]` |
+| 9   | Bí mật cấu hình & Thư viện             | Cường (`TV5`)                  | Kiểm chứng env fail-fast khi khởi động, `.env` không commit, Pino log redaction, `npm audit --audit-level=high --include=dev` trong CI, rà soát `apps/web/dist`                                                                | `[TV1 baseline: 0 high/critical; CHỜ S3-33 — Cường/Tuấn]`    |
 
-> **Quyết định mở A4 (cần nhóm chốt trước `S3-33`):** Theo `docs/web-project-short.md` §2.1, `staff` chỉ soát vé và xem danh sách khán giả theo suất (`GET /api/v1/showtimes/:showtimeId/attendees`), trong khi `manager`/`admin` xem đặt chỗ toàn rạp. Kiểm chứng thực tế trên `origin/main` cho thấy `GET /api/v1/bookings` hiện vẫn cho phép `staff` đọc trọn thông tin liên hệ, tổng tiền và mã QR của khách khác toàn cụm rạp, trong khi Staff UI **không gọi** `/bookings` (nếu siết sang `user_id = actorUserId` chỉ sửa ~10 dòng, **0** test vỡ; `POST /bookings/:code/cancel` vốn đã chặn `staff` bằng `403`). _(Phát hiện phụ: `/showtimes/:id/attendees` hiện cũng trả `customerEmail`, `customerPhone`, `ticketQrCode` chưa che — có thể tách cải tiến riêng.)_ Nhóm cần chốt **siết chặt** (khuyến nghị) hay **giữ nguyên** có giải trình.
+> **Quyết định A4 — ĐÃ CHỐT (Phương án 1: siết chặt):** Theo `docs/web-project-short.md` §2.1, `staff` chỉ soát vé và xem danh sách khán giả theo suất (`GET /api/v1/showtimes/:showtimeId/attendees`), trong khi `manager`/`admin` xem đặt chỗ toàn rạp. Đã triển khai siết chặt trên nhánh **`fix/staff-bookings-rbac`** (commit `0877049`, chờ review/merge): `staff` chỉ xem đơn của chính mình (`user_id = actorUserId`, trả `404` với đơn người khác), giữ nguyên `manager` theo `cinema_id`, `admin` toàn hệ thống, và giữ nguyên 100% `/attendees` & `/tickets/check-in`. Đã đồng bộ trong `docs/security-evidence-tv1.md` (`d219786`). _(Ghi chú cải tiến tùy chọn riêng: cân nhắc che `customerEmail`, `customerPhone`, `ticketQrCode` trong `/attendees`.)_
 
 #### So sánh 3 kỹ thuật xác thực Server-to-Server đang sử dụng
 
@@ -357,16 +357,18 @@ flowchart LR
 | L4 · Đặt vé khách vãng lai    | `e2e/guest.spec.ts`             | Cường (`S3-21`)  | Đang mở **PR `#79`**                                                        |
 | L5 · Vận hành suất chiếu      | `e2e/operations.spec.ts`        | Trường (`S3-22`) | Đang mở **PR `#77`** (đang đổi fixture sang `operations-booking.ts`)        |
 
-#### Chỉ số độ bao phủ & kết quả chạy (chưa chốt bản cuối)
+#### Chỉ số độ bao phủ & kết quả đo baseline TV1 (tại `origin/main` `776e46e`, chưa phải bản đóng băng cuối)
 
-- **Số ca Vitest passed / skipped:** `[CHỜ ĐỒNG ĐỘI — S3-33 / CI chốt — Tuấn / Cường]` _(chưa điền số cuối do còn PR `#69`, `#71`, `#72`, `#75`, `#78` và fix CI chưa merge)._
-- **Độ bao phủ `services/api/src` (yêu cầu ≥ 60%):**
-  - Statements: `[CHỜ S3-33 / docs/security-evidence-tv1]`
-  - Branches: `[CHỜ S3-33 / docs/security-evidence-tv1]`
-  - Functions: `[CHỜ S3-33 / docs/security-evidence-tv1]`
-  - Lines: `[CHỜ S3-33 / docs/security-evidence-tv1]`
-- **Kết quả `npm audit --audit-level=high --include=dev`:** `[CHỜ S3-33 / docs/security-evidence-tv1]`
-- **Kết quả Playwright L1–L5 trên CI Compose:** `[CHỜ S3-31 — Cường]`
+- **Số ca Vitest (baseline TV1 `776e46e`):** `58 passed | 9 DB skipped (67)`, `659 passed | 45 DB skipped (704)` _(lưu ý: 10 file `jsdom` `apps/web` lỗi worker trên Node cục bộ `v22.14.0` vs `jsdom@31.0.1` yêu cầu `>= 22.22.2`)_ — `[CHỜ ĐỒNG ĐỘI — S3-31 / S3-33 — Cường / Tuấn chốt từ CI Node .nvmrc sau merge hết PR]`.
+- **Độ bao phủ `services/api/src` (`v8`, baseline TV1 `776e46e`, yêu cầu `>= 60%`):**
+  - Statements: **`81.05%`**
+  - Branches: **`72.78%`**
+  - Functions: **`86.36%`**
+  - Lines: **`81.00%`**
+  - _(Chờ chốt lại từ CI sau khi merge đủ PR & 9/9 DB test `[CHỜ S3-33 — Tuấn]`.)_
+- **Kết quả `npm audit --audit-level=high --include=dev` (baseline TV1 `776e46e`):** exit `0`, **`0` high/critical**, **`1 low`** (`minimatch 11.0.6 - 11.0.9`, `GHSA-3924-r96c-gp9w`, chỉ trong `devDependencies`).
+- **Quét bí mật `apps/web/dist` (9 mẫu, baseline TV1 `776e46e`):** **`0` matches (`NO_SECRET_MATCHES`)**; không có `zod-to-openapi` / `OpenAPIRegistry` trong bundle client.
+- **Kết quả Playwright L1–L5 trên CI Compose:** `[CHỜ S3-31 — Cường]` _(PR `#81` `ci/full-e2e` đang ở trạng thái `REQUEST_CHANGES` — xem chi tiết ở `docs/team-handoff-moc3-moc4.md`)_.
 
 ### 6.3. Hiệu năng (Mục 3.3)
 
@@ -377,14 +379,14 @@ flowchart LR
 
 **Bảng theo dõi số liệu đo đạc mục tiêu:**
 
-| Chỉ số                                       | Ngưỡng mục tiêu  | Tham chiếu đầu Sprint 3 (`e1db953`, `docs/sprint-3-plan.md`) | Kết quả bản chốt                                 |
-| -------------------------------------------- | ---------------- | ------------------------------------------------------------ | ------------------------------------------------ |
-| Bundle JS + CSS tải lần đầu (gzip)           | `<= 250 KB`      | `~239 kB` _(tham chiếu cũ đầu sprint)_                       | `[CHỜ chốt từ bản build cuối sau merge #75/#78]` |
-| API danh sách (median / max, 10 lần)         | `< 200 ms`       | Chưa đo                                                      | `[CHỜ S3-30 — Tuấn]`                             |
-| API trạng thái ghế (median / max, 10 lần)    | `< 100 ms`       | Chưa đo                                                      | `[CHỜ S3-30 — Tuấn]`                             |
-| `EXPLAIN ANALYZE` (lịch chiếu, ghế, báo cáo) | Đính kèm báo cáo | Chưa đo                                                      | `[CHỜ S3-30 — Tuấn]`                             |
-| Lighthouse Performance (desktop, 3 lần)      | `>= 80`          | `78/100` cả 3 lần _(tham chiếu cũ)_                          | `[CHỜ S3-29 — Phong]`                            |
-| CLS trang chủ                                | Tối ưu ổn định   | `0.58` _(tham chiếu cũ)_                                     | `[CHỜ S3-29 — Phong]`                            |
+| Chỉ số                                       | Ngưỡng mục tiêu  | Tham chiếu đầu Sprint 3 (`e1db953`, `docs/sprint-3-plan.md`)                          | Kết quả bản chốt                                 |
+| -------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| Bundle JS + CSS tải lần đầu (gzip)           | `<= 250 KB`      | `~239 kB` _(đầu sprint)_ · **TV1 `776e46e`: `177.30 KB` gzip l9** (`~183.71 kB` Vite) | `[CHỜ chốt từ bản build cuối sau merge #75/#78]` |
+| API danh sách (median / max, 10 lần)         | `< 200 ms`       | Chưa đo                                                                               | `[CHỜ S3-30 — Tuấn]`                             |
+| API trạng thái ghế (median / max, 10 lần)    | `< 100 ms`       | Chưa đo                                                                               | `[CHỜ S3-30 — Tuấn]`                             |
+| `EXPLAIN ANALYZE` (lịch chiếu, ghế, báo cáo) | Đính kèm báo cáo | Chưa đo                                                                               | `[CHỜ S3-30 — Tuấn]`                             |
+| Lighthouse Performance (desktop, 3 lần)      | `>= 80`          | `78/100` cả 3 lần _(tham chiếu cũ)_                                                   | `[CHỜ S3-29 — Phong]`                            |
+| CLS trang chủ                                | Tối ưu ổn định   | `0.58` _(tham chiếu cũ)_                                                              | `[CHỜ S3-29 — Phong]`                            |
 
 ---
 
@@ -425,7 +427,7 @@ _Ghi chú: Số PR đã merge từ GitHub API (`57` tại snapshot `776e46e`, `2
 Đối chiếu `tasks/todo.md` với lịch sử `origin/main` (`776e46e`) và các nhánh remote đang mở (20 PR Sprint 3 đã merge gồm `#43`–`#53`, `#56`–`#59`, `#61`–`#63`, `#70`, `#73`):
 
 - **Đã merge vào `main` (16 task + 4 PR bổ sung):** `S3-01` (`#45`), `S3-02` (`#44`), `S3-03` (`#46`), `S3-04` (`#47`), `S3-05` (`#48`), `S3-06` (`#51`), `S3-07` (`#50`), `S3-08` (`#52`), `S3-09` (`#49`), `S3-11` (`#53`), `S3-12` (`#58`), `S3-13` (`#56`/`#57`), `S3-14` (`#62`), `S3-15` (`#61`), `S3-16` (`#59`), `S3-17` (`#70`). _(Cộng 3 PR ngoài mã S3 gồm `#43`, `#63`, `#73` — tổng 20 PR merge từ 21/12/2026 gồm cả `#57` hỗ trợ `S3-13`.)_
-- **Đã mở PR chờ review/merge (7 task + 3 PR bổ sung; `#54` `S3-10` đã merge sau 23:12 tại `1dac060`):** `S3-18` (`#78`), `S3-19` (`#69`), `S3-20` (`#72`), `S3-21` (`#79`), `S3-22` (`#77`), `S3-26` (`#80`), `S3-27` (`#74`); cùng `#71` (UX + `/policies`), `#75` (`react-hook-form` + `zod`), `#76` (lọc suất sắp chiếu — sửa Issue `#65`).
+- **Đã mở PR chờ review/merge (7 task + 3 PR bổ sung; `#54` `S3-10` đã merge sau 23:12 tại `1dac060`):** `S3-18` (`#78`), `S3-19` (`#69`), `S3-20` (`#72`), `S3-21` (`#79`), `S3-22` (`#77`), `S3-26` (`#80`), `S3-27` (`#74`); cùng `#71` (UX + `/policies`), `#75` (`react-hook-form` + `zod`), `#76` (lọc suất sắp chiếu — sửa Issue `#65`), và **PR `#81`** (`ci/full-e2e` cho `S3-31`, đang `REQUEST_CHANGES`). _(Cập nhật TV1 mới: `ci/api-db-tests-and-e2e-login-limit` `d0e33bb`, `fix/staff-bookings-rbac` `0877049`, `docs/security-evidence-tv1` `d219786`, Draft `docs/s3-36-final-report-draft`.)_
 - **Chưa có PR / đang hoàn thiện (12 task còn lại):** `S3-23` (Vân), `S3-24` (Phong), `S3-25` (Tuấn), `S3-28` (Vân), `S3-29` (Phong), `S3-30` (Tuấn), `S3-31` (Cường), `S3-32` (Vân), `S3-33` (Tuấn), `S3-34` (Cường), `S3-35` (Phong), `S3-36` (Trường — bản nháp này). _(Kiểm tổng: `16 + 1 (#54) + 7 + 12 = 36` task Sprint 3.)_
 
 ### 7.4. Khó khăn gặp phải & Bài học kinh nghiệm
@@ -435,7 +437,7 @@ _Ghi chú: Số PR đã merge từ GitHub API (`57` tại snapshot `776e46e`, `2
 3. **Cookie `SameSite=Strict` giữa 2 miền khác nhau (`*.vercel.app` vs `*.onrender.com`):** Trình duyệt Incognito/ITP chặn gửi refresh cookie cross-site → Dùng **Vercel Same-Site Proxy** rewrite `/api/*` và `/share/*` về Render API để giữ nguyên `AUTH_COOKIE_SAME_SITE=strict`.
 4. **Lệch cấu hình CI & bỏ sót kiểm thử:** Job `api-integration` chỉ liệt kê thủ công 5 file thay vì toàn bộ 9 file `*.db.test.ts` → Khắc phục để chạy đủ 9/9 và giữ kiểm tra `0 skipped`.
 5. **Xung đột song song giữa các nhánh E2E và PR cũ tụt xa `main`:** `#77` và `#79` cùng tạo `e2e/fixtures/booking.ts` (giải quyết bằng đổi tên fixture L5 thành `operations-booking.ts`); `#71` (behind 17) và `#72` (behind 13) tụt xa `main` làm tăng chi phí merge → Bài học: tách fixture theo luồng từ đầu và rebase hàng ngày.
-6. **Quyền tra cứu nội bộ (`staff` trên `GET /api/v1/bookings` — quyết định A4):** Sau khi bổ sung API khán giả theo suất (`/showtimes/{id}/attendees`), cần rà soát lại quyền RBAC thừa kế để đảm bảo nguyên tắc đặc quyền tối thiểu (_least privilege_).
+6. **Quyền tra cứu nội bộ (`staff` trên `GET /api/v1/bookings` — quyết định A4 đã chốt):** Sau khi bổ sung API khán giả theo suất (`/showtimes/{id}/attendees`), nhóm rà soát lại và siết chặt RBAC tại nhánh `fix/staff-bookings-rbac` (`0877049`) theo nguyên tắc đặc quyền tối thiểu (_least privilege_).
 7. **Tối ưu giao diện dưới tải API:** CLS ban đầu cao (`0.58` ở `e1db953`) do banner trang chủ chưa giữ sẵn kích thước khi chờ dữ liệu — bài học là luôn đặt `aspect-ratio`/skeleton chiều cao cố định.
 
 ### 7.5. Danh sách sản phẩm nộp Mốc 4 (`27/12/2026`)
