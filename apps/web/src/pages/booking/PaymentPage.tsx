@@ -1,5 +1,5 @@
-import { CircleX, Clock, Copy, TimerOff } from 'lucide-react';
-import { useState } from 'react';
+import { CircleX, Clock, Copy, Loader2, TimerOff } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { TWO_COLUMN } from '@/components/booking/layout';
 import { useAuth } from '@/contexts/auth-context';
@@ -56,9 +56,11 @@ export interface PaymentViewProps {
   /** Forces the timeout state (demo); it also shows when the countdown reaches 0. */
   timedOut?: boolean;
   isPending: boolean;
+  cancelState?: 'idle' | 'cancelling' | 'uncertain';
   onPay: (method: Method) => void;
   onRetry: () => void;
   onCancel: () => void;
+  onCheckCancelStatus?: () => void;
 }
 
 export function PaymentView({
@@ -68,13 +70,17 @@ export function PaymentView({
   failed,
   timedOut,
   isPending,
+  cancelState = 'idle',
   onPay,
   onRetry,
   onCancel,
+  onCheckCancelStatus,
 }: PaymentViewProps) {
   const [method, setMethod] = useState<Method>('qr');
   const { secondsLeft, label } = useCountdown(Date.parse(holdExpiresAt));
   const expired = timedOut || secondsLeft === 0;
+  const isCancelling = cancelState === 'cancelling';
+  const busy = isPending || isCancelling;
   const cta = METHODS.find((m) => m.id === method)?.cta;
 
   return (
@@ -82,7 +88,26 @@ export function PaymentView({
       <h1 className="sr-only">Thanh toán</h1>
       <div className={TWO_COLUMN}>
         <div className="min-w-0 flex-1 rounded-xl bg-white p-4 shadow-sm md:p-6">
-          {expired ? (
+          {cancelState === 'uncertain' ? (
+            <div role="status" className="flex flex-col items-center py-8 text-center">
+              <Clock className="mb-3 h-12 w-12 text-amber-600" aria-hidden />
+              <h2 className="text-lg font-bold text-gray-900">Đang xử lý hủy giao dịch</h2>
+              <p className="mt-1 mb-6 max-w-sm text-sm text-gray-500">
+                Chưa nhận được xác nhận cuối cùng từ hệ thống cho đơn {bookingCode}. Vui lòng kiểm
+                tra lại trạng thái sau ít giây để đảm bảo ghế đã được giải phóng.
+              </p>
+              <button
+                type="button"
+                onClick={onCheckCancelStatus}
+                disabled={busy}
+                aria-busy={busy}
+                className={cn(PRIMARY_BUTTON, 'max-w-xs')}
+              >
+                {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+                Kiểm tra lại
+              </button>
+            </div>
+          ) : expired ? (
             <div role="alert" className="flex flex-col items-center py-8 text-center">
               <TimerOff className="mb-3 h-12 w-12 text-red-600" aria-hidden />
               <h2 className="text-lg font-bold text-gray-900">Hết thời gian giữ ghế</h2>
@@ -102,15 +127,22 @@ export function PaymentView({
                 Giao dịch chưa bị trừ tiền. Ghế vẫn được giữ trong thời gian còn lại, bạn có thể thử
                 lại hoặc chọn phương thức khác.
               </p>
-              <button type="button" onClick={onRetry} className={cn(PRIMARY_BUTTON, 'max-w-xs')}>
+              <button
+                type="button"
+                onClick={onRetry}
+                disabled={busy}
+                className={cn(PRIMARY_BUTTON, 'max-w-xs')}
+              >
                 Thử lại
               </button>
               <button
                 type="button"
                 onClick={onCancel}
-                className="mt-3 text-sm text-gray-500 hover:text-gray-700"
+                disabled={busy}
+                aria-busy={isCancelling}
+                className="mt-3 text-sm text-gray-500 hover:text-gray-700 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                Hủy giao dịch
+                {isCancelling ? 'Đang hủy giao dịch…' : 'Hủy giao dịch'}
               </button>
             </div>
           ) : (
@@ -118,7 +150,7 @@ export function PaymentView({
               <h2 className="text-lg font-bold text-gray-900">Chọn phương thức thanh toán</h2>
               <p className="mt-0.5 mb-5 text-sm text-gray-500">Chọn một phương thức để tiếp tục.</p>
 
-              <fieldset disabled={isPending} className="flex flex-col gap-3">
+              <fieldset disabled={busy} className="flex flex-col gap-3">
                 <legend className="sr-only">Phương thức thanh toán</legend>
                 {METHODS.map((m) => {
                   const active = method === m.id;
@@ -155,7 +187,7 @@ export function PaymentView({
               <button
                 type="button"
                 onClick={() => onPay(method)}
-                disabled={isPending}
+                disabled={busy}
                 aria-busy={isPending}
                 className={cn(PRIMARY_BUTTON, 'mt-6')}
               >
@@ -164,9 +196,11 @@ export function PaymentView({
               <button
                 type="button"
                 onClick={onCancel}
-                className="mt-3 w-full text-sm text-gray-500 hover:text-gray-700"
+                disabled={busy}
+                aria-busy={isCancelling}
+                className="mt-3 w-full text-sm text-gray-500 hover:text-gray-700 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                Hủy giao dịch
+                {isCancelling ? 'Đang hủy giao dịch…' : 'Hủy giao dịch'}
               </button>
             </>
           )}
@@ -246,42 +280,77 @@ export function PaymentView({
   );
 }
 
-async function pollConfirmedBooking(
+type BookingOutcomePoll =
+  { kind: 'confirmed'; booking: CustomerBooking } | { kind: 'cancelled' } | { kind: 'pending' };
+
+async function fetchCurrentBookingOutcome(
   bookingCode: string,
   opts: {
     isAuthenticated: boolean;
     guestManageToken?: string | null;
     showtimeMeta?: ShowtimeSummaryMeta;
   },
-): Promise<CustomerBooking | null> {
-  const maxAttempts = 6;
+): Promise<BookingOutcomePoll> {
+  if (opts.isAuthenticated) {
+    const apiBooking = await authApi.getMyBookingDetail(bookingCode);
+    if (apiBooking.status === 'confirmed' || apiBooking.status === 'checked_in') {
+      return { kind: 'confirmed', booking: toCustomerBooking(apiBooking, opts.showtimeMeta) };
+    }
+    if (apiBooking.status === 'cancelled' || apiBooking.status === 'expired') {
+      return { kind: 'cancelled' };
+    }
+    return { kind: 'pending' };
+  }
+
+  const guestRes = await catalogApi.lookupGuestBooking({
+    bookingCode,
+    ...(opts.guestManageToken ? { guestManageToken: opts.guestManageToken } : {}),
+  });
+  if (guestRes.status === 'confirmed') {
+    return { kind: 'confirmed', booking: toGuestBooking(guestRes, opts.showtimeMeta) };
+  }
+  if (guestRes.status === 'cancelled' || guestRes.status === 'expired') {
+    return { kind: 'cancelled' };
+  }
+  return { kind: 'pending' };
+}
+
+async function pollBookingOutcome(
+  bookingCode: string,
+  target: 'confirmed' | 'cancelled',
+  opts: {
+    isAuthenticated: boolean;
+    guestManageToken?: string | null;
+    showtimeMeta?: ShowtimeSummaryMeta;
+    maxAttempts?: number;
+    intervalMs?: number;
+  },
+): Promise<BookingOutcomePoll> {
+  const maxAttempts = opts.maxAttempts ?? 6;
+  const intervalMs = opts.intervalMs ?? 400;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try {
-      if (opts.isAuthenticated) {
-        const apiBooking = await authApi.getMyBookingDetail(bookingCode);
-        if (apiBooking.status === 'confirmed' || apiBooking.status === 'checked_in') {
-          return toCustomerBooking(apiBooking, opts.showtimeMeta);
-        }
-      } else {
-        const guestRes = await catalogApi.lookupGuestBooking({
-          bookingCode,
-          ...(opts.guestManageToken ? { guestManageToken: opts.guestManageToken } : {}),
-        });
-        if (guestRes.status === 'confirmed') {
-          return toGuestBooking(guestRes, opts.showtimeMeta);
-        }
+      const outcome = await fetchCurrentBookingOutcome(bookingCode, opts);
+      if (outcome.kind === target || outcome.kind === 'confirmed' || outcome.kind === 'cancelled') {
+        return outcome;
       }
     } catch {
       // Transient lookup/poll error: retry until maxAttempts
     }
     if (attempt < maxAttempts - 1) {
-      await new Promise((resolve) => setTimeout(resolve, 400));
+      await new Promise((resolve) => setTimeout(resolve, intervalMs));
     }
   }
-  return null;
+  return { kind: 'pending' };
 }
 
-export function Component() {
+export function Component({
+  pollIntervalMs = 400,
+  pollMaxAttempts = 6,
+}: {
+  pollIntervalMs?: number;
+  pollMaxAttempts?: number;
+} = {}) {
   const { showtimeId = '' } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
@@ -291,6 +360,8 @@ export function Component() {
   const { state } = useBooking();
   const [failed, setFailed] = useState(false);
   const [isPending, setIsPending] = useState(false);
+  const [cancelState, setCancelState] = useState<'idle' | 'cancelling' | 'uncertain'>('idle');
+  const cancelSubmittedRef = useRef(false);
   const locationState = location.state as {
     bookingCode?: string;
     paymentUrl?: string | null;
@@ -303,6 +374,20 @@ export function Component() {
   const showtime = showtimeQuery.data;
   const movieQuery = useMovieDetailQuery(showtime?.movieId ?? '');
   const summary = summarizeOrder(state);
+
+  const navigateToResult = (confirmedBooking: CustomerBooking) => {
+    if (!bookingCode) return;
+    const tokenQuery = guestManageToken ? `?token=${encodeURIComponent(guestManageToken)}` : '';
+    // leaving the booking route unmounts BookingProvider, which clears the cart; no RESET needed
+    navigate(`/bookings/result/${bookingCode}${tokenQuery}`, {
+      state: {
+        booking: confirmedBooking,
+        email: state.guestContact?.email,
+        showtimeId,
+        guestManageToken,
+      },
+    });
+  };
 
   const handlePay = async () => {
     if (demo === 'fail') {
@@ -330,7 +415,7 @@ export function Component() {
         return;
       }
 
-      const confirmedBooking = await pollConfirmedBooking(bookingCode, {
+      const outcome = await pollBookingOutcome(bookingCode, 'confirmed', {
         isAuthenticated: Boolean(user),
         guestManageToken,
         showtimeMeta: {
@@ -339,29 +424,94 @@ export function Component() {
           screenName: showtime.screenName,
           startsAt: showtime.startsAt,
         },
+        intervalMs: pollIntervalMs,
+        maxAttempts: pollMaxAttempts,
       });
 
-      if (!confirmedBooking) {
+      if (outcome.kind !== 'confirmed') {
         setFailed(true);
         setIsPending(false);
         return;
       }
 
       setIsPending(false);
-      const tokenQuery = guestManageToken ? `?token=${encodeURIComponent(guestManageToken)}` : '';
-      // leaving the booking route unmounts BookingProvider, which clears the cart; no RESET needed
-      navigate(`/bookings/result/${bookingCode}${tokenQuery}`, {
-        state: {
-          booking: confirmedBooking,
-          email: state.guestContact?.email,
-          showtimeId,
-          guestManageToken,
-        },
-      });
+      navigateToResult(outcome.booking);
     } catch {
       setFailed(true);
       setIsPending(false);
     }
+  };
+
+  const handleCancel = async () => {
+    if (!showtime || !bookingCode) return;
+    setCancelState('cancelling');
+    setFailed(false);
+
+    if (!cancelSubmittedRef.current) {
+      if (!locationState?.paymentUrl || !locationState?.paymentCheckoutToken) {
+        setCancelState('uncertain');
+        return;
+      }
+      try {
+        const checkoutRes = await bookingApi.completePaymentCheckout(
+          locationState.paymentUrl,
+          locationState.paymentCheckoutToken,
+          'CANCELLED',
+        );
+        if (checkoutRes.status === 'CANCELLED') {
+          cancelSubmittedRef.current = true;
+        }
+      } catch {
+        // Check once if the API already recorded a terminal state before showing uncertain state
+        const fallbackOutcome = await pollBookingOutcome(bookingCode, 'cancelled', {
+          isAuthenticated: Boolean(user),
+          guestManageToken,
+          showtimeMeta: {
+            movieTitle: movieQuery.data?.title,
+            cinemaName: showtime.cinemaName,
+            screenName: showtime.screenName,
+            startsAt: showtime.startsAt,
+          },
+          intervalMs: 0,
+          maxAttempts: 1,
+        });
+        if (fallbackOutcome.kind === 'cancelled') {
+          navigate(`/movies/${showtime.movieId}`, { replace: true });
+          return;
+        }
+        if (fallbackOutcome.kind === 'confirmed') {
+          navigateToResult(fallbackOutcome.booking);
+          return;
+        }
+        setCancelState('uncertain');
+        return;
+      }
+    }
+
+    const outcome = await pollBookingOutcome(bookingCode, 'cancelled', {
+      isAuthenticated: Boolean(user),
+      guestManageToken,
+      showtimeMeta: {
+        movieTitle: movieQuery.data?.title,
+        cinemaName: showtime.cinemaName,
+        screenName: showtime.screenName,
+        startsAt: showtime.startsAt,
+      },
+      intervalMs: pollIntervalMs,
+      maxAttempts: pollMaxAttempts,
+    });
+
+    if (outcome.kind === 'cancelled') {
+      navigate(`/movies/${showtime.movieId}`, { replace: true });
+      return;
+    }
+
+    if (outcome.kind === 'confirmed') {
+      navigateToResult(outcome.booking);
+      return;
+    }
+
+    setCancelState('uncertain');
   };
 
   if (!bookingCode) return <Navigate to="../checkout" replace />;
@@ -375,9 +525,11 @@ export function Component() {
       failed={failed}
       timedOut={demo === 'timeout'}
       isPending={isPending}
+      cancelState={cancelState}
       onPay={() => void handlePay()}
       onRetry={() => setFailed(false)}
-      onCancel={() => navigate(`/movies/${showtime.movieId}`)}
+      onCancel={() => void handleCancel()}
+      onCheckCancelStatus={() => void handleCancel()}
     />
   );
 }
