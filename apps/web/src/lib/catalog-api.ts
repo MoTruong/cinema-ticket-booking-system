@@ -202,14 +202,17 @@ export function toCatalogShowtime(raw: Record<string, unknown>): CatalogShowtime
 }
 
 export const catalogApi = {
-  getMovies: async (params: MovieQueryParams = {}): Promise<PaginatedList<CatalogMovie>> => {
+  getMovies: async (
+    params: MovieQueryParams = {},
+    signal?: AbortSignal,
+  ): Promise<PaginatedList<CatalogMovie>> => {
     const { limit, ...rest } = params;
     const qs = buildQueryString({ ...rest, pageSize: limit });
     const raw = await apiClient.get<
       | PaginatedList<Record<string, unknown>>
       | RawPaginatedApi<Record<string, unknown>>
       | Record<string, unknown>[]
-    >(`/movies${qs}`, { skipAuth: true });
+    >(`/movies${qs}`, { skipAuth: true, signal });
     const normalized = normalizePaginated(raw, { page: params.page, limit });
     return {
       items: normalized.items.map(toCatalogMovie),
@@ -217,14 +220,14 @@ export const catalogApi = {
     };
   },
 
-  autocompleteMovies: async (q: string): Promise<CatalogMovie[]> => {
-    const trimmed = q.trim();
+  autocompleteMovies: async (q: string, signal?: AbortSignal): Promise<CatalogMovie[]> => {
+    const trimmed = q.trim().replace(/\s+/g, ' ');
     if (!trimmed) return [];
     const qs = buildQueryString({ q: trimmed, limit: 8 });
     const raw = await apiClient.get<
       | { data?: Record<string, unknown>[]; items?: Record<string, unknown>[] }
       | Record<string, unknown>[]
-    >(`/movies/autocomplete${qs}`, { skipAuth: true });
+    >(`/movies/autocomplete${qs}`, { skipAuth: true, signal });
     const items = Array.isArray(raw) ? raw : (raw.data ?? raw.items ?? []);
     return items.map(toCatalogMovie);
   },

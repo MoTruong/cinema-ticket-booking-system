@@ -4,7 +4,7 @@ import { catalogApi, type MovieQueryParams, type ShowtimeQueryParams } from '../
 
 export const CATALOG_QUERY_KEYS = {
   movies: (params: MovieQueryParams = {}) => ['movies', params] as const,
-  autocomplete: (q: string) => ['movies', 'autocomplete', q.trim()] as const,
+  autocomplete: (q: string) => ['movies', 'autocomplete', q.trim().replace(/\s+/g, ' ')] as const,
   movieDetail: (movieId: string) => ['movie', movieId] as const,
   showtimeDetail: (showtimeId: string) => ['showtime', showtimeId] as const,
   cinemas: () => ['cinemas'] as const,
@@ -14,7 +14,7 @@ export const CATALOG_QUERY_KEYS = {
 export function useMoviesQuery(params: MovieQueryParams = {}) {
   return useQuery({
     queryKey: CATALOG_QUERY_KEYS.movies(params),
-    queryFn: () => catalogApi.getMovies(params),
+    queryFn: ({ signal }) => catalogApi.getMovies(params, signal),
   });
 }
 
@@ -30,10 +30,11 @@ export function useDebouncedValue<T>(value: T, delayMs: number): T {
 }
 
 export function useMovieAutocompleteQuery(q: string, delayMs = 250) {
-  const debounced = useDebouncedValue(q.trim(), delayMs);
+  const normalized = q.trim().replace(/\s+/g, ' ');
+  const debounced = useDebouncedValue(normalized, delayMs);
   return useQuery({
     queryKey: CATALOG_QUERY_KEYS.autocomplete(debounced),
-    queryFn: () => catalogApi.autocompleteMovies(debounced),
+    queryFn: ({ signal }) => catalogApi.autocompleteMovies(debounced, signal),
     enabled: debounced.length >= 1,
     staleTime: 30_000,
   });

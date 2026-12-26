@@ -13,6 +13,7 @@ import type { Knex } from 'knex';
 import {
   buildPaginationMeta,
   escapeLikePattern,
+  normalizeVietnameseSearch,
   toIsoDate,
   toIsoDateTime,
   toNullableIsoDate,
@@ -180,7 +181,12 @@ export function createKnexMoviesRepository(db: Knex): MoviesRepository {
         });
       }
       if (query.q !== undefined) {
-        baseQuery.whereRaw("movies.title ILIKE ? ESCAPE '\\'", [`%${escapeLikePattern(query.q)}%`]);
+        const normalized = normalizeVietnameseSearch(query.q, false);
+        if (normalized.length > 0) {
+          baseQuery.whereRaw("immutable_unaccent(movies.title) ILIKE ? ESCAPE '\\'", [
+            `%${escapeLikePattern(normalized)}%`,
+          ]);
+        }
       }
 
       const countRow = await baseQuery
@@ -212,7 +218,12 @@ export function createKnexMoviesRepository(db: Knex): MoviesRepository {
     },
 
     async autocompleteMovies(query) {
-      const escaped = escapeLikePattern(query.q);
+      const normalized = normalizeVietnameseSearch(query.q, false);
+      if (normalized.length === 0) {
+        return [];
+      }
+
+      const escaped = escapeLikePattern(normalized);
       const rows = await db<MovieAutocompleteRow>('movies')
         .select(
           'movies.id',
@@ -222,10 +233,11 @@ export function createKnexMoviesRepository(db: Knex): MoviesRepository {
           'movies.age_rating',
           'movies.status',
         )
-        .whereRaw("movies.title ILIKE ? ESCAPE '\\'", [`%${escaped}%`])
-        .orderByRaw("CASE WHEN movies.title ILIKE ? ESCAPE '\\' THEN 0 ELSE 1 END ASC", [
-          `${escaped}%`,
-        ])
+        .whereRaw("immutable_unaccent(movies.title) ILIKE ? ESCAPE '\\'", [`%${escaped}%`])
+        .orderByRaw(
+          "CASE WHEN immutable_unaccent(movies.title) ILIKE ? ESCAPE '\\' THEN 0 ELSE 1 END ASC",
+          [`${escaped}%`],
+        )
         .orderByRaw(
           "CASE movies.status WHEN 'now_showing' THEN 0 WHEN 'coming_soon' THEN 1 ELSE 2 END ASC",
         )

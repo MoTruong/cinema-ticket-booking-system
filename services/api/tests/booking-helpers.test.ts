@@ -147,8 +147,9 @@ describe('booking-helpers pure module', () => {
     expect(prefixAndPayload).toBeTruthy();
     expect(sig).toBeTruthy();
 
-    // Tampered signature
-    const tampered = `${issued.rawToken.slice(0, -1)}${issued.rawToken.endsWith('A') ? 'B' : 'A'}`;
+    // Tampered signature (flip the first char of the signature, avoiding the final base64url padding bits)
+    const tamperedSig = `${sig!.startsWith('A') ? 'B' : 'A'}${sig!.slice(1)}`;
+    const tampered = `${prefixAndPayload}.${tamperedSig}`;
     expect(
       verifySignedGuestManageToken({
         rawToken: tampered,
