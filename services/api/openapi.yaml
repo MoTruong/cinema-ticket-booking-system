@@ -1545,6 +1545,14 @@ paths:
           name: status
           in: query
         - schema:
+            type: boolean
+            description: When true, exclude showtimes whose startsAt is at or before the current server time
+            example: true
+          required: false
+          description: When true, exclude showtimes whose startsAt is at or before the current server time
+          name: upcomingOnly
+          in: query
+        - schema:
             type: string
             enum:
               - startsAt
