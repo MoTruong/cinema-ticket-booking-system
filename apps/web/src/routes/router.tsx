@@ -122,15 +122,7 @@ export const routes: RouteObject[] = [
               ),
             }),
           },
-          {
-            path: 'reports',
-            lazy: async () => ({
-              Component: createPlaceholderComponent(
-                'Báo cáo cụm rạp',
-                'Báo cáo doanh thu và tỉ lệ lấp đầy cụm rạp (Sprint 3).',
-              ),
-            }),
-          },
+          { path: 'reports', lazy: () => import('@/pages/manager/ReportsPage') },
         ],
       },
       {
@@ -140,15 +132,7 @@ export const routes: RouteObject[] = [
         children: [
           { index: true, element: <Navigate to="dashboard" replace /> },
           { path: 'cinemas', lazy: () => import('@/pages/admin/AdminCinemasPage') },
-          {
-            path: 'dashboard',
-            lazy: async () => ({
-              Component: createPlaceholderComponent(
-                'Tổng quan chuỗi rạp (Admin)',
-                'Dashboard quản trị toàn hệ thống (Sprint 3).',
-              ),
-            }),
-          },
+          { path: 'dashboard', lazy: () => import('@/pages/manager/ReportsPage') },
           { path: 'cinemas/:cinemaId/rooms', lazy: () => import('@/pages/admin/RoomsPage') },
           {
             path: 'genres',
