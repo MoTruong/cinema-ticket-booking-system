@@ -84,12 +84,18 @@ export function toCustomerBooking(
 export function toGuestBooking(
   raw: GuestBookingResponse,
   showtimeMeta?: ShowtimeSummaryMeta,
-): CustomerBooking & { contactEmail?: string; contactPhone?: string; showtimeId?: string } {
+): CustomerBooking & {
+  contactEmail?: string;
+  contactPhone?: string;
+  showtimeId?: string;
+  canManage: boolean;
+} {
+  const isConfirmed = raw.status === 'confirmed';
   const seats = (raw.seats ?? []).map((s) => ({
     seatCode: s.seatCode ?? `${s.rowLabel ?? ''}${s.seatNumber ?? ''}`,
     seatType: s.seatType,
     unitPriceVnd: s.unitPriceVnd ?? s.priceVnd ?? 0,
-    ticketQrCode: s.ticketQrCode ?? null,
+    ticketQrCode: isConfirmed ? (s.ticketQrCode ?? null) : null,
   }));
   const concessions = (raw.concessions ?? []).map((c) => ({
     itemName: c.itemName ?? c.name ?? 'Combo',
@@ -128,5 +134,6 @@ export function toGuestBooking(
     createdAt: raw.createdAt ?? raw.confirmedAt ?? '',
     contactEmail: raw.maskedCustomerEmail ?? raw.contactEmail,
     contactPhone: raw.maskedCustomerPhone ?? raw.contactPhone,
+    canManage: Boolean(raw.canManage),
   };
 }
