@@ -111,10 +111,14 @@ jobs:
           mkdir -p test-results
           npx vitest run \
             services/api/tests/admin-catalog.db.test.ts \
+            services/api/tests/admin-users.db.test.ts \
             services/api/tests/auth.db.test.ts \
             services/api/tests/bookings-webhook.db.test.ts \
             services/api/tests/public-catalog.db.test.ts \
+            services/api/tests/reports.db.test.ts \
             services/api/tests/seat-holds-showtime-ops.db.test.ts \
+            services/api/tests/ssr-share.db.test.ts \
+            services/api/tests/ticket-check-in.db.test.ts \
             --no-file-parallelism \
             --reporter=default \
             --reporter=json \

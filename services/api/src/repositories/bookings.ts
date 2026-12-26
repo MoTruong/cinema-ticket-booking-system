@@ -811,9 +811,9 @@ export function createKnexBookingsRepository(
       const offset = (query.page - 1) * query.pageSize;
 
       const applyFilters = (qb: Knex.QueryBuilder) => {
-        if (input.actorRole === 'customer') {
+        if (input.actorRole === 'customer' || input.actorRole === 'staff') {
           qb.where('user_id', input.actorUserId);
-        } else if (input.actorRole === 'staff' || input.actorRole === 'manager') {
+        } else if (input.actorRole === 'manager') {
           qb.where('cinema_id', input.scopedCinemaId);
         } else if (query.cinemaId) {
           qb.where('cinema_id', query.cinemaId);
@@ -878,9 +878,9 @@ export function createKnexBookingsRepository(
     async getBookingByCode(bookingCode, access) {
       const query = db<BookingRow>('bookings').select('*').where('booking_code', bookingCode);
 
-      if (access.role === 'customer') {
+      if (access.role === 'customer' || access.role === 'staff') {
         query.andWhere('user_id', access.userId);
-      } else if (access.role === 'staff' || access.role === 'manager') {
+      } else if (access.role === 'manager') {
         if (!access.cinemaId) {
           return null;
         }

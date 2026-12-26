@@ -10,6 +10,7 @@ import {
   MovieListQuerySchema,
   ReplaceScreenSeatsRequestSchema,
   ScreenSeatsResponseSchema,
+  ShowtimeListQuerySchema,
   ShowtimeSeatMapResponseSchema,
   UpdateMovieRequestSchema,
 } from '../src/index.js';
@@ -100,6 +101,13 @@ describe('Cinemas, Movies, and Showtimes schemas', () => {
     ).toBe(true);
 
     expect(CinemaListQuerySchema.parse({ isActive: 'false', city: 'Hanoi' }).isActive).toBe(false);
+  });
+
+  it('validates ShowtimeListQuerySchema upcomingOnly boolean coercion', () => {
+    expect(ShowtimeListQuerySchema.parse({}).upcomingOnly).toBeUndefined();
+    expect(ShowtimeListQuerySchema.parse({ upcomingOnly: 'true' }).upcomingOnly).toBe(true);
+    expect(ShowtimeListQuerySchema.parse({ upcomingOnly: 'false' }).upcomingOnly).toBe(false);
+    expect(ShowtimeListQuerySchema.safeParse({ upcomingOnly: 'maybe' }).success).toBe(false);
   });
 
   it('enforces screen dimensions and format uniqueness on CreateScreenRequestSchema', () => {

@@ -74,6 +74,10 @@ export const routes: RouteObject[] = [
             ],
           },
           {
+            path: 'policies',
+            lazy: () => import('@/pages/PoliciesPage'),
+          },
+          {
             path: 'forbidden',
             lazy: () => import('@/pages/ForbiddenPage'),
           },
@@ -181,12 +185,7 @@ export const routes: RouteObject[] = [
           },
           {
             path: 'users',
-            lazy: async () => ({
-              Component: createPlaceholderComponent(
-                'Quản lý người dùng',
-                'Quản lý người dùng và phân quyền cụm rạp (Sprint 3).',
-              ),
-            }),
+            lazy: () => import('@/pages/admin/UsersPage'),
           },
         ],
       },
