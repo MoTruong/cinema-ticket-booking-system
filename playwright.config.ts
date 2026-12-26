@@ -35,8 +35,17 @@ export default defineConfig({
     timeout: 10_000,
   },
   reporter: process.env.CI
-    ? [['github'], ['html', { open: 'never' }], ['list']]
-    : [['html', { open: 'never' }], ['list']],
+    ? [
+        ['github'],
+        ['html', { open: 'never', outputFolder: 'playwright-report' }],
+        ['junit', { outputFile: 'test-results/junit.xml' }],
+        ['list'],
+      ]
+    : [
+        ['html', { open: 'never', outputFolder: 'playwright-report' }],
+        ['junit', { outputFile: 'test-results/junit.xml' }],
+        ['list'],
+      ],
   use: {
     baseURL,
     actionTimeout: 15_000,
