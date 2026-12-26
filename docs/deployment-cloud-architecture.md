@@ -214,3 +214,43 @@ Xác minh trực tiếp trên môi trường cloud thật ngày **25/12/2026** (
 1. **Vercel (`ctbs-web`)**: Vào Vercel Dashboard → **Deployments** → chọn bản deployment ổn định gần nhất → **Instant Rollback**.
 2. **Render (`ctbs-api`, `ctbs-payment`, `ctbs-notification`)**: Vào Render Dashboard → **Events / Deploys** → chọn deploy thành công trước đó → **Rollback to this deploy**.
 3. **Database**: Nếu migration gây lỗi, chạy rollback Knex trên DB preview (`npm run db:rollback --workspace @ctbs/<service> -- --env production`) hoặc khôi phục snapshot trên Render Managed PostgreSQL.
+
+---
+
+## 6. Triển khai tự động Frontend SPA lên Vercel qua GitHub Actions (External CI/CD)
+
+### 6.1. Lý do tắt Git auto-deploy mặc định trên Vercel
+
+- Trong [`vercel.json`](../vercel.json), khóa `"git": { "deploymentEnabled": false }` được bật để **tắt tích hợp tự động deploy trực tiếp từ Git webhook của Vercel**.
+- Việc này ngăn Vercel gắn trạng thái lỗi đỏ (**`Deployment was blocked`**) lên các Pull Request của thành viên không thuộc team Vercel gói Hobby khi repository ở chế độ private.
+- Toàn bộ cấu hình build monorepo (`@ctbs/shared` rồi `@ctbs/web`), thư mục xuất `apps/web/dist`, header bảo mật và rewrite proxy (`/api/*`, `/share/*` về Render, fallback `/*` về `/index.html`) được giữ nguyên trong `vercel.json`.
+
+### 6.2. Pipeline deploy chính thức qua GitHub Actions
+
+Workflow [`.github/workflows/deploy-vercel.yml`](../.github/workflows/deploy-vercel.yml) chạy trên `push` vào `main` và hỗ trợ kích hoạt thủ công (`workflow_dispatch`) theo quy trình External CI/CD chính thức của Vercel:
+
+1. Kiểm tra đủ 3 biến bí mật bắt buộc trước khi build.
+2. Checkout mã nguồn, cài đặt Node.js theo `.nvmrc` và `npm ci --no-audit`.
+3. `vercel pull --yes --environment=production` để tải cấu hình và biến môi trường dự án từ Vercel.
+4. `vercel build --prod` để build artifact tĩnh vào `.vercel/output`.
+5. `vercel deploy --prebuilt --prod` để tải artifact đã build lên Vercel Production và ghi URL deployment vào GitHub Step Summary.
+
+### 6.3. Bí mật cần cấu hình trong GitHub Actions
+
+Vào **Repository Settings → Secrets and variables → Actions → New repository secret** và thêm:
+
+| Tên Secret | Cách lấy giá trị |
+| --- | --- |
+| `VERCEL_TOKEN` | Vercel **Account Settings → Tokens → Create Token** (scope phù hợp với team `motruong's projects`). |
+| `VERCEL_ORG_ID` | Chạy `npx vercel link` tại thư mục gốc repo (tài khoản chủ team), đọc trường `orgId` trong `.vercel/project.json`. |
+| `VERCEL_PROJECT_ID` | Đọc trường `projectId` trong `.vercel/project.json` sau khi chạy `npx vercel link`. |
+
+*(Thư mục `.vercel/` đã được thêm vào `.gitignore` và `.prettierignore` để không vô tình commit cấu hình local.)*
+
+### 6.4. Lưu ý chính sách Vercel Hobby trên repository private
+
+Với repository **private** thuộc team **Vercel Hobby**, Vercel vẫn kiểm tra quyền sở hữu team đối với author của commit được triển khai (bao gồm cả merge commit trên `main`). Để deployment `main` luôn thành công qua pipeline trên, áp dụng một trong ba phương án chính thức của Vercel:
+
+1. Quy ước chỉ chủ team Vercel (`@MoTruong`) bấm **Merge pull request** vào `main`.
+2. Chuyển repository sang chế độ **Public** (Vercel cho phép collaborator miễn phí trên repo public).
+3. Nâng cấp lên **Vercel Pro** và thêm các thành viên nhóm vào team.

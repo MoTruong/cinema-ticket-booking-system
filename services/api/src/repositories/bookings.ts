@@ -4,6 +4,7 @@ import type {
   BookingConcessionInput,
   BookingListQuery,
   BookingSeat,
+  BookingShowtimeSummary,
   BookingStatus,
   CheckInTicketResponse,
   PaginatedBookingsResponse,
@@ -229,13 +230,31 @@ interface ConcessionItemRow {
 
 interface ShowtimeMetadataRow {
   id: string;
+  movie_id: string;
   cinema_id: string;
+  screen_id: string;
+  format: ScreenFormat;
   starts_at: Date | string;
   ends_at: Date | string;
   status: ShowtimeStatus;
   movie_title: string;
   cinema_name: string;
   screen_name: string;
+}
+
+function mapShowtimeSummary(row: ShowtimeMetadataRow): BookingShowtimeSummary {
+  return {
+    id: row.id,
+    movieId: row.movie_id,
+    movieTitle: row.movie_title,
+    cinemaId: row.cinema_id,
+    cinemaName: row.cinema_name,
+    screenId: row.screen_id,
+    screenName: row.screen_name,
+    format: row.format,
+    startsAt: toIsoDateTime(row.starts_at),
+    endsAt: toIsoDateTime(row.ends_at),
+  };
 }
 
 function getPgErrorInfo(err: unknown): { code?: string; constraint?: string } {
@@ -303,12 +322,14 @@ function mapBookingRow(
   row: BookingRow,
   seats: BookingSeat[],
   concessions: BookingConcession[],
+  showtimeMeta: ShowtimeMetadataRow,
 ): Booking {
   return {
     id: row.id,
     bookingCode: row.booking_code,
     showtimeId: row.showtime_id,
     cinemaId: row.cinema_id,
+    showtime: mapShowtimeSummary(showtimeMeta),
     userId: row.user_id,
     customerName: row.customer_name,
     customerEmail: row.customer_email,
@@ -375,33 +396,25 @@ async function loadBookingChildrenBatched(
   return { seatsByBookingId, concessionsByBookingId };
 }
 
-async function assembleSingleBooking(
+async function loadShowtimeMetadataBatched(
   db: Knex | Knex.Transaction,
-  row: BookingRow,
-): Promise<Booking> {
-  const { seatsByBookingId, concessionsByBookingId } = await loadBookingChildrenBatched(
-    db,
-    [row.id],
-    new Map([[row.id, row.status]]),
-  );
-  return mapBookingRow(
-    row,
-    seatsByBookingId.get(row.id) ?? [],
-    concessionsByBookingId.get(row.id) ?? [],
-  );
-}
+  showtimeIds: readonly string[],
+): Promise<Map<string, ShowtimeMetadataRow>> {
+  const uniqueIds = Array.from(new Set(showtimeIds));
+  if (uniqueIds.length === 0) {
+    return new Map();
+  }
 
-async function loadShowtimeMetadata(
-  db: Knex | Knex.Transaction,
-  showtimeId: string,
-): Promise<ShowtimeMetadataRow | undefined> {
-  return db('showtimes as st')
+  const rows = await db('showtimes as st')
     .join('movies as m', 'm.id', 'st.movie_id')
     .join('cinemas as c', 'c.id', 'st.cinema_id')
     .join('screens as sc', 'sc.id', 'st.screen_id')
-    .select<ShowtimeMetadataRow>(
+    .select<ShowtimeMetadataRow[]>(
       'st.id',
+      'st.movie_id',
       'st.cinema_id',
+      'st.screen_id',
+      'st.format',
       'st.starts_at',
       'st.ends_at',
       'st.status',
@@ -409,8 +422,39 @@ async function loadShowtimeMetadata(
       'c.name as cinema_name',
       'sc.name as screen_name',
     )
-    .where('st.id', showtimeId)
-    .first();
+    .whereIn('st.id', uniqueIds);
+
+  return new Map(rows.map((row) => [row.id, row]));
+}
+
+async function loadShowtimeMetadata(
+  db: Knex | Knex.Transaction,
+  showtimeId: string,
+): Promise<ShowtimeMetadataRow | undefined> {
+  const byId = await loadShowtimeMetadataBatched(db, [showtimeId]);
+  return byId.get(showtimeId);
+}
+
+async function assembleSingleBooking(
+  db: Knex | Knex.Transaction,
+  row: BookingRow,
+  preloadedShowtimeMeta?: ShowtimeMetadataRow,
+): Promise<Booking> {
+  const [{ seatsByBookingId, concessionsByBookingId }, showtimeMeta] = await Promise.all([
+    loadBookingChildrenBatched(db, [row.id], new Map([[row.id, row.status]])),
+    preloadedShowtimeMeta !== undefined
+      ? Promise.resolve(preloadedShowtimeMeta)
+      : loadShowtimeMetadata(db, row.showtime_id),
+  ]);
+  if (!showtimeMeta) {
+    throw new AppError(500, 'BOOKING_SHOWTIME_MISSING', 'Associated showtime metadata is missing');
+  }
+  return mapBookingRow(
+    row,
+    seatsByBookingId.get(row.id) ?? [],
+    concessionsByBookingId.get(row.id) ?? [],
+    showtimeMeta,
+  );
 }
 
 function buildNotificationContext(
@@ -529,7 +573,7 @@ export function createKnexBookingsRepository(
         }
 
         const vnDate = getVnDateParts(showtime.starts_at).date;
-        const [{ pricingRules, holidayDates }, concessionRows] = await Promise.all([
+        const [{ pricingRules, holidayDates }, concessionRows, showtimeMeta] = await Promise.all([
           loadActivePricingContext(trx, {
             formats: [showtime.format],
             cinemaIds: [showtime.cinema_id],
@@ -547,7 +591,12 @@ export function createKnexBookingsRepository(
                   qb.whereNull('cinema_id').orWhere('cinema_id', showtime.cinema_id);
                 })
             : Promise.resolve<ConcessionItemRow[]>([]),
+          loadShowtimeMetadata(trx, input.showtimeId),
         ]);
+
+        if (!showtimeMeta) {
+          throw new AppError(404, 'SHOWTIME_NOT_FOUND', 'Showtime not found');
+        }
 
         const pricesByType = resolveShowtimeSeatPricesVnd({
           cinemaId: showtime.cinema_id,
@@ -710,6 +759,7 @@ export function createKnexBookingsRepository(
             insertedBooking,
             sortedSeats,
             insertedConcessions.map(mapBookingConcessionRow),
+            showtimeMeta,
           ),
           guestManageToken: generatedGuestToken?.rawToken ?? null,
         };
@@ -792,20 +842,35 @@ export function createKnexBookingsRepository(
       ]);
 
       const totalItems = Number(countRow?.count ?? 0);
-      const { seatsByBookingId, concessionsByBookingId } = await loadBookingChildrenBatched(
-        db,
-        rows.map((row) => row.id),
-        new Map(rows.map((row) => [row.id, row.status])),
-      );
+      const [{ seatsByBookingId, concessionsByBookingId }, showtimeMetaById] = await Promise.all([
+        loadBookingChildrenBatched(
+          db,
+          rows.map((row) => row.id),
+          new Map(rows.map((row) => [row.id, row.status])),
+        ),
+        loadShowtimeMetadataBatched(
+          db,
+          rows.map((row) => row.showtime_id),
+        ),
+      ]);
 
       return {
-        data: rows.map((row) =>
-          mapBookingRow(
+        data: rows.map((row) => {
+          const showtimeMeta = showtimeMetaById.get(row.showtime_id);
+          if (!showtimeMeta) {
+            throw new AppError(
+              500,
+              'BOOKING_SHOWTIME_MISSING',
+              'Associated showtime metadata is missing',
+            );
+          }
+          return mapBookingRow(
             row,
             seatsByBookingId.get(row.id) ?? [],
             concessionsByBookingId.get(row.id) ?? [],
-          ),
-        ),
+            showtimeMeta,
+          );
+        }),
         pagination: buildPaginationMeta(query.page, query.pageSize, totalItems),
       };
     },
@@ -865,6 +930,7 @@ export function createKnexBookingsRepository(
         bookingCode: booking.bookingCode,
         showtimeId: booking.showtimeId,
         cinemaId: booking.cinemaId,
+        showtime: booking.showtime,
         status: booking.status,
         maskedCustomerName: maskCustomerName(booking.customerName),
         maskedCustomerEmail: maskCustomerEmail(booking.customerEmail),
@@ -981,7 +1047,7 @@ export function createKnexBookingsRepository(
           status: 'cancelled',
         });
 
-        const booking = await assembleSingleBooking(trx, updatedRow);
+        const booking = await assembleSingleBooking(trx, updatedRow, showtimeMeta);
         return {
           booking,
           notificationContext: buildNotificationContext(booking, showtimeMeta),
@@ -1228,10 +1294,27 @@ export function createKnexBookingsRepository(
             }
           }
 
-          const [booking, showtimeMeta] = await Promise.all([
-            assembleSingleBooking(trx, updatedBooking),
+          const [showtimeMeta, { seatsByBookingId, concessionsByBookingId }] = await Promise.all([
             loadShowtimeMetadata(trx, updatedBooking.showtime_id),
+            loadBookingChildrenBatched(
+              trx,
+              [updatedBooking.id],
+              new Map([[updatedBooking.id, updatedBooking.status]]),
+            ),
           ]);
+          if (!showtimeMeta) {
+            throw new AppError(
+              500,
+              'BOOKING_SHOWTIME_MISSING',
+              'Associated showtime metadata is missing',
+            );
+          }
+          const booking = mapBookingRow(
+            updatedBooking,
+            seatsByBookingId.get(updatedBooking.id) ?? [],
+            concessionsByBookingId.get(updatedBooking.id) ?? [],
+            showtimeMeta,
+          );
 
           let notificationContext: BookingNotificationContext | undefined;
           if (showtimeMeta) {

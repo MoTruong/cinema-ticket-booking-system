@@ -43,12 +43,45 @@ function makeAuthConfig(): AuthConfig {
   });
 }
 
+const MOVIE_ID = '55555555-5555-4555-8555-555555555501';
+const SCREEN_ID = '22222222-2222-4222-8222-222222222201';
+const SHOWTIME_2_ID = '77777777-7777-4777-8777-777777777702';
+const BOOKING_2_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2';
+
+const SAMPLE_SHOWTIME_META_ROW = {
+  id: SHOWTIME_ID,
+  movie_id: MOVIE_ID,
+  cinema_id: CINEMA_HCM,
+  screen_id: SCREEN_ID,
+  format: '2D' as const,
+  starts_at: '2026-12-20T12:30:00.000Z',
+  ends_at: '2026-12-20T14:45:00.000Z',
+  status: 'on_sale' as const,
+  movie_title: 'Galaxy Odyssey',
+  cinema_name: 'Aura Dong Khoi',
+  screen_name: 'Phong 01',
+};
+
+const SAMPLE_SHOWTIME_SUMMARY = {
+  id: SHOWTIME_ID,
+  movieId: MOVIE_ID,
+  movieTitle: 'Galaxy Odyssey',
+  cinemaId: CINEMA_HCM,
+  cinemaName: 'Aura Dong Khoi',
+  screenId: SCREEN_ID,
+  screenName: 'Phong 01',
+  format: '2D' as const,
+  startsAt: '2026-12-20T12:30:00.000Z',
+  endsAt: '2026-12-20T14:45:00.000Z',
+};
+
 function makeSampleBooking(overrides: Partial<Booking> = {}): Booking {
   return {
     id: BOOKING_ID,
     bookingCode: 'CNM-8X4K2P9Q',
     showtimeId: SHOWTIME_ID,
     cinemaId: CINEMA_HCM,
+    showtime: SAMPLE_SHOWTIME_SUMMARY,
     userId: CUSTOMER_ID,
     customerName: 'Nguyen Van A',
     customerEmail: 'customer@example.com',
@@ -75,8 +108,8 @@ function makeSampleBooking(overrides: Partial<Booking> = {}): Booking {
       },
     ],
     concessions: [],
-    createdAt: '2026-12-20T10:00:00.000Z',
-    updatedAt: '2026-12-20T10:00:00.000Z',
+    createdAt: '2026-12-20T02:01:00.000Z',
+    updatedAt: '2026-12-20T02:01:00.000Z',
     ...overrides,
   };
 }
@@ -91,6 +124,7 @@ function makeStubRepo(overrides: Partial<BookingsRepository> = {}): BookingsRepo
     bookingCode: sampleBooking.bookingCode,
     showtimeId: sampleBooking.showtimeId,
     cinemaId: sampleBooking.cinemaId,
+    showtime: SAMPLE_SHOWTIME_SUMMARY,
     status: 'confirmed',
     maskedCustomerName: 'N***** V** *',
     maskedCustomerEmail: 'cu***@example.com',
@@ -377,6 +411,8 @@ describe('Bookings & Payment Webhook Routes (Supertest)', () => {
         .set('Authorization', `Bearer ${managerHcmToken}`);
       expect(okRes.status).toBe(200);
       expect(okRes.headers['cache-control']).toBe('no-store');
+      expect(okRes.body.data[0].showtime).toEqual(SAMPLE_SHOWTIME_SUMMARY);
+      expect(okRes.body.data[0].showtime.startsAt).not.toBe(okRes.body.data[0].createdAt);
       expect(repo.listBookings).toHaveBeenCalledWith(
         expect.objectContaining({ actorRole: 'manager', scopedCinemaId: CINEMA_HCM }),
       );
@@ -412,6 +448,7 @@ describe('Bookings & Payment Webhook Routes (Supertest)', () => {
 
       expect(okRes.status).toBe(200);
       expect(okRes.headers['cache-control']).toBe('no-store');
+      expect(okRes.body.showtime).toEqual(SAMPLE_SHOWTIME_SUMMARY);
       expect(okRes.body.maskedCustomerEmail).toBe('cu***@example.com');
       expect(okRes.body.canManage).toBe(false);
       expect(okRes.body.seats[0].ticketQrCode).toBeNull();
@@ -765,6 +802,9 @@ describe('Bookings & Payment Webhook Routes (Supertest)', () => {
 
     it('createPendingBooking computes server prices, inserts booking/seats/concessions, and deletes holds', async () => {
       const { db, queries } = makeMockKnex((sql) => {
+        if (sql.includes('from "showtimes" as "st"')) {
+          return { rows: [SAMPLE_SHOWTIME_META_ROW] };
+        }
         if (sql.includes('from "showtimes"')) {
           return {
             rows: [
@@ -848,6 +888,7 @@ describe('Bookings & Payment Webhook Routes (Supertest)', () => {
         });
 
         expect(result.booking.totalAmountVnd).toBe(125000);
+        expect(result.booking.showtime).toEqual(SAMPLE_SHOWTIME_SUMMARY);
         expect(result.guestManageToken).toMatch(/^gst_/);
         expect(queries.some((q) => q.text.startsWith('delete from "seat_holds"'))).toBe(true);
       } finally {
@@ -872,6 +913,9 @@ describe('Bookings & Payment Webhook Routes (Supertest)', () => {
         if (sql.includes('from "booking_seats"')) {
           return { rows: [sampleBookingSeatRow] };
         }
+        if (sql.includes('from "showtimes" as "st"')) {
+          return { rows: [SAMPLE_SHOWTIME_META_ROW] };
+        }
         if (sql.includes('from "booking_concessions"')) {
           return { rows: [sampleBookingConcessionRow] };
         }
@@ -887,6 +931,7 @@ describe('Bookings & Payment Webhook Routes (Supertest)', () => {
           query: { page: 1, pageSize: 20 },
         });
         expect(listed.data).toHaveLength(1);
+        expect(listed.data[0]?.showtime).toEqual(SAMPLE_SHOWTIME_SUMMARY);
         expect(listed.pagination.totalItems).toBe(1);
 
         const attached = await repo.attachPaymentSession(
@@ -950,6 +995,7 @@ describe('Bookings & Payment Webhook Routes (Supertest)', () => {
         if (sql.includes('from "bookings"')) return { rows: [currentBookingRow] };
         if (sql.includes('from "booking_seats"')) return { rows: [currentSeatRow] };
         if (sql.includes('from "booking_concessions"')) return { rows: [] };
+        if (sql.includes('from "showtimes" as "st"')) return { rows: [SAMPLE_SHOWTIME_META_ROW] };
         return { rows: [] };
       });
 
@@ -960,6 +1006,7 @@ describe('Bookings & Payment Webhook Routes (Supertest)', () => {
 
         const publicLookup = await repo.lookupPublicBooking('CNM-8X4K2P9Q');
         expect(publicLookup?.canManage).toBe(false);
+        expect(publicLookup?.showtime).toEqual(SAMPLE_SHOWTIME_SUMMARY);
         expect(publicLookup?.maskedCustomerEmail).toBe('gu***@example.com');
         expect(publicLookup?.seats[0]?.ticketQrCode).toBeNull();
 
@@ -1005,6 +1052,10 @@ describe('Bookings & Payment Webhook Routes (Supertest)', () => {
             rows: [
               {
                 id: SHOWTIME_ID,
+                movie_id: MOVIE_ID,
+                cinema_id: CINEMA_HCM,
+                screen_id: SCREEN_ID,
+                format: '2D',
                 starts_at: '2099-06-14T12:30:00.000Z',
                 ends_at: '2099-06-14T14:30:00.000Z',
                 status: 'on_sale',
@@ -1098,6 +1149,81 @@ describe('Bookings & Payment Webhook Routes (Supertest)', () => {
           failureReason: null,
         });
         expect(dup).toEqual({ status: 'duplicate', eventId: EVENT_ID });
+      } finally {
+        await db.destroy();
+      }
+    });
+
+    it('listBookings batches showtime metadata lookup with deduplicated IDs (no N+1)', async () => {
+      const bookingRows = [
+        {
+          ...sampleBookingRow,
+          id: BOOKING_ID,
+          booking_code: 'CNM-BATCH001',
+          showtime_id: SHOWTIME_ID,
+        },
+        {
+          ...sampleBookingRow,
+          id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3',
+          booking_code: 'CNM-BATCH002',
+          showtime_id: SHOWTIME_ID,
+        },
+        {
+          ...sampleBookingRow,
+          id: BOOKING_2_ID,
+          booking_code: 'CNM-BATCH003',
+          showtime_id: SHOWTIME_2_ID,
+          cinema_id: CINEMA_HN,
+        },
+      ];
+      const showtime2MetaRow = {
+        ...SAMPLE_SHOWTIME_META_ROW,
+        id: SHOWTIME_2_ID,
+        cinema_id: CINEMA_HN,
+        cinema_name: 'AURA Tan Phu',
+        movie_title: 'Me Min',
+        format: 'IMAX' as const,
+        starts_at: '2026-12-21T13:00:00.000Z',
+        ends_at: '2026-12-21T15:10:00.000Z',
+      };
+
+      const { db, queries } = makeMockKnex((sql) => {
+        if (sql.includes('count(*)') && sql.includes('from "bookings"')) {
+          return { rows: [{ count: '3' }] };
+        }
+        if (sql.includes('from "bookings"')) {
+          return { rows: bookingRows };
+        }
+        if (sql.includes('from "booking_seats"')) {
+          return { rows: [sampleBookingSeatRow] };
+        }
+        if (sql.includes('from "booking_concessions"')) {
+          return { rows: [] };
+        }
+        if (sql.includes('from "showtimes" as "st"')) {
+          return { rows: [SAMPLE_SHOWTIME_META_ROW, showtime2MetaRow] };
+        }
+        return { rows: [] };
+      });
+
+      try {
+        const repo = createKnexBookingsRepository(db);
+        const result = await repo.listBookings({
+          actorRole: 'admin',
+          actorUserId: CUSTOMER_ID,
+          scopedCinemaId: null,
+          query: { page: 1, pageSize: 20 },
+        });
+
+        expect(result.data).toHaveLength(3);
+        expect(result.data[0]?.showtime.movieTitle).toBe('Galaxy Odyssey');
+        expect(result.data[1]?.showtime.movieTitle).toBe('Galaxy Odyssey');
+        expect(result.data[2]?.showtime.movieTitle).toBe('Me Min');
+        expect(result.data[2]?.showtime.format).toBe('IMAX');
+
+        const showtimeQueries = queries.filter((q) => q.text.includes('from "showtimes" as "st"'));
+        expect(showtimeQueries).toHaveLength(1);
+        expect(showtimeQueries[0]?.values).toEqual([SHOWTIME_ID, SHOWTIME_2_ID]);
       } finally {
         await db.destroy();
       }

@@ -1,8 +1,19 @@
 import { useQuery } from '@tanstack/react-query';
-import { Check, Copy, Download, MapPin, CalendarDays, Monitor, Ticket } from 'lucide-react';
+import {
+  AlertCircle,
+  Check,
+  Clock,
+  Copy,
+  Download,
+  MapPin,
+  CalendarDays,
+  Monitor,
+  Ticket,
+} from 'lucide-react';
 import { useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import { BOOKING_CONTAINER, TWO_COLUMN } from '@/components/booking/layout';
+import { TicketQrCode } from '@/components/booking/TicketQrCode';
 import { AgeRatingBadge, MoviePoster } from '@/components/movie/MovieCard';
 import { useAuth } from '@/contexts/auth-context';
 import type { CatalogMovie } from '@/data/catalog.mock';
@@ -17,74 +28,6 @@ import {
   toGuestBooking,
   type CustomerBooking,
 } from '@/pages/account/booking-shared';
-
-// shortcut: QR and barcode are visual art seeded from the real server ticketQrCode; render a
-// scannable SVG matrix once a dedicated QR encoder package is added.
-function pseudoBits(seed: string, n: number): boolean[] {
-  let h = 2166136261;
-  for (const c of seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
-  return Array.from({ length: n }, () => {
-    h ^= h << 13;
-    h ^= h >>> 17;
-    h ^= h << 5;
-    return (h & 1) === 1;
-  });
-}
-
-const QR_SIZE = 25;
-
-function FakeQr({ value }: { value: string }) {
-  const N = QR_SIZE;
-  const bits = pseudoBits(value, N * N);
-  const cells: { x: number; y: number }[] = [];
-  for (let y = 0; y < N; y++) {
-    for (let x = 0; x < N; x++) {
-      const right = x >= N - 8;
-      const bottom = y >= N - 8;
-      const inFinder = (x < 8 || right) && (y < 8 || bottom) && !(right && bottom);
-      let black: boolean;
-      if (inFinder) {
-        const fx = right ? x - (N - 7) : x;
-        const fy = bottom ? y - (N - 7) : y;
-        const inside = fx >= 0 && fx < 7 && fy >= 0 && fy < 7;
-        black = inside && Math.max(Math.abs(fx - 3), Math.abs(fy - 3)) !== 2;
-      } else {
-        black = bits[y * N + x] ?? false;
-      }
-      if (black) cells.push({ x, y });
-    }
-  }
-  return (
-    <svg
-      viewBox={`0 0 ${N} ${N}`}
-      className="h-44 w-44"
-      shapeRendering="crispEdges"
-      role="img"
-      aria-label={`Mã QR vé ${value}`}
-    >
-      {cells.map(({ x, y }) => (
-        <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} fill="black" />
-      ))}
-    </svg>
-  );
-}
-
-function FakeBarcode({ value }: { value: string }) {
-  const bits = pseudoBits(`bar-${value}`, 90);
-  bits.splice(0, 3, true, false, true);
-  bits.splice(-3, 3, true, false, true);
-  return (
-    <svg
-      viewBox="0 0 90 20"
-      preserveAspectRatio="none"
-      className="h-12 w-full max-w-[340px]"
-      shapeRendering="crispEdges"
-      aria-hidden
-    >
-      {bits.map((b, i) => b && <rect key={i} x={i} y={0} width={1} height={20} fill="black" />)}
-    </svg>
-  );
-}
 
 export interface BookingResultViewProps {
   booking: CustomerBooking;
@@ -104,8 +47,9 @@ export function BookingResultView({
 }: BookingResultViewProps) {
   const [activeCode, setActiveCode] = useState(booking.seats[0]?.seatCode ?? '');
   const active = booking.seats.find((s) => s.seatCode === activeCode) ?? booking.seats[0];
-  const ticketCode =
-    active?.ticketQrCode ?? `CTBS-${booking.bookingCode}-${active?.seatCode ?? ''}`;
+  const isConfirmed = booking.status === 'confirmed';
+  const isCancelled = booking.status === 'cancelled';
+  const ticketCode = isConfirmed ? (active?.ticketQrCode ?? null) : null;
   const seatTypes = Object.entries(
     booking.seats.reduce<Record<string, number>>((acc, s) => {
       const label = SEAT_TYPE_LABELS[s.seatType];
@@ -120,27 +64,47 @@ export function BookingResultView({
     <>
       <div className="mb-6 text-center md:mb-8">
         <div className="flex items-center justify-center gap-3 md:gap-4">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-green-100">
-            <Check className="h-6 w-6 text-green-600" strokeWidth={2.5} aria-hidden />
-          </div>
-          <h1 className="text-2xl font-bold text-gray-900 md:text-4xl">Thanh toán thành công</h1>
+          {isConfirmed ? (
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-green-100">
+              <Check className="h-6 w-6 text-green-600" strokeWidth={2.5} aria-hidden />
+            </div>
+          ) : isCancelled ? (
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-red-100">
+              <AlertCircle className="h-6 w-6 text-red-600" strokeWidth={2.5} aria-hidden />
+            </div>
+          ) : (
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-amber-100">
+              <Clock className="h-6 w-6 text-amber-600" strokeWidth={2.5} aria-hidden />
+            </div>
+          )}
+          <h1 className="text-2xl font-bold text-gray-900 md:text-4xl">
+            {isConfirmed
+              ? 'Thanh toán thành công'
+              : isCancelled
+                ? 'Đơn hàng đã hủy'
+                : 'Đang chờ thanh toán'}
+          </h1>
         </div>
-        <p className="mt-3 break-words text-gray-500 md:text-lg">
-          Vé điện tử đã được gửi đến {email || 'email của bạn'}.
-        </p>
-        {Boolean((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) && (
-          <p className="mt-2 text-sm text-gray-500">
-            Môi trường dev: mở Mailpit tại{' '}
-            <a
-              href="http://localhost:8025"
-              target="_blank"
-              rel="noreferrer"
-              className="text-purple-700 underline"
-            >
-              http://localhost:8025
-            </a>{' '}
-            để xem email vé.
-          </p>
+        {isConfirmed && (
+          <>
+            <p className="mt-3 break-words text-gray-500 md:text-lg">
+              Vé điện tử đã được gửi đến {email || 'email của bạn'}.
+            </p>
+            {Boolean((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) && (
+              <p className="mt-2 text-sm text-gray-500">
+                Môi trường dev: mở Mailpit tại{' '}
+                <a
+                  href="http://localhost:8025"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-purple-700 underline"
+                >
+                  http://localhost:8025
+                </a>{' '}
+                để xem email vé.
+              </p>
+            )}
+          </>
         )}
       </div>
 
@@ -209,34 +173,41 @@ export function BookingResultView({
 
             {active && (
               <div className="flex flex-col items-center gap-4 pt-5 sm:flex-row sm:gap-8">
-                <div className="shrink-0 sm:px-4">
-                  <FakeQr value={ticketCode} />
-                </div>
-                <div className="w-full min-w-0 border-gray-200 sm:w-auto sm:border-l sm:pl-8">
-                  <p className="text-lg font-bold text-gray-900">
-                    Ghế {active.seatCode} · {SEAT_TYPE_LABELS[active.seatType]}
+                {ticketCode ? (
+                  <>
+                    <div className="shrink-0 sm:px-4">
+                      <TicketQrCode value={ticketCode} className="h-44 w-44" />
+                    </div>
+                    <div className="w-full min-w-0 border-gray-200 sm:w-auto sm:border-l sm:pl-8">
+                      <p className="text-lg font-bold text-gray-900">
+                        Ghế {active.seatCode} · {SEAT_TYPE_LABELS[active.seatType]}
+                      </p>
+                      <p className="mt-3 text-sm text-gray-500">Mã vé</p>
+                      <div className="flex items-center gap-3">
+                        <span className="text-2xl font-bold tracking-tight break-all text-gray-900 md:text-3xl">
+                          {ticketCode}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label="Sao chép mã vé"
+                          onClick={() => navigator.clipboard?.writeText(ticketCode)}
+                          className="text-gray-500 hover:text-purple-700"
+                        >
+                          <Copy className="h-5 w-5" aria-hidden />
+                        </button>
+                      </div>
+                      <p className="mt-2 text-sm text-gray-500">
+                        Đưa mã cho nhân viên tại cửa phòng chiếu.
+                      </p>
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-sm text-gray-600">
+                    {!isConfirmed
+                      ? 'Mã QR chỉ hiển thị khi đặt vé đã được xác nhận.'
+                      : 'Vui lòng dùng liên kết quản lý vé trong email để xem mã QR.'}
                   </p>
-                  <p className="mt-3 text-sm text-gray-500">Mã vé</p>
-                  <div className="flex items-center gap-3">
-                    <span className="text-2xl font-bold tracking-tight break-all text-gray-900 md:text-3xl">
-                      {ticketCode}
-                    </span>
-                    <button
-                      type="button"
-                      aria-label="Sao chép mã vé"
-                      onClick={() => navigator.clipboard?.writeText(ticketCode)}
-                      className="text-gray-500 hover:text-purple-700"
-                    >
-                      <Copy className="h-5 w-5" aria-hidden />
-                    </button>
-                  </div>
-                  <div className="mt-3">
-                    <FakeBarcode value={ticketCode} />
-                  </div>
-                  <p className="mt-2 text-sm text-gray-500">
-                    Đưa mã cho nhân viên tại cửa phòng chiếu.
-                  </p>
-                </div>
+                )}
               </div>
             )}
           </section>
@@ -331,7 +302,7 @@ export function Component() {
   const fromPayment = (location.state ?? {}) as ResultState;
   const guestToken = fromPayment.guestManageToken ?? params.get('token') ?? undefined;
 
-  const needsFetch = !fromPayment.booking && bookingCode.length > 0;
+  const needsFetch = bookingCode.length > 0;
   const myDetailQuery = useMyBookingDetailQuery(needsFetch && user ? bookingCode : '');
   const guestLookupQuery = useQuery({
     queryKey: ['booking-result', 'guest', bookingCode, guestToken ?? ''],
@@ -345,9 +316,9 @@ export function Component() {
   });
 
   const resolvedShowtimeId =
-    fromPayment.showtimeId ??
     myDetailQuery.data?.showtimeId ??
     guestLookupQuery.data?.showtimeId ??
+    fromPayment.showtimeId ??
     '';
 
   const showtimeQuery = useShowtimeDetailQuery(resolvedShowtimeId);
@@ -362,15 +333,16 @@ export function Component() {
     startsAt: showtime?.startsAt,
   };
 
-  const booking =
-    fromPayment.booking ??
-    (myDetailQuery.data
-      ? toCustomerBooking(myDetailQuery.data, showtimeMeta)
-      : guestLookupQuery.data
-        ? toGuestBooking(guestLookupQuery.data, showtimeMeta)
-        : undefined);
+  const booking = myDetailQuery.data
+    ? toCustomerBooking(myDetailQuery.data, showtimeMeta)
+    : guestLookupQuery.data
+      ? toGuestBooking(guestLookupQuery.data, showtimeMeta)
+      : fromPayment.booking;
 
-  const isLoading = needsFetch && (user ? myDetailQuery.isLoading : guestLookupQuery.isLoading);
+  const isBookingLoading =
+    needsFetch && !booking && (user ? myDetailQuery.isLoading : guestLookupQuery.isLoading);
+  const isShowtimeLoading = Boolean(resolvedShowtimeId) && showtimeQuery.isLoading;
+  const isLoading = isBookingLoading || isShowtimeLoading;
 
   const lookupHref = !user
     ? `/tickets/lookup?code=${encodeURIComponent(bookingCode)}${guestToken ? `&token=${encodeURIComponent(guestToken)}` : ''}`

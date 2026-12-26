@@ -9,6 +9,7 @@ import {
   PaginationQuerySchema,
   PaymentProviderSchema,
   PhoneSchema,
+  ScreenFormatSchema,
   SeatTypeSchema,
   UrlSchema,
   UuidSchema,
@@ -85,12 +86,28 @@ export const BookingConcessionSchema = z
   })
   .openapi('BookingConcession');
 
+export const BookingShowtimeSummarySchema = z
+  .object({
+    id: UuidSchema,
+    movieId: UuidSchema,
+    movieTitle: z.string().min(1).max(200).openapi({ example: 'Hanh Trinh Ngan Ha' }),
+    cinemaId: UuidSchema,
+    cinemaName: z.string().min(1).max(150).openapi({ example: 'AURA Lang Dai Hoc' }),
+    screenId: UuidSchema,
+    screenName: z.string().min(1).max(100).openapi({ example: 'Phong 01' }),
+    format: ScreenFormatSchema,
+    startsAt: IsoDateTimeSchema,
+    endsAt: IsoDateTimeSchema,
+  })
+  .openapi('BookingShowtimeSummary');
+
 export const BookingSchema = z
   .object({
     id: UuidSchema,
     bookingCode: BookingCodeSchema,
     showtimeId: UuidSchema,
     cinemaId: UuidSchema,
+    showtime: BookingShowtimeSummarySchema,
     userId: UuidSchema.nullable(),
     customerName: z.string().min(1).max(150).openapi({ example: 'Nguyen Van A' }),
     customerEmail: EmailSchema,
@@ -146,6 +163,7 @@ export const PublicBookingLookupResponseSchema = z
     bookingCode: BookingCodeSchema,
     showtimeId: UuidSchema,
     cinemaId: UuidSchema,
+    showtime: BookingShowtimeSummarySchema.optional(),
     status: BookingStatusSchema,
     maskedCustomerName: z.string().min(1).max(150).openapi({ example: 'N***** V** A' }),
     maskedCustomerEmail: z.string().min(1).max(255).openapi({ example: 'cu***@example.com' }),
@@ -297,6 +315,7 @@ export type BookingConcessionInput = z.infer<typeof BookingConcessionInputSchema
 export type CreateBookingRequest = z.infer<typeof CreateBookingRequestSchema>;
 export type BookingSeat = z.infer<typeof BookingSeatSchema>;
 export type BookingConcession = z.infer<typeof BookingConcessionSchema>;
+export type BookingShowtimeSummary = z.infer<typeof BookingShowtimeSummarySchema>;
 export type Booking = z.infer<typeof BookingSchema>;
 export type CreateBookingResponse = z.infer<typeof CreateBookingResponseSchema>;
 export type PaginatedBookingsResponse = z.infer<typeof PaginatedBookingsResponseSchema>;

@@ -1,6 +1,7 @@
-import { ArrowLeft, QrCode } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
+import { TicketQrCode } from '@/components/booking/TicketQrCode';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
@@ -108,7 +109,7 @@ export function CustomerBookingDetailView({
                 {booking.cinemaName} · {booking.roomName}
               </dd>
               <dt className="text-muted-foreground">Suất chiếu</dt>
-              <dd>{formatVnShowtime(booking.startsAt)}</dd>
+              <dd>{booking.startsAt ? formatVnShowtime(booking.startsAt) : '—'}</dd>
             </dl>
 
             <div className="space-y-2">
@@ -173,12 +174,11 @@ export function CustomerBookingDetailView({
                 </p>
               ) : (
                 tickets.map((s) => (
-                  // shortcut: shows the QR payload as text (no QR library in web yet); render a real QR once one is added
                   <div
                     key={s.seatCode}
                     className="flex items-center gap-3 rounded-md border bg-white p-3 text-gray-900"
                   >
-                    <QrCode className="h-12 w-12 shrink-0" aria-hidden />
+                    <TicketQrCode value={s.ticketQrCode!} className="h-20 w-20 shrink-0" />
                     <div className="min-w-0 text-xs">
                       <p className="font-semibold">Ghế {s.seatCode}</p>
                       <p className="font-mono break-all">{s.ticketQrCode}</p>
@@ -240,8 +240,12 @@ export function Component() {
   const cancelMutation = useCancelMyBookingMutation(bookingCode);
   const [cancelError, setCancelError] = useState<string | undefined>();
 
-  const showtimeQuery = useShowtimeDetailQuery(detailQuery.data?.showtimeId ?? '');
-  const movieQuery = useMovieDetailQuery(showtimeQuery.data?.movieId ?? '');
+  const fallbackShowtimeId =
+    detailQuery.data && !detailQuery.data.showtime ? detailQuery.data.showtimeId : '';
+  const showtimeQuery = useShowtimeDetailQuery(fallbackShowtimeId);
+  const movieQuery = useMovieDetailQuery(
+    fallbackShowtimeId ? (showtimeQuery.data?.movieId ?? '') : '',
+  );
 
   const showtimeMeta = showtimeQuery.data
     ? {

@@ -52,6 +52,19 @@ export interface AccountBookingConcession {
   totalPriceVnd?: number;
 }
 
+export interface BookingShowtimeSummary {
+  id: string;
+  movieId: string;
+  movieTitle: string;
+  cinemaId?: string;
+  cinemaName: string;
+  screenId?: string;
+  screenName: string;
+  format: string;
+  startsAt: string;
+  endsAt?: string;
+}
+
 export interface AccountBooking {
   id: string;
   bookingCode: string;
@@ -76,15 +89,7 @@ export interface AccountBooking {
   updatedAt: string;
   seats?: AccountBookingSeat[];
   concessions?: AccountBookingConcession[];
-  showtime?: {
-    id: string;
-    movieId: string;
-    movieTitle?: string;
-    cinemaName?: string;
-    screenName?: string;
-    startsAt: string;
-    format: string;
-  };
+  showtime?: BookingShowtimeSummary;
 }
 
 export interface PaginatedResponse<T> {
