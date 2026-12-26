@@ -385,6 +385,7 @@ describe('Public Catalog & Showtimes API routes (Knex SQL-capture integration)',
     expect(queries[0]?.values).toContain('2026-12-20T17:00:00.000Z');
     expect(queries[0]?.values).toContain('2026-12-21T17:00:00.000Z');
     expect(queries[0]?.text).toContain("AT TIME ZONE 'Asia/Ho_Chi_Minh'");
+    expect(queries[0]?.text).not.toContain('CURRENT_TIMESTAMP');
 
     const badSort = await request(app).get(
       '/api/v1/showtimes?sortBy=startsAt%20UNION%20SELECT%20*%20FROM%20users',
@@ -399,6 +400,28 @@ describe('Public Catalog & Showtimes API routes (Knex SQL-capture integration)',
 
     const oversizedPage = await request(app).get('/api/v1/showtimes?pageSize=101');
     expect(oversizedPage.status).toBe(400);
+
+    const badUpcoming = await request(app).get('/api/v1/showtimes?upcomingOnly=maybe');
+    expect(badUpcoming.status).toBe(400);
+  });
+
+  it('GET /api/v1/showtimes filters out started showtimes only when upcomingOnly=true', async () => {
+    const { app, queries } = setupMockApp((sql) =>
+      sql.includes('count(*)') ? [{ count: '0' }] : [],
+    );
+
+    const res = await request(app).get(
+      `/api/v1/showtimes?cinemaId=${CINEMA_ID}&status=on_sale&upcomingOnly=true`,
+    );
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual([]);
+    expect(queries[0]?.text).toContain('"showtimes"."starts_at" > CURRENT_TIMESTAMP');
+
+    const defaultRes = await request(app).get(
+      `/api/v1/showtimes?cinemaId=${CINEMA_ID}&status=on_sale`,
+    );
+    expect(defaultRes.status).toBe(200);
+    expect(queries[2]?.text).not.toContain('CURRENT_TIMESTAMP');
   });
 
   it('GET /api/v1/showtimes supports all timeSlot branches and empty results', async () => {

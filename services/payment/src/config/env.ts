@@ -12,6 +12,8 @@ export const LOG_LEVEL_VALUES = [
 ] as const;
 export type LogLevel = (typeof LOG_LEVEL_VALUES)[number];
 
+export type TrustProxySetting = boolean | number;
+
 export interface PaymentEnv {
   nodeEnv: 'development' | 'test' | 'production';
   port: number;
@@ -26,6 +28,40 @@ export interface PaymentEnv {
   sessionTtlSeconds: number;
   checkoutOrigins: string[];
   checkoutRateLimit: number;
+  trustProxy: TrustProxySetting;
+}
+
+function parseTrustProxy(raw: unknown, ctx: z.RefinementCtx): TrustProxySetting {
+  if (raw === undefined || (typeof raw === 'string' && raw.trim().length === 0)) {
+    return false;
+  }
+  if (typeof raw !== 'string') {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'must be "true", "false", or a non-negative integer',
+    });
+    return z.NEVER;
+  }
+
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === 'false' || normalized === '0') {
+    return false;
+  }
+  if (normalized === 'true') {
+    return true;
+  }
+  if (/^\d+$/.test(normalized)) {
+    const hops = Number(normalized);
+    if (Number.isSafeInteger(hops) && hops > 0) {
+      return hops;
+    }
+  }
+
+  ctx.addIssue({
+    code: 'custom',
+    message: 'must be "true", "false", or a non-negative integer',
+  });
+  return z.NEVER;
 }
 
 function emptyToUndefined(value: unknown): unknown {
@@ -75,6 +111,7 @@ const paymentEnvSchema = z
       z.string().default('http://localhost:5173'),
     ),
     PAYMENT_CHECKOUT_RATE_LIMIT: positiveInteger(20, 10_000),
+    TRUST_PROXY: z.unknown().optional().transform(parseTrustProxy),
   })
   .superRefine((env, ctx) => {
     if (env.INTERNAL_API_KEY === env.PAYMENT_WEBHOOK_SECRET) {
@@ -113,7 +150,12 @@ const paymentEnvSchema = z
 
 /** Parse security-sensitive runtime configuration and fail closed on invalid values. */
 export function parsePaymentEnv(env: Record<string, string | undefined> = process.env): PaymentEnv {
-  const result = paymentEnvSchema.safeParse(env);
+  const effectiveEnv =
+    emptyToUndefined(env.PAYMENT_PORT) === undefined && emptyToUndefined(env.PORT) !== undefined
+      ? { ...env, PAYMENT_PORT: env.PORT }
+      : env;
+
+  const result = paymentEnvSchema.safeParse(effectiveEnv);
   if (!result.success) {
     const details = result.error.issues
       .map((issue) => `${issue.path.join('.') || 'env'}: ${issue.message}`)
@@ -136,5 +178,6 @@ export function parsePaymentEnv(env: Record<string, string | undefined> = proces
       .map((origin) => origin.trim())
       .filter(Boolean),
     checkoutRateLimit: result.data.PAYMENT_CHECKOUT_RATE_LIMIT,
+    trustProxy: result.data.TRUST_PROXY,
   };
 }

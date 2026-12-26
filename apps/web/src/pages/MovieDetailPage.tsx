@@ -18,6 +18,7 @@ import {
   formatVnWeekday,
   formatVnd,
 } from '@/lib/format';
+import { ApiClientError } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 import { nextVnDates } from '@/lib/vn-time';
 
@@ -419,11 +420,12 @@ export function MovieDetailView(props: MovieDetailViewProps) {
 }
 
 const metaEnv = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
-// the share page lives on the API origin, outside /api/v1
-const API_ORIGIN = (metaEnv?.['VITE_API_BASE_URL'] || 'http://localhost:3000/api/v1').replace(
+// the share page lives on the API origin, outside /api/v1 (falls back to window origin for same-site proxy paths like "/api/v1")
+const RAW_API_ORIGIN = (metaEnv?.['VITE_API_BASE_URL'] || 'http://localhost:3000/api/v1').replace(
   /\/api\/v1\/?$/,
   '',
 );
+const API_ORIGIN = RAW_API_ORIGIN || (typeof window !== 'undefined' ? window.location.origin : '');
 
 export function Component() {
   const { movieId = '' } = useParams();
@@ -433,6 +435,10 @@ export function Component() {
   const cinemaId = params.get('cinemaId') ?? '';
 
   const movieQuery = useMovieDetailQuery(movieId);
+  // 400 = malformed id, 404 = unknown id: both mean "no such movie", not a retryable failure
+  const notFound =
+    movieQuery.error instanceof ApiClientError &&
+    (movieQuery.error.status === 400 || movieQuery.error.status === 404);
   const cinemasQuery = useCinemasQuery();
   const showtimesQuery = useShowtimesQuery(
     { movieId, date, cinemaId: cinemaId || undefined, status: 'on_sale' },
@@ -455,7 +461,7 @@ export function Component() {
     <MovieDetailView
       movie={movieQuery.data}
       isLoading={movieQuery.isLoading}
-      isError={movieQuery.isError}
+      isError={movieQuery.isError && !notFound}
       onRetry={() => void movieQuery.refetch()}
       shareUrl={`${API_ORIGIN}/share/movies/${encodeURIComponent(movieId)}`}
       dates={dates}

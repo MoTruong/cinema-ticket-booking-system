@@ -134,14 +134,14 @@ Nhóm chốt triển khai **Vercel** cho Front-end SPA (`apps/web`) và **Render
 
 ### Nhận email thử nghiệm trên Cloud & Local
 
-- **Local (Docker Compose):** sử dụng Mailpit tại `http://localhost:8025` (`SMTP_HOST=mailpit`, `SMTP_PORT=1025`).
-- **Cloud (Render):** Mailpit chỉ chạy local. Trên Render, cấu hình `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` trỏ tới dịch vụ SMTP sandbox (như Mailtrap) để kiểm tra email xác thực tài khoản và vé QR.
+- **Local (Docker Compose):** sử dụng Mailpit tại `http://localhost:8025` (`EMAIL_TRANSPORT=smtp`, `SMTP_HOST=mailpit`, `SMTP_PORT=1025`).
+- **Cloud (Render Free):** Mailpit chỉ chạy local và Render Free chặn outbound SMTP (`25`/`465`/`587`). Trên Render, cấu hình `EMAIL_TRANSPORT=mailtrap_sandbox` (HTTPS cổng `443`) cùng `MAILTRAP_INBOX_ID`, `MAILTRAP_API_TOKEN`, `MAILTRAP_API_BASE_URL` để kiểm tra email xác thực tài khoản và vé QR.
 
 ### Troubleshooting & Rollback nhanh
 
-- **Route con trên Vercel bị 404 khi F5:** kiểm tra rule fallback `/(.*) -> /index.html` trong `vercel.json`.
-- **Đăng nhập / API lỗi CORS hoặc cookie:** kiểm tra `CORS_ORIGIN` khớp domain Vercel, `TRUST_PROXY=1`, `AUTH_COOKIE_SECURE=true` và `NODE_ENV=production`.
-- **Rollback:** trên Vercel dùng **Deployments → Instant Rollback** (hoặc `vercel rollback`); trên Render dùng **Manual Deploy → Rollback to previous deploy** và `npm run db:rollback --workspace @ctbs/api` nếu cần hoàn tác migration.
+- **Route con trên Vercel bị 404 khi F5:** kiểm tra rule fallback `/(.*) -> /index.html` trong `vercel.json` (đặt rewrite `/api/*`, `/share/*` trước rule fallback nếu dùng Option A Same-Site Proxy).
+- **Đăng nhập / API lỗi CORS hoặc cookie:** kiểm tra `CORS_ORIGIN` khớp domain Vercel, `TRUST_PROXY=1`, `AUTH_COOKIE_SECURE=true`, `AUTH_COOKIE_SAME_SITE=strict` (Option A) hoặc `none` (Option B), và `NODE_ENV=production`.
+- **Rollback:** trên Vercel dùng **Deployments → Instant Rollback** (hoặc `vercel rollback`); trên Render dùng **Events / Deploys → Rollback to this deploy** và `npm run db:rollback --workspace @ctbs/<service> -- --env production` nếu cần hoàn tác migration.
 
 ## Chạy môi trường phát triển bằng Docker Compose
 
