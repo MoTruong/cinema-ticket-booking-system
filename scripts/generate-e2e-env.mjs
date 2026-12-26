@@ -81,6 +81,7 @@ const lines = [
   'AUTH_COOKIE_NAME=ctbs_refresh_token',
   'AUTH_COOKIE_PATH=/api/v1/auth',
   'AUTH_COOKIE_SECURE=false',
+  'AUTH_LOGIN_RATE_LIMIT_MAX=60',
   `INTERNAL_API_KEY=${randomHex(24)}`,
   `PAYMENT_WEBHOOK_SECRET=${randomHex(32)}`,
   `PAYMENT_CHECKOUT_TOKEN_SECRET=${randomHex(32)}`,

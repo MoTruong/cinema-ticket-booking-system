@@ -16,6 +16,9 @@ export type LogLevel = (typeof LOG_LEVEL_VALUES)[number];
 
 export type TrustProxySetting = boolean | number;
 
+export const DEFAULT_AUTH_LOGIN_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
+export const DEFAULT_AUTH_LOGIN_RATE_LIMIT_MAX = 10;
+
 export interface ApiEnv {
   nodeEnv: NodeEnv;
   port: number;
@@ -25,6 +28,7 @@ export interface ApiEnv {
   jsonBodyLimit: string;
   rateLimitWindowMs: number;
   rateLimitMax: number;
+  authLoginRateLimitMax: number;
   trustProxy: TrustProxySetting;
   openApiSpecPath?: string;
 }
@@ -422,6 +426,23 @@ export function parseApiEnv(env: Record<string, string | undefined> = process.en
   }
 
   const parsed = result.data;
+  const rawAuthLoginRateLimitMax = emptyToUndefined(env.AUTH_LOGIN_RATE_LIMIT_MAX);
+  let authLoginRateLimitMax = DEFAULT_AUTH_LOGIN_RATE_LIMIT_MAX;
+
+  if (parsed.NODE_ENV === 'test' && rawAuthLoginRateLimitMax !== undefined) {
+    const loginLimitResult = parseStrictPositiveInt(
+      undefined,
+      DEFAULT_AUTH_LOGIN_RATE_LIMIT_MAX,
+    ).safeParse(rawAuthLoginRateLimitMax);
+    if (!loginLimitResult.success) {
+      const details = loginLimitResult.error.issues
+        .map((issue) => `AUTH_LOGIN_RATE_LIMIT_MAX: ${issue.message}`)
+        .join('; ');
+      throw new Error(`Invalid API environment configuration: ${details}`);
+    }
+    authLoginRateLimitMax = loginLimitResult.data;
+  }
+
   return {
     nodeEnv: parsed.NODE_ENV,
     port: parsed.API_PORT,
@@ -431,6 +452,7 @@ export function parseApiEnv(env: Record<string, string | undefined> = process.en
     jsonBodyLimit: parsed.JSON_BODY_LIMIT,
     rateLimitWindowMs: parsed.RATE_LIMIT_WINDOW_MS,
     rateLimitMax: parsed.RATE_LIMIT_MAX,
+    authLoginRateLimitMax,
     trustProxy: parsed.TRUST_PROXY,
     ...(parsed.OPENAPI_SPEC_PATH !== undefined
       ? { openApiSpecPath: parsed.OPENAPI_SPEC_PATH }
