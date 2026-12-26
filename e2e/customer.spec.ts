@@ -2,6 +2,8 @@ import { expect, test } from '@playwright/test';
 import {
   extractBookingEmailDetails,
   findBookableShowtime,
+  formatVnDateText,
+  formatVnTimeText,
   formatVndText,
   getApiBaseUrl,
   getSeededCustomerAccount,
@@ -38,20 +40,23 @@ test.describe('L3: Customer booking flow (authenticated)', () => {
     await expect(page.getByRole('button', { name: 'Xác nhận chỗ ngồi' })).toBeVisible();
 
     // 4. Kiểm tra quy tắc ghế lẻ (orphan seat) trên UI
-    if (orphanCandidate) {
-      const anchorBtn = page.locator(`[data-seat-id="${orphanCandidate.anchorSeat.seatCode}"]`);
-      const skipBtn = page.locator(`[data-seat-id="${orphanCandidate.skipSeat.seatCode}"]`);
-      await anchorBtn.click();
-      await skipBtn.click();
-      await page.getByRole('button', { name: 'Xác nhận chỗ ngồi' }).click();
-      const alert = page.getByRole('alert');
-      await expect(alert).toBeVisible();
-      await expect(alert).toContainText(/ghế lẻ/i);
+    expect(
+      orphanCandidate,
+      'Expected an orphan seat candidate on the discovered showtime',
+    ).toBeTruthy();
+    const { anchorSeat, skipSeat } = orphanCandidate!;
+    const anchorBtn = page.locator(`[data-seat-id="${anchorSeat.seatCode}"]`);
+    const skipBtn = page.locator(`[data-seat-id="${skipSeat.seatCode}"]`);
+    await anchorBtn.click();
+    await skipBtn.click();
+    await page.getByRole('button', { name: 'Xác nhận chỗ ngồi' }).click();
+    const alert = page.getByRole('alert');
+    await expect(alert).toBeVisible();
+    await expect(alert).toContainText(/ghế lẻ/i);
 
-      // Bỏ chọn 2 ghế thử nghiệm
-      await anchorBtn.click();
-      await skipBtn.click();
-    }
+    // Bỏ chọn 2 ghế thử nghiệm
+    await anchorBtn.click();
+    await skipBtn.click();
 
     // 5. Chọn ghế đôi và xác nhận giữ ghế
     const coupleBtn = page.locator(`[data-seat-id="${couplePair.pairGroupCode}"]`);
@@ -106,17 +111,76 @@ test.describe('L3: Customer booking flow (authenticated)', () => {
       await expect(page.getByRole('img', { name: `Mã QR vé ${qrFromEmail}` })).toBeVisible();
     }
 
-    // 10. Truy cập lịch sử đặt vé và xác minh booking xuất hiện chính xác
+    // 10. Truy cập lịch sử đặt vé và xác minh booking + giờ hiển thị theo Asia/Ho_Chi_Minh
+    const expectedVnTime = formatVnTimeText(showtime.startsAt);
+    const expectedVnDate = formatVnDateText(showtime.startsAt);
+
     await page.goto('/account/bookings');
     const historyItem = page.getByRole('link', { name: new RegExp(bookingCode) });
     await expect(historyItem).toBeVisible();
     await expect(historyItem).toContainText(showtime.movieTitle);
     await expect(historyItem).toContainText(expectedTotalText);
+    await expect(historyItem).toContainText(expectedVnTime);
+    await expect(historyItem).toContainText(expectedVnDate);
 
     await historyItem.click();
     await expect(page).toHaveURL(new RegExp(`/account/bookings/${bookingCode}$`));
     await expect(page.getByRole('heading', { name: showtime.movieTitle })).toBeVisible();
     await expect(page.getByText(bookingCode).first()).toBeVisible();
+    await expect(page.getByText(expectedVnTime).first()).toBeVisible();
+    await expect(page.getByText(expectedVnDate).first()).toBeVisible();
+
+    // 11. Hủy vé theo chính sách (suất chiếu cách hiện tại >= 3 giờ) và kiểm tra hậu điều kiện
+    await page.getByRole('button', { name: 'Hủy vé' }).click();
+    const cancelDialog = page.getByRole('dialog');
+    await expect(cancelDialog).toBeVisible();
+    await cancelDialog.getByLabel('Lý do hủy').fill('Thay đổi lịch trình');
+    await cancelDialog.getByRole('button', { name: 'Xác nhận hủy vé' }).click();
+
+    await expect(page.getByText('Đã hủy').first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Hủy vé' })).toHaveCount(0);
+
+    // Không cho phép hủy lại lần thứ 2 (409 BOOKING_NOT_CANCELLABLE)
+    const apiBase = getApiBaseUrl();
+    const refreshRes = await page.request.post(`${apiBase}/auth/refresh`);
+    expect(refreshRes.ok()).toBe(true);
+    const refreshJson = (await refreshRes.json()) as { accessToken?: string };
+    expect(refreshJson.accessToken).toBeTruthy();
+
+    const duplicateCancelRes = await fetch(
+      `${apiBase}/bookings/${encodeURIComponent(bookingCode)}/cancel`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${refreshJson.accessToken}`,
+        },
+        body: JSON.stringify({}),
+      },
+    );
+    expect(duplicateCancelRes.status).toBe(409);
+
+    // Vé đã hủy không còn QR hoạt động trên trang kết quả
+    await page.goto(`/bookings/result/${bookingCode}`);
+    await expect(page.getByRole('heading', { name: 'Đơn hàng đã hủy' })).toBeVisible();
+    await expect(page.locator('svg[aria-label^="Mã QR vé"]')).toHaveCount(0);
+
+    // Ghế đôi đã hủy được giải phóng trở lại trạng thái available
+    await expect
+      .poll(async () => {
+        const seatsRes = await fetch(
+          `${apiBase}/showtimes/${encodeURIComponent(showtime.id)}/seats`,
+        );
+        if (!seatsRes.ok) return false;
+        const seatsJson = (await seatsRes.json()) as {
+          seats?: Array<{ seatCode: string; status: string }>;
+        };
+        return couplePair.seats.every(
+          (s) =>
+            seatsJson.seats?.find((item) => item.seatCode === s.seatCode)?.status === 'available',
+        );
+      })
+      .toBe(true);
   });
 
   test('rejects incomplete couple seat configuration and prevents concurrent double-booking across two browser contexts', async ({
