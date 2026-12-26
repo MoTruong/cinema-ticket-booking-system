@@ -293,10 +293,10 @@ describe('@ctbs/api database config, migrations & seeds', () => {
     );
   });
 
-  it('all 6 API migrations export up and down functions', async () => {
+  it('all 7 API migrations export up and down functions', async () => {
     const dir = path.join(serviceRoot, 'src/db/migrations');
     const files = (await fs.readdir(dir)).filter((f) => f.endsWith('.js')).sort();
-    expect(files).toHaveLength(6);
+    expect(files).toHaveLength(7);
 
     for (const file of files) {
       const mod = await import(pathToFileURL(path.join(dir, file)).href);
@@ -315,10 +315,12 @@ describe('@ctbs/api database config, migrations & seeds', () => {
     const markers = [
       'CREATE EXTENSION IF NOT EXISTS btree_gist',
       'CREATE EXTENSION IF NOT EXISTS pg_trgm',
+      'CREATE EXTENSION IF NOT EXISTS unaccent',
       'uq_screens_id_cinema',
       'chk_users_role_cinema_scope',
       'uq_users_email_lower',
       'idx_movies_title_trgm',
+      'idx_movies_title_unaccent_trgm',
       'uq_showtimes_id_cinema',
       'fk_showtimes_screen_cinema',
       'idx_showtimes_cinema_search',
