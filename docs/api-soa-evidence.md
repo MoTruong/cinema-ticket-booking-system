@@ -459,4 +459,4 @@ Dùng cùng bộ số liệu đối soát Sprint 3 (2 suất chiếu cùng phim/
 - **Trạng thái hợp đồng API & ERD**: **100% đặc tả OpenAPI 3.1 trên cả 3 dịch vụ** đã khớp mã nguồn (`51/51` Core API gồm **S3-14** PR #62, `4/4` Payment, `2/2` Notification gồm `POST /api/v1/notifications/send` bổ sung trên nhánh này) và toàn bộ **22 bảng / 3 CSDL** (gồm migration `202612260007` PR #73) đã được đối chiếu trong `docs/database-erd.md`.
 - **Hạng mục ngoài API (kiểm thử E2E Mốc 3)**:
   - **S3-22 (Playwright L5 — TV1-Trường)**: đang mở tại **PR #77** (nhánh `test/showtime-operations`).
-  - **S3-21 (Playwright L3/L4 — TV5-Cường)**: chưa merge trên `main`.
+  - **S3-21 (Playwright L3/L4 — TV5-Cường)**: đang mở tại **PR #79** (nhánh `test/customer-guest-booking`).
