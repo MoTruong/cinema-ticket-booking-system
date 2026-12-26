@@ -37,7 +37,7 @@ export function Component() {
       { replace: false },
     );
 
-  const debouncedQ = useDebouncedValue(q, 400);
+  const debouncedQ = useDebouncedValue(q, 400).trim().replace(/\s+/g, ' ');
   const hasShowtimeFilter = Boolean(
     filters.cinemaId || filters.date || filters.format || filters.timeSlot,
   );

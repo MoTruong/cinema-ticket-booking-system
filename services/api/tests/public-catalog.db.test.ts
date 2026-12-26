@@ -262,6 +262,70 @@ describe.skipIf(!hasTestDatabase)(
       expect(missingMovie.status).toBe(404);
     });
 
+    it('supports accent-insensitive, case-insensitive, NFC/NFD, đ/Đ, and whitespace-normalized Vietnamese movie search', async () => {
+      const queriesForConMatThuBa = [
+        'con mat thu',
+        'con mắt thứ',
+        'CON MAT THU',
+        'Con Mắt Thứ Ba',
+        'con m',
+        'mat thu ba',
+        'con mat thu ba',
+        '  con   mat   thu  ',
+        'con mắt thứ'.normalize('NFD'),
+      ];
+
+      for (const q of queriesForConMatThuBa) {
+        const autoRes = await request(app).get(
+          `/api/v1/movies/autocomplete?q=${encodeURIComponent(q)}&limit=8`,
+        );
+        expect(autoRes.status).toBe(200);
+        expect(autoRes.body.data.map((m: { id: string }) => m.id)).toContain(
+          SEED_IDS.movies.conMatThuBa,
+        );
+
+        const listRes = await request(app).get(`/api/v1/movies?q=${encodeURIComponent(q)}`);
+        expect(listRes.status).toBe(200);
+        expect(listRes.body.data.map((m: { id: string }) => m.id)).toContain(
+          SEED_IDS.movies.conMatThuBa,
+        );
+      }
+
+      // đ / Đ handling (Đêm Trăng Cuối & Mèo Mây Đi Lạc)
+      for (const q of ['dem trang cuoi', 'Đêm Trăng Cuối', 'đêm trăng']) {
+        const autoRes = await request(app).get(
+          `/api/v1/movies/autocomplete?q=${encodeURIComponent(q)}&limit=8`,
+        );
+        expect(autoRes.status).toBe(200);
+        expect(autoRes.body.data.map((m: { id: string }) => m.id)).toContain(
+          SEED_IDS.movies.demTrangCuoi,
+        );
+
+        const listRes = await request(app).get(`/api/v1/movies?q=${encodeURIComponent(q)}`);
+        expect(listRes.status).toBe(200);
+        expect(listRes.body.data.map((m: { id: string }) => m.id)).toContain(
+          SEED_IDS.movies.demTrangCuoi,
+        );
+      }
+
+      const meoRes = await request(app).get(
+        `/api/v1/movies/autocomplete?q=${encodeURIComponent('meo may di lac')}&limit=8`,
+      );
+      expect(meoRes.status).toBe(200);
+      expect(meoRes.body.data.map((m: { id: string }) => m.id)).toContain(
+        SEED_IDS.movies.meoMayDiLac,
+      );
+
+      // Non-matching query returns empty list
+      const noMatchAuto = await request(app).get('/api/v1/movies/autocomplete?q=xyz123abc&limit=8');
+      expect(noMatchAuto.status).toBe(200);
+      expect(noMatchAuto.body.data).toEqual([]);
+
+      const noMatchList = await request(app).get('/api/v1/movies?q=xyz123abc');
+      expect(noMatchList.status).toBe(200);
+      expect(noMatchList.body.data).toEqual([]);
+    });
+
     it('protects against SQL injection on q and sortBy against real PostgreSQL 17', async () => {
       const sqliSearch = await request(app).get(
         "/api/v1/movies?q=';%20DROP%20TABLE%20movies;%20--",

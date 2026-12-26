@@ -102,19 +102,14 @@ Mounted in `src/app.ts` behind `requireServiceToken(verifyServiceToken, 'notific
 
 - **Validation**: `sendNotificationBodySchema` (strict Zod schema) supporting 4 notification types:
   `email_verification`, `password_reset`, `booking_ticket`, and `booking_cancelled`.
-- **Template rendering & QR**: `renderNotificationEmail` escapes HTML fields, validates safe
-  HTTP(S) links, enforces subject/size limits, and embeds QR PNG images (up to 6 inline images per
-  email, capped at 60 KiB HTML) generated via `generateQrCode`.
-- **Persistence**: When `logStore` (`notification_logs` in `cinema_notification`) is wired, writes a
-  pending log row with `request_id` before SMTP send and updates it to `sent` (with `messageId`) or
-  `failed` (with sanitized error message).
+- **Template rendering & QR**: `renderNotificationEmail` escapes HTML fields, formats timestamps in Vietnam local time (`Asia/Ho_Chi_Minh`, `HH:mm DD/MM/YYYY`), renders safe HTTP(S) guest manage links and per-seat QR PNG images (up to 6 inline images per email, capped at 60 KiB HTML) generated via `generateQrCode`, and throws `NotificationTemplateError` (`400`) on invalid template inputs or oversized bodies (PR #61).
+- **Persistence & log safety**: When `logStore` (`notification_logs` in `cinema_notification`) is wired, writes a pending log row with `request_id` before SMTP send and updates it to `sent` (with `messageId`) or `failed` (with sanitized error message). Pino logger automatically redacts `guestManageToken` and `guestManageUrl` (including under `payload.*`).
 - **Responses**: `200` (`{ notificationId, status: "sent" }`), `400` (`VALIDATION_ERROR`),
   `401` (invalid/missing/expired Ed25519 token), `403` (missing `notification:send` scope),
   `502` (`NOTIFICATION_DELIVERY_FAILED`).
 
-> **OpenAPI note**: `services/notification/openapi.yaml` currently declares only `GET /health`;
-> syncing `POST /api/v1/notifications/send` into `services/notification/openapi.yaml` is tracked as a
-> follow-up item in [`docs/api-soa-evidence.md`](../../docs/api-soa-evidence.md).
+> **OpenAPI sync**: Both `GET /health` and `POST /api/v1/notifications/send` are documented in
+> `services/notification/openapi.yaml` (v0.2.0).
 
 ```mermaid
 sequenceDiagram

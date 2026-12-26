@@ -1,6 +1,6 @@
 # Bằng chứng Rà soát API, OpenAPI 3.1 & Kiến trúc SOA (`S3-27`)
 
-Tài liệu này tổng hợp kết quả đối chiếu mã nguồn thực tế, đặc tả **OpenAPI 3.1**, **README module**, **ERD**, luồng webhook thanh toán và 3 cơ chế xác thực liên dịch vụ (Server-to-Server) của hệ thống **Aura Cinema — Cinema Ticket Booking System** tại nhánh `docs/api-evidence` (đồng bộ với `main` tại commit `bb34d6b`, sau khi merge PR #52, #56, #57, #58, #59, #63).
+Tài liệu này tổng hợp kết quả đối chiếu mã nguồn thực tế, đặc tả **OpenAPI 3.1**, **README module**, **ERD**, luồng webhook thanh toán và 3 cơ chế xác thực liên dịch vụ (Server-to-Server) của hệ thống **Aura Cinema — Cinema Ticket Booking System** tại nhánh `docs/api-evidence` (đồng bộ với `main` tại commit `776e46e`, sau khi merge PR #52, #56, #57, #58, #59, #61, #62, #63, #70, #73).
 
 > **Nguyên tắc trung thực**: Mọi đường dẫn chưa triển khai, đặc tả chưa đồng bộ hoặc PR chưa merge đều được đánh dấu rõ ràng ở bảng đối chiếu và mục [6. Hạng mục còn mở trước Mốc 3](#6-hạng-mục-còn-mở-trước-mốc-3). Toàn bộ ví dụ JSON đều dùng dữ liệu tổng hợp/đã che (`<REDACTED_*>`, UUID giả lập, `example.com`), **không chứa** secret, token thật hoặc PII thật.
 
@@ -46,74 +46,74 @@ Các ràng buộc kiến trúc cứng đã kiểm chứng trong mã nguồn:
 
 ### 2.1. Core API (`services/api` — `packages/shared/openapi.json` & `services/api/openapi.yaml`)
 
-Tổng hợp đặc tả `packages/shared/openapi.json`: **37 paths / 51 operations** (**50/51 đã triển khai và gắn vào `services/api/src/app.ts`**, **1/51 đã khai báo OpenAPI nhưng chưa có route thực thi**).
+Tổng hợp đặc tả `packages/shared/openapi.json`: **37 paths / 51 operations** (**51/51 đã triển khai và gắn vào `services/api/src/app.ts`**, **0 route chờ triển khai**).
 
-| Method   | Path                                       | Tag       | Auth / Scope                         | Operation ID                | Trạng thái trên nhánh | Ghi chú                                                  |
-| -------- | ------------------------------------------ | --------- | ------------------------------------ | --------------------------- | --------------------- | -------------------------------------------------------- |
-| `GET`    | `/health`                                  | System    | Public                               | `getApiHealth`              | Đã triển khai         | `routes/health.ts` (`no-store`)                          |
-| `POST`   | `/api/v1/auth/register`                    | Auth      | Public                               | `registerCustomer`          | Đã triển khai         | `routes/auth.ts`, rate limit                             |
-| `POST`   | `/api/v1/auth/verify-email`                | Auth      | Public                               | `verifyEmail`               | Đã triển khai         | `routes/auth.ts`, rate limit                             |
-| `POST`   | `/api/v1/auth/login`                       | Auth      | Public                               | `loginWithPassword`         | Đã triển khai         | `routes/auth.ts`, `HttpOnly` refresh cookie              |
-| `POST`   | `/api/v1/auth/refresh`                     | Auth      | Cookie + `Origin`                    | `refreshAccessToken`        | Đã triển khai         | `verifyCookieOrigin`, rotation + reuse detection         |
-| `POST`   | `/api/v1/auth/logout`                      | Auth      | Cookie + `Origin`                    | `logoutSession`             | Đã triển khai         | `verifyCookieOrigin`, thu hồi phiên                      |
-| `POST`   | `/api/v1/auth/forgot-password`             | Auth      | Public                               | `requestPasswordReset`      | Đã triển khai         | Không dò tài khoản, rate limit                           |
-| `POST`   | `/api/v1/auth/reset-password`              | Auth      | Public                               | `resetPassword`             | Đã triển khai         | Thu hồi toàn bộ refresh token                            |
-| `GET`    | `/api/v1/auth/me`                          | Auth      | Bearer                               | `getCurrentUser`            | Đã triển khai         | `no-store`                                               |
-| `PATCH`  | `/api/v1/auth/me`                          | Auth      | Bearer                               | `updateCurrentUserProfile`  | Đã triển khai         | `no-store`                                               |
-| `POST`   | `/api/v1/auth/change-password`             | Auth      | Bearer                               | `changeCurrentUserPassword` | Đã triển khai         | Thu hồi toàn bộ refresh token                            |
-| `GET`    | `/api/v1/users`                            | Auth      | Bearer (`admin`)                     | `listUsers`                 | Đã triển khai         | `routes/admin-users.ts` (S3-04)                          |
-| `POST`   | `/api/v1/users`                            | Auth      | Bearer (`admin`)                     | `createUser`                | Đã triển khai         | `routes/admin-users.ts` (S3-04)                          |
-| `GET`    | `/api/v1/users/{userId}`                   | Auth      | Bearer (`admin`)                     | `getUserById`               | Đã triển khai         | `routes/admin-users.ts` (S3-04)                          |
-| `PATCH`  | `/api/v1/users/{userId}`                   | Auth      | Bearer (`admin`)                     | `updateUser`                | Đã triển khai         | Khóa tài khoản thu hồi phiên (S3-04)                     |
-| `GET`    | `/api/v1/cinemas`                          | Cinemas   | Public                               | `listCinemas`               | Đã triển khai         | `routes/cinemas.ts`                                      |
-| `POST`   | `/api/v1/cinemas`                          | Cinemas   | Bearer (`admin`)                     | `createCinema`              | Đã triển khai         | `routes/admin-catalog.ts`                                |
-| `GET`    | `/api/v1/cinemas/{cinemaId}`               | Cinemas   | Public                               | `getCinemaById`             | Đã triển khai         | `routes/cinemas.ts`                                      |
-| `PATCH`  | `/api/v1/cinemas/{cinemaId}`               | Cinemas   | Bearer (`admin`)                     | `updateCinema`              | Đã triển khai         | `routes/admin-catalog.ts`                                |
-| `GET`    | `/api/v1/cinemas/{cinemaId}/screens`       | Cinemas   | Public                               | `listCinemaScreens`         | Đã triển khai         | `routes/cinemas.ts`                                      |
-| `POST`   | `/api/v1/cinemas/{cinemaId}/screens`       | Cinemas   | Bearer (`admin`)                     | `createCinemaScreen`        | Đã triển khai         | `routes/admin-catalog.ts`                                |
-| `GET`    | `/api/v1/screens/{screenId}/seats`         | Cinemas   | Bearer (`admin`)                     | `getScreenSeats`            | Đã triển khai         | `routes/admin-catalog.ts` (PR #57)                       |
-| `PUT`    | `/api/v1/screens/{screenId}/seats`         | Cinemas   | Bearer (`admin`)                     | `replaceScreenSeats`        | Đã triển khai         | Giao dịch thay sơ đồ ghế & tùy chọn `rowCount` (PR #57)  |
-| `GET`    | `/api/v1/genres`                           | Movies    | Public                               | `listGenres`                | Đã triển khai         | `routes/movies.ts`                                       |
-| `POST`   | `/api/v1/genres`                           | Movies    | Bearer (`admin`)                     | `createGenre`               | Đã triển khai         | `routes/admin-catalog.ts`                                |
-| `GET`    | `/api/v1/movies`                           | Movies    | Public                               | `listMovies`                | Đã triển khai         | Whitelist `sortBy`/`sortOrder`                           |
-| `POST`   | `/api/v1/movies`                           | Movies    | Bearer (`admin`)                     | `createMovie`               | Đã triển khai         | `routes/admin-catalog.ts`                                |
-| `GET`    | `/api/v1/movies/autocomplete`              | Movies    | Public                               | `autocompleteMovies`        | Đã triển khai         | `pg_trgm`, `limit <= 20`                                 |
-| `GET`    | `/api/v1/movies/{movieId}`                 | Movies    | Public                               | `getMovieById`              | Đã triển khai         | `routes/movies.ts`                                       |
-| `PATCH`  | `/api/v1/movies/{movieId}`                 | Movies    | Bearer (`admin`)                     | `updateMovie`               | Đã triển khai         | `routes/admin-catalog.ts`                                |
-| `GET`    | `/api/v1/pricing-rules`                    | Showtimes | Public                               | `listPricingRules`          | Đã triển khai         | `routes/showtimes.ts`                                    |
-| `POST`   | `/api/v1/pricing-rules`                    | Showtimes | Bearer (`admin`)                     | `createPricingRule`         | Đã triển khai         | `routes/admin-catalog.ts`                                |
-| `GET`    | `/api/v1/concessions`                      | Showtimes | Public                               | `listConcessions`           | Đã triển khai         | `routes/showtimes.ts`                                    |
-| `POST`   | `/api/v1/concessions`                      | Showtimes | Bearer (`admin`)                     | `createConcession`          | Đã triển khai         | `routes/admin-catalog.ts`                                |
-| `GET`    | `/api/v1/showtimes`                        | Showtimes | Public                               | `listShowtimes`             | Đã triển khai         | Lọc ngày VN + `minPriceVnd`                              |
-| `POST`   | `/api/v1/showtimes`                        | Showtimes | Bearer (`manager`/`admin`)           | `createShowtime`            | Đã triển khai         | `scopeToCinema`, chống trùng lịch                        |
-| `GET`    | `/api/v1/showtimes/{showtimeId}`           | Showtimes | Public                               | `getShowtimeById`           | Đã triển khai         | `routes/showtimes.ts`                                    |
-| `GET`    | `/api/v1/showtimes/{showtimeId}/seats`     | Showtimes | Public                               | `getShowtimeSeatMap`        | Đã triển khai         | `no-store`                                               |
-| `GET`    | `/api/v1/showtimes/{showtimeId}/attendees` | Showtimes | Bearer (`staff`/`manager`/`admin`)   | `listShowtimeAttendees`     | Đã triển khai         | `scopeToCinema`, S3-01                                   |
-| `PATCH`  | `/api/v1/showtimes/{showtimeId}/status`    | Showtimes | Bearer (`manager`/`admin`)           | `updateShowtimeStatus`      | Đã triển khai         | `scopeToCinema`                                          |
-| `POST`   | `/api/v1/seat-holds`                       | Bookings  | Public / optional Bearer             | `holdSeats`                 | Đã triển khai         | Rate limit + chống giữ ghế ảo                            |
-| `DELETE` | `/api/v1/seat-holds/{holdToken}`           | Bookings  | Public                               | `releaseSeatHolds`          | Đã triển khai         | `routes/seat-holds.ts`                                   |
-| `POST`   | `/api/v1/bookings`                         | Bookings  | Public / optional Bearer             | `createBooking`             | Đã triển khai         | Kèm `showtime` summary (S3-16)                           |
-| `GET`    | `/api/v1/bookings`                         | Bookings  | Bearer                               | `listBookings`              | Đã triển khai         | Batched `showtime` summary (S3-16)                       |
-| `POST`   | `/api/v1/bookings/lookup`                  | Bookings  | Public                               | `lookupPublicBooking`       | Đã triển khai         | Che PII, QR theo `canManage` (S3-11), `showtime` (S3-16) |
-| `GET`    | `/api/v1/bookings/{bookingCode}`           | Bookings  | Bearer                               | `getBookingByCode`          | Đã triển khai         | Anti-IDOR `404`, `showtime` (S3-16)                      |
-| `POST`   | `/api/v1/bookings/{bookingCode}/cancel`    | Bookings  | Optional Bearer / `guestManageToken` | `cancelBooking`             | Đã triển khai         | Hủy trước 2 giờ, chưa soát                               |
-| `POST`   | `/api/v1/tickets/check-in`                 | Bookings  | Bearer (`staff`/`manager`/`admin`)   | `checkInTicket`             | Đã triển khai         | Giao dịch soát 1 lần (S3-06)                             |
-| `POST`   | `/api/v1/internal/webhooks/payment`        | Webhooks  | HMAC-SHA256                          | `receivePaymentWebhook`     | Đã triển khai         | Raw-body HMAC + replay store                             |
-| `GET`    | `/api/v1/reports/revenue`                  | Reports   | Bearer (`manager`/`admin`)           | `getRevenueReport`          | Đã triển khai         | `routes/reports.ts` (S3-09)                              |
-| `GET`    | `/api/v1/reports/occupancy`                | Reports   | Bearer (`manager`/`admin`)           | `getOccupancyReport`        | **Chưa triển khai**   | Chờ **S3-14** (PR #62 — TV4-Tuấn)                        |
+| Method   | Path                                       | Tag       | Auth / Scope                         | Operation ID                | Trạng thái trên nhánh | Ghi chú                                                                |
+| -------- | ------------------------------------------ | --------- | ------------------------------------ | --------------------------- | --------------------- | ---------------------------------------------------------------------- |
+| `GET`    | `/health`                                  | System    | Public                               | `getApiHealth`              | Đã triển khai         | `routes/health.ts` (`no-store`)                                        |
+| `POST`   | `/api/v1/auth/register`                    | Auth      | Public                               | `registerCustomer`          | Đã triển khai         | `routes/auth.ts`, rate limit                                           |
+| `POST`   | `/api/v1/auth/verify-email`                | Auth      | Public                               | `verifyEmail`               | Đã triển khai         | `routes/auth.ts`, rate limit                                           |
+| `POST`   | `/api/v1/auth/login`                       | Auth      | Public                               | `loginWithPassword`         | Đã triển khai         | `routes/auth.ts`, `HttpOnly` refresh cookie                            |
+| `POST`   | `/api/v1/auth/refresh`                     | Auth      | Cookie + `Origin`                    | `refreshAccessToken`        | Đã triển khai         | `verifyCookieOrigin`, rotation + reuse detection                       |
+| `POST`   | `/api/v1/auth/logout`                      | Auth      | Cookie + `Origin`                    | `logoutSession`             | Đã triển khai         | `verifyCookieOrigin`, thu hồi phiên                                    |
+| `POST`   | `/api/v1/auth/forgot-password`             | Auth      | Public                               | `requestPasswordReset`      | Đã triển khai         | Không dò tài khoản, rate limit                                         |
+| `POST`   | `/api/v1/auth/reset-password`              | Auth      | Public                               | `resetPassword`             | Đã triển khai         | Thu hồi toàn bộ refresh token                                          |
+| `GET`    | `/api/v1/auth/me`                          | Auth      | Bearer                               | `getCurrentUser`            | Đã triển khai         | `no-store`                                                             |
+| `PATCH`  | `/api/v1/auth/me`                          | Auth      | Bearer                               | `updateCurrentUserProfile`  | Đã triển khai         | `no-store`                                                             |
+| `POST`   | `/api/v1/auth/change-password`             | Auth      | Bearer                               | `changeCurrentUserPassword` | Đã triển khai         | Thu hồi toàn bộ refresh token                                          |
+| `GET`    | `/api/v1/users`                            | Auth      | Bearer (`admin`)                     | `listUsers`                 | Đã triển khai         | `routes/admin-users.ts` (S3-04)                                        |
+| `POST`   | `/api/v1/users`                            | Auth      | Bearer (`admin`)                     | `createUser`                | Đã triển khai         | `routes/admin-users.ts` (S3-04)                                        |
+| `GET`    | `/api/v1/users/{userId}`                   | Auth      | Bearer (`admin`)                     | `getUserById`               | Đã triển khai         | `routes/admin-users.ts` (S3-04)                                        |
+| `PATCH`  | `/api/v1/users/{userId}`                   | Auth      | Bearer (`admin`)                     | `updateUser`                | Đã triển khai         | Khóa tài khoản thu hồi phiên (S3-04)                                   |
+| `GET`    | `/api/v1/cinemas`                          | Cinemas   | Public                               | `listCinemas`               | Đã triển khai         | `routes/cinemas.ts`                                                    |
+| `POST`   | `/api/v1/cinemas`                          | Cinemas   | Bearer (`admin`)                     | `createCinema`              | Đã triển khai         | `routes/admin-catalog.ts`                                              |
+| `GET`    | `/api/v1/cinemas/{cinemaId}`               | Cinemas   | Public                               | `getCinemaById`             | Đã triển khai         | `routes/cinemas.ts`                                                    |
+| `PATCH`  | `/api/v1/cinemas/{cinemaId}`               | Cinemas   | Bearer (`admin`)                     | `updateCinema`              | Đã triển khai         | `routes/admin-catalog.ts`                                              |
+| `GET`    | `/api/v1/cinemas/{cinemaId}/screens`       | Cinemas   | Public                               | `listCinemaScreens`         | Đã triển khai         | `routes/cinemas.ts`                                                    |
+| `POST`   | `/api/v1/cinemas/{cinemaId}/screens`       | Cinemas   | Bearer (`admin`)                     | `createCinemaScreen`        | Đã triển khai         | `routes/admin-catalog.ts`                                              |
+| `GET`    | `/api/v1/screens/{screenId}/seats`         | Cinemas   | Bearer (`admin`)                     | `getScreenSeats`            | Đã triển khai         | `routes/admin-catalog.ts` (PR #57)                                     |
+| `PUT`    | `/api/v1/screens/{screenId}/seats`         | Cinemas   | Bearer (`admin`)                     | `replaceScreenSeats`        | Đã triển khai         | Giao dịch thay sơ đồ ghế & tùy chọn `rowCount` (PR #57)                |
+| `GET`    | `/api/v1/genres`                           | Movies    | Public                               | `listGenres`                | Đã triển khai         | `routes/movies.ts`                                                     |
+| `POST`   | `/api/v1/genres`                           | Movies    | Bearer (`admin`)                     | `createGenre`               | Đã triển khai         | `routes/admin-catalog.ts`                                              |
+| `GET`    | `/api/v1/movies`                           | Movies    | Public                               | `listMovies`                | Đã triển khai         | `unaccent` + `pg_trgm` không dấu (PR #73), whitelist `sort`            |
+| `POST`   | `/api/v1/movies`                           | Movies    | Bearer (`admin`)                     | `createMovie`               | Đã triển khai         | `routes/admin-catalog.ts`                                              |
+| `GET`    | `/api/v1/movies/autocomplete`              | Movies    | Public                               | `autocompleteMovies`        | Đã triển khai         | `unaccent` + `pg_trgm` không dấu (PR #73), `limit <= 20`               |
+| `GET`    | `/api/v1/movies/{movieId}`                 | Movies    | Public                               | `getMovieById`              | Đã triển khai         | `routes/movies.ts`                                                     |
+| `PATCH`  | `/api/v1/movies/{movieId}`                 | Movies    | Bearer (`admin`)                     | `updateMovie`               | Đã triển khai         | `routes/admin-catalog.ts`                                              |
+| `GET`    | `/api/v1/pricing-rules`                    | Showtimes | Public                               | `listPricingRules`          | Đã triển khai         | `routes/showtimes.ts`                                                  |
+| `POST`   | `/api/v1/pricing-rules`                    | Showtimes | Bearer (`admin`)                     | `createPricingRule`         | Đã triển khai         | `routes/admin-catalog.ts`                                              |
+| `GET`    | `/api/v1/concessions`                      | Showtimes | Public                               | `listConcessions`           | Đã triển khai         | `routes/showtimes.ts`                                                  |
+| `POST`   | `/api/v1/concessions`                      | Showtimes | Bearer (`admin`)                     | `createConcession`          | Đã triển khai         | `routes/admin-catalog.ts`                                              |
+| `GET`    | `/api/v1/showtimes`                        | Showtimes | Public                               | `listShowtimes`             | Đã triển khai         | Lọc ngày VN + `minPriceVnd`                                            |
+| `POST`   | `/api/v1/showtimes`                        | Showtimes | Bearer (`manager`/`admin`)           | `createShowtime`            | Đã triển khai         | `scopeToCinema`, chống trùng lịch                                      |
+| `GET`    | `/api/v1/showtimes/{showtimeId}`           | Showtimes | Public                               | `getShowtimeById`           | Đã triển khai         | `routes/showtimes.ts`                                                  |
+| `GET`    | `/api/v1/showtimes/{showtimeId}/seats`     | Showtimes | Public                               | `getShowtimeSeatMap`        | Đã triển khai         | `no-store`                                                             |
+| `GET`    | `/api/v1/showtimes/{showtimeId}/attendees` | Showtimes | Bearer (`staff`/`manager`/`admin`)   | `listShowtimeAttendees`     | Đã triển khai         | `scopeToCinema`, S3-01                                                 |
+| `PATCH`  | `/api/v1/showtimes/{showtimeId}/status`    | Showtimes | Bearer (`manager`/`admin`)           | `updateShowtimeStatus`      | Đã triển khai         | `scopeToCinema`                                                        |
+| `POST`   | `/api/v1/seat-holds`                       | Bookings  | Public / optional Bearer             | `holdSeats`                 | Đã triển khai         | Rate limit + chống giữ ghế ảo                                          |
+| `DELETE` | `/api/v1/seat-holds/{holdToken}`           | Bookings  | Public                               | `releaseSeatHolds`          | Đã triển khai         | `routes/seat-holds.ts`                                                 |
+| `POST`   | `/api/v1/bookings`                         | Bookings  | Public / optional Bearer             | `createBooking`             | Đã triển khai         | Kèm `showtime` summary (S3-16)                                         |
+| `GET`    | `/api/v1/bookings`                         | Bookings  | Bearer                               | `listBookings`              | Đã triển khai         | Batched `showtime` summary (S3-16)                                     |
+| `POST`   | `/api/v1/bookings/lookup`                  | Bookings  | Public                               | `lookupPublicBooking`       | Đã triển khai         | Che PII, QR theo `canManage` (S3-11), `showtime` (S3-16)               |
+| `GET`    | `/api/v1/bookings/{bookingCode}`           | Bookings  | Bearer                               | `getBookingByCode`          | Đã triển khai         | Anti-IDOR `404`, `showtime` (S3-16)                                    |
+| `POST`   | `/api/v1/bookings/{bookingCode}/cancel`    | Bookings  | Optional Bearer / `guestManageToken` | `cancelBooking`             | Đã triển khai         | Hủy trước 2 giờ, chưa soát                                             |
+| `POST`   | `/api/v1/tickets/check-in`                 | Bookings  | Bearer (`staff`/`manager`/`admin`)   | `checkInTicket`             | Đã triển khai         | Giao dịch soát 1 lần (S3-06)                                           |
+| `POST`   | `/api/v1/internal/webhooks/payment`        | Webhooks  | HMAC-SHA256                          | `receivePaymentWebhook`     | Đã triển khai         | Raw-body HMAC + replay store                                           |
+| `GET`    | `/api/v1/reports/revenue`                  | Reports   | Bearer (`manager`/`admin`)           | `getRevenueReport`          | Đã triển khai         | `routes/reports.ts` (S3-09)                                            |
+| `GET`    | `/api/v1/reports/occupancy`                | Reports   | Bearer (`manager`/`admin`)           | `getOccupancyReport`        | Đã triển khai         | `routes/reports.ts` (S3-14, PR #62 — capacity-weighted, gồm suất 0 vé) |
 
 ### 2.2. Các route tiện ích, SSR & dịch vụ vệ tinh
 
-| Dịch vụ              | Method & Path                                                     | OpenAPI                              | Trạng thái    | Ghi chú                                       |
-| -------------------- | ----------------------------------------------------------------- | ------------------------------------ | ------------- | --------------------------------------------- |
-| `@ctbs/api`          | `GET /docs`, `GET /docs/openapi.json`                             | Ngoài OpenAPI                        | Đã triển khai | Swagger UI + JSON thô (`src/docs/openapi.ts`) |
-| `@ctbs/api`          | `GET /share/movies/:idOrSlug`, `GET /share/showtimes/:showtimeId` | Ngoài OpenAPI (HTML SSR)             | Đã triển khai | `routes/share.ts`, escape XSS nghiêm ngặt     |
-| `@ctbs/payment`      | `GET /health`                                                     | `services/payment/openapi.yaml`      | Đã triển khai | Kiểm tra PostgreSQL                           |
-| `@ctbs/payment`      | `POST /payments/sessions`                                         | `services/payment/openapi.yaml`      | Đã triển khai | `X-API-Key` + `Idempotency-Key`               |
-| `@ctbs/payment`      | `GET /payments/sessions/:id`                                      | `services/payment/openapi.yaml`      | Đã triển khai | `X-API-Key`                                   |
-| `@ctbs/payment`      | `POST /payments/sessions/:id/checkout`                            | `services/payment/openapi.yaml`      | Đã triển khai | `Bearer checkoutToken`                        |
-| `@ctbs/notification` | `GET /health`                                                     | `services/notification/openapi.yaml` | Đã triển khai | Kiểm tra PostgreSQL + SMTP                    |
-| `@ctbs/notification` | `POST /api/v1/notifications/send`                                 | **Chưa khai báo**                    | Đã triển khai | `src/app.ts`, Ed25519 `notification:send`     |
+| Dịch vụ              | Method & Path                                                     | OpenAPI                              | Trạng thái    | Ghi chú                                            |
+| -------------------- | ----------------------------------------------------------------- | ------------------------------------ | ------------- | -------------------------------------------------- |
+| `@ctbs/api`          | `GET /docs`, `GET /docs/openapi.json`                             | Ngoài OpenAPI                        | Đã triển khai | Swagger UI + JSON thô (`src/docs/openapi.ts`)      |
+| `@ctbs/api`          | `GET /share/movies/:idOrSlug`, `GET /share/showtimes/:showtimeId` | Ngoài OpenAPI (HTML SSR)             | Đã triển khai | `routes/share.ts`, escape XSS nghiêm ngặt          |
+| `@ctbs/payment`      | `GET /health`                                                     | `services/payment/openapi.yaml`      | Đã triển khai | Kiểm tra PostgreSQL                                |
+| `@ctbs/payment`      | `POST /payments/sessions`                                         | `services/payment/openapi.yaml`      | Đã triển khai | `X-API-Key` + `Idempotency-Key`                    |
+| `@ctbs/payment`      | `GET /payments/sessions/:id`                                      | `services/payment/openapi.yaml`      | Đã triển khai | `X-API-Key`                                        |
+| `@ctbs/payment`      | `POST /payments/sessions/:id/checkout`                            | `services/payment/openapi.yaml`      | Đã triển khai | `Bearer checkoutToken`                             |
+| `@ctbs/notification` | `GET /health`                                                     | `services/notification/openapi.yaml` | Đã triển khai | Kiểm tra PostgreSQL + SMTP                         |
+| `@ctbs/notification` | `POST /api/v1/notifications/send`                                 | `services/notification/openapi.yaml` | Đã triển khai | `src/app.ts`, Ed25519 `notification:send` (PR #61) |
 
 ### 2.3. Đối chiếu ERD (22 bảng / 3 CSDL cô lập)
 
@@ -121,11 +121,13 @@ Kiểm chứng trực tiếp từ lệnh `createTable(...)` trong Knex migration
 
 | CSDL                                                                                 | Số bảng | Danh sách bảng (khớp migrations)                                                                                                                                                                                                                                                                               |
 | ------------------------------------------------------------------------------------ | ------: | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cinema_api` (`services/api/src/db/migrations/202612010001..0006`)                   |      19 | `cinemas`, `screens`, `seats`, `users`, `refresh_tokens`, `email_verification_tokens`, `password_reset_tokens`, `genres`, `movies`, `movie_genres`, `pricing_rules`, `holidays`, `concession_items`, `showtimes`, `seat_holds`, `bookings`, `booking_seats`, `booking_concessions`, `processed_webhook_events` |
+| `cinema_api` (`services/api/src/db/migrations/202612010001..202612260007`)           |      19 | `cinemas`, `screens`, `seats`, `users`, `refresh_tokens`, `email_verification_tokens`, `password_reset_tokens`, `genres`, `movies`, `movie_genres`, `pricing_rules`, `holidays`, `concession_items`, `showtimes`, `seat_holds`, `bookings`, `booking_seats`, `booking_concessions`, `processed_webhook_events` |
 | `cinema_payment` (`services/payment/src/db/migrations/202612010001`, `202612100001`) |       2 | `payment_transactions`, `webhook_deliveries`                                                                                                                                                                                                                                                                   |
 | `cinema_notification` (`services/notification/src/db/migrations/202612010001`)       |       1 | `notification_logs`                                                                                                                                                                                                                                                                                            |
 
-Tài liệu README module đã được rà soát và đồng bộ trong PR này: `services/api/README.md`, `services/api/src/routes/README.md`, `services/api/src/repositories/README.md`, `services/payment/README.md`, `services/notification/README.md`, `packages/shared/README.md`.
+Ghi chú: migration `202612260007_add_unaccent_movie_search.js` (PR #73) bổ sung extension `unaccent`, hàm `immutable_unaccent(text)` và chỉ mục GIN `idx_movies_title_unaccent_trgm` trên bảng `movies` (số bảng `cinema_api` giữ nguyên **19 bảng**).
+
+Tài liệu README module, ERD và đặc tả đã được rà soát và đồng bộ trong nhánh này: `docs/database-erd.md`, `services/api/README.md`, `services/api/src/db/README.md`, `services/api/src/routes/README.md`, `services/api/src/repositories/README.md`, `services/payment/README.md`, `services/notification/README.md`, `services/notification/openapi.yaml`, `packages/shared/README.md`.
 
 ---
 
@@ -195,7 +197,7 @@ Kết quả thực tế:
 - `packages/shared/openapi.json`: **valid** (`0` errors, `0` warnings).
 - `services/api/openapi.yaml`: **valid** (`0` errors, `0` warnings).
 - `services/payment/openapi.yaml`: **valid** (`0` errors, `3` warnings tồn sẵn: `info-license`, `operation-4xx-response`, `no-unused-components`).
-- `services/notification/openapi.yaml`: **valid** (`0` errors, `2` warnings tồn sẵn: `info-license`, `operation-4xx-response`).
+- `services/notification/openapi.yaml`: **valid** (`0` errors, `2` warnings tồn sẵn ở `info`/`/health`: `info-license`, `operation-4xx-response`; `POST /api/v1/notifications/send` `0` warnings).
 - Swagger UI phục vụ tại `GET /docs`, đặc tả JSON thô tại `GET /docs/openapi.json` (Core API).
 
 ### 5.2. Ví dụ JSON đã che dữ liệu (tổng hợp minh họa)
@@ -407,10 +409,54 @@ Response (`200 OK`): `{ "received": true, "eventId": "cccccccc-cccc-4ccc-8ccc-cc
 }
 ```
 
+#### f) `GET /api/v1/reports/occupancy?from=2026-12-01&to=2026-12-31` (`200 OK` — S3-14)
+
+Dùng cùng bộ số liệu đối soát Sprint 3 (2 suất chiếu cùng phim/rạp với 10 và 20 ghế, bán tổng cộng 3 vé → tỷ lệ lấp đầy có trọng số sức chứa = `3 / 30 = 10%`):
+
+```json
+{
+  "from": "2026-12-01",
+  "to": "2026-12-31",
+  "totalShowtimes": 2,
+  "totalSeats": 30,
+  "totalSoldSeats": 3,
+  "averageOccupancyRate": 10,
+  "items": [
+    {
+      "showtimeId": "77777777-7777-4777-8777-777777777701",
+      "cinemaId": "11111111-1111-4111-8111-111111111101",
+      "cinemaName": "AURA Lang Dai Hoc",
+      "screenId": "22222222-2222-4222-8222-222222222201",
+      "screenName": "Phong 01",
+      "movieId": "55555555-5555-4555-8555-555555555502",
+      "movieTitle": "Hanh Trinh Ngan Ha",
+      "startsAt": "2026-12-25T12:30:00.000Z",
+      "totalSeats": 10,
+      "soldSeats": 1,
+      "occupancyRate": 10
+    },
+    {
+      "showtimeId": "77777777-7777-4777-8777-777777777702",
+      "cinemaId": "11111111-1111-4111-8111-111111111101",
+      "cinemaName": "AURA Lang Dai Hoc",
+      "screenId": "22222222-2222-4222-8222-222222222202",
+      "screenName": "Phong 02",
+      "movieId": "55555555-5555-4555-8555-555555555502",
+      "movieTitle": "Hanh Trinh Ngan Ha",
+      "startsAt": "2026-12-25T14:30:00.000Z",
+      "totalSeats": 20,
+      "soldSeats": 2,
+      "occupancyRate": 10
+    }
+  ]
+}
+```
+
 ---
 
 ## 6. Hạng mục còn mở trước Mốc 3
 
-- **S3-14 (`GET /api/v1/reports/occupancy` — TV4-Tuấn)**: đã khai báo trong `packages/shared/openapi.json` / `services/api/openapi.yaml` nhưng chưa merge vào `main` (đang mở ở **PR #62**, nhánh `feat/occupancy-report`). Cần merge và chạy lại kiểm chứng đối chiếu trước Mốc 3.
-- **Đồng bộ `services/notification/openapi.yaml`**: hiện mới khai báo `GET /health`, cần bổ sung `POST /api/v1/notifications/send` để đặc tả cả 3 dịch vụ khớp hoàn toàn với mã nguồn.
-- **S3-22 (Playwright L5 — TV1-Trường)**: **S3-08** (PR #52) và **S3-12** (PR #58) đã merge vào `main`; hiện chỉ còn phụ thuộc **S3-21** (Playwright L3/L4 của TV5-Cường) chưa merge trên `main`.
+- **Trạng thái hợp đồng API & ERD**: **100% đặc tả OpenAPI 3.1 trên cả 3 dịch vụ** đã khớp mã nguồn (`51/51` Core API gồm **S3-14** PR #62, `4/4` Payment, `2/2` Notification gồm `POST /api/v1/notifications/send` bổ sung trên nhánh này) và toàn bộ **22 bảng / 3 CSDL** (gồm migration `202612260007` PR #73) đã được đối chiếu trong `docs/database-erd.md`.
+- **Hạng mục ngoài API (kiểm thử E2E Mốc 3)**:
+  - **S3-22 (Playwright L5 — TV1-Trường)**: đang mở tại **PR #77** (nhánh `test/showtime-operations`).
+  - **S3-21 (Playwright L3/L4 — TV5-Cường)**: chưa merge trên `main`.

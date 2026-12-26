@@ -3222,11 +3222,26 @@
             "description": "ISO 8601 calendar date (YYYY-MM-DD)",
             "example": "2026-12-20"
           },
+          "totalShowtimes": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 2
+          },
+          "totalSeats": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 30
+          },
+          "totalSoldSeats": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 3
+          },
           "averageOccupancyRate": {
             "type": "number",
             "minimum": 0,
             "maximum": 100,
-            "example": 74.5
+            "example": 10
           },
           "items": {
             "type": "array",
@@ -3235,7 +3250,15 @@
             }
           }
         },
-        "required": ["from", "to", "averageOccupancyRate", "items"]
+        "required": [
+          "from",
+          "to",
+          "totalShowtimes",
+          "totalSeats",
+          "totalSoldSeats",
+          "averageOccupancyRate",
+          "items"
+        ]
       },
       "OccupancyReportItem": {
         "type": "object",
@@ -3257,6 +3280,18 @@
             "minLength": 1,
             "maxLength": 150,
             "example": "CGV Vincom Dong Khoi"
+          },
+          "screenId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID identifier",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "screenName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "example": "Phong 01"
           },
           "movieId": {
             "type": "string",
@@ -3297,6 +3332,8 @@
           "showtimeId",
           "cinemaId",
           "cinemaName",
+          "screenId",
+          "screenName",
           "movieId",
           "movieTitle",
           "startsAt",
@@ -7108,7 +7145,7 @@
         "operationId": "getOccupancyReport",
         "tags": ["Reports"],
         "summary": "Get showtime seat occupancy report (Manager/Admin)",
-        "description": "Compute seat occupancy rates across showtimes within the requested date range.",
+        "description": "Compute capacity-weighted seat occupancy rates across eligible showtimes (on_sale, started, completed), including zero-ticket showtimes, within the requested Vietnam date range.",
         "security": [
           {
             "BearerAuth": []
@@ -7161,19 +7198,6 @@
             "required": false,
             "description": "UUID identifier",
             "name": "movieId",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "enum": ["day", "month", "cinema", "movie"],
-              "default": "day",
-              "description": "Aggregation dimension for revenue report",
-              "example": "day"
-            },
-            "required": false,
-            "description": "Aggregation dimension for revenue report",
-            "name": "groupBy",
             "in": "query"
           }
         ],

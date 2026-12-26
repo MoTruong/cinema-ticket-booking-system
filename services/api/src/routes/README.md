@@ -17,7 +17,7 @@ Express 5 HTTP route modules validated against `@ctbs/shared` Zod 4 schemas and 
 - `seat-holds.ts`: `POST /api/v1/seat-holds` (rate-limited, atomic hold, orphan/couple validation), `DELETE /api/v1/seat-holds/:holdToken`.
 - `bookings.ts`: `POST /api/v1/bookings`, `GET /api/v1/bookings`, `POST /api/v1/bookings/lookup`, `GET /api/v1/bookings/:bookingCode`, `POST /api/v1/bookings/:bookingCode/cancel` (embedding batched `showtime` summary, with rate limiting, anti-IDOR `404`, PII masking, `canManage`-gated entry QR visibility, checkout + expiring email guest token support, and `Cache-Control: no-store`).
 - `tickets.ts`: `POST /api/v1/tickets/check-in` (rate-limited, `authenticate`, `authorize('staff', 'manager', 'admin')`, `scopeToCinema`, single-use e-ticket QR check-in, `Cache-Control: no-store`).
-- `reports.ts`: `createReportsRouter` — `GET /api/v1/reports/revenue` (`authenticate`, `authorize('manager', 'admin')`, `scopeToCinema` scoped to `req.query.cinemaId`, `Cache-Control: no-store`). Note: `GET /api/v1/reports/occupancy` is declared in OpenAPI 3.1 and pending implementation in **S3-14** (PR #62 — TV4-Tuấn).
+- `reports.ts`: `createReportsRouter` — `GET /api/v1/reports/revenue` and `GET /api/v1/reports/occupancy` (`authenticate`, `authorize('manager', 'admin')`, `scopeToCinema` scoped to `req.query.cinemaId`, `Cache-Control: no-store`).
 - `webhooks.ts`: `POST /api/v1/internal/webhooks/payment` (raw-body HMAC-SHA256 verification, 5m timestamp check, replay deduplication, opaque per-seat `TKT-...` QR issuance, expiring guest manage link/token for guests only, and Ed25519 notification dispatch).
 
 ## Related Tables (`cinema_api` — 19 tables)

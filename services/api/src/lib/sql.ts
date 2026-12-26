@@ -8,6 +8,21 @@ export function escapeLikePattern(value: string): string {
 }
 
 /**
+ * Normalize Vietnamese text for accent-insensitive, case-insensitive,
+ * Unicode-form-independent (NFC/NFD), and whitespace-collapsed search.
+ */
+export function normalizeVietnameseSearch(value: string, lowercase = true): string {
+  const normalized = value
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return lowercase ? normalized.toLowerCase() : normalized;
+}
+
+/**
  * Build standard pagination metadata from page, pageSize, and totalItems.
  */
 export function buildPaginationMeta(
