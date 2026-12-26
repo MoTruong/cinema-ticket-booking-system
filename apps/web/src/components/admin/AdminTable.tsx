@@ -192,7 +192,7 @@ export function AdminTable<T>({
         tabIndex={0}
         className="focus-visible:ring-ring overflow-x-auto rounded-lg focus-visible:ring-2 focus-visible:outline-none"
       >
-        <table className="w-full min-w-[720px] text-sm" aria-busy={isLoading || undefined}>
+        <table className="w-full min-w-[720px] table-fixed text-sm" aria-busy={isLoading || undefined}>
           <thead className="bg-secondary text-secondary-foreground">
             <tr>
               {columns.map((c) => (

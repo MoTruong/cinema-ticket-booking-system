@@ -10,8 +10,16 @@ import { useAdminGenresQuery, useCreateGenreMutation } from '@/hooks/use-admin-c
 import { toSlug } from '@/lib/admin-catalog-api';
 
 const columns: AdminTableColumn<Genre>[] = [
-  { header: 'Tên thể loại', render: (genre) => <span className="font-medium">{genre.name}</span> },
-  { header: 'Slug', render: (genre) => <span className="font-mono text-xs">{genre.slug}</span> },
+  {
+    header: 'Tên thể loại',
+    className: 'w-1/2',
+    render: (genre) => <span className="font-medium">{genre.name}</span>,
+  },
+  {
+    header: 'Slug',
+    className: 'w-1/2',
+    render: (genre) => <span className="font-mono text-xs">{genre.slug}</span>,
+  },
 ];
 
 const GENRE_FIELDS: readonly AdminFieldConfig<CreateGenreRequest>[] = [
