@@ -90,10 +90,16 @@ export interface GuestBookingResponse {
   totalAmountVnd: number;
   createdAt?: string;
   showtime?: {
+    id?: string;
+    movieId?: string;
     movieTitle?: string;
+    cinemaId?: string;
     cinemaName?: string;
+    screenId?: string;
     screenName?: string;
+    format?: string;
     startsAt?: string;
+    endsAt?: string;
   };
 }
 
