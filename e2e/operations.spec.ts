@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type BrowserContext } from '@playwright/test';
 import { loginViaApi, loginViaUi } from './fixtures/auth.js';
-import { bookSeatsAsCustomer, extractTicketQrCodesFromEmail } from './fixtures/booking.js';
+import {
+  bookSeatsAsCustomer,
+  extractTicketQrCodesFromEmail,
+} from './fixtures/operations-booking.js';
 import {
   DEMO_ACCOUNTS,
   SEEDED_CINEMA_NAMES,
