@@ -91,30 +91,15 @@ export const routes: RouteObject[] = [
           { index: true, element: <Navigate to="check-in" replace /> },
           {
             path: 'check-in',
-            lazy: async () => ({
-              Component: createPlaceholderComponent(
-                'Soát vé QR',
-                'Màn hình soát vé cho nhân viên rạp sẽ được triển khai ở Sprint 3.',
-              ),
-            }),
+            lazy: () => import('@/pages/staff/CheckInPage'),
           },
           {
             path: 'showtimes',
-            lazy: async () => ({
-              Component: createPlaceholderComponent(
-                'Suất chiếu tại rạp',
-                'Danh sách suất chiếu thuộc cụm rạp của nhân viên (Sprint 3).',
-              ),
-            }),
+            lazy: () => import('@/pages/staff/ShowtimesPage'),
           },
           {
             path: 'showtimes/:showtimeId/attendees',
-            lazy: async () => ({
-              Component: createPlaceholderComponent(
-                'Danh sách khán giả',
-                'Danh sách khán giả & trạng thái soát vé (Sprint 3).',
-              ),
-            }),
+            lazy: () => import('@/pages/staff/AttendeesPage'),
           },
         ],
       },
@@ -164,15 +149,7 @@ export const routes: RouteObject[] = [
               ),
             }),
           },
-          {
-            path: 'cinemas/:cinemaId/rooms',
-            lazy: async () => ({
-              Component: createPlaceholderComponent(
-                'Phòng chiếu & Sơ đồ ghế',
-                'Quản lý phòng chiếu và sơ đồ ghế theo cụm rạp (Sprint 3).',
-              ),
-            }),
-          },
+          { path: 'cinemas/:cinemaId/rooms', lazy: () => import('@/pages/admin/RoomsPage') },
           {
             path: 'genres',
             lazy: async () => ({

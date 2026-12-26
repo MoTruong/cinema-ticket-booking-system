@@ -4,7 +4,7 @@ Data-access layer built on Knex 3 (`cinema_api` PostgreSQL 17) using parameteriz
 
 ## Modules
 
-- `admin-catalog.ts`: `createKnexAdminCatalogRepository` — transactional admin CRUD writes for cinemas, screens, seat layout replacement (`standard`, `vip`, `couple`), genres, movies, `movie_genres`, pricing rules, and concessions.
+- `admin-catalog.ts`: `createKnexAdminCatalogRepository` — transactional admin CRUD writes for cinemas, screens, screen seat layout read (`getScreenSeats`) and replacement (`standard`, `vip`, `couple`, optional `rowCount`), genres, movies, `movie_genres`, pricing rules, and concessions.
 - `cinemas.ts`: `createKnexCinemasRepository` — paginated cinemas (`city`, `isActive`, `q`), single cinema lookup, and cinema screens.
 - `movies.ts`: `createKnexMoviesRepository` — genres, paginated movies (`status`, `genreId`, `q`, `MOVIE_SORT_COLUMN_MAP`), `pg_trgm` autocomplete, and movie detail with batched `movie_genres` loading.
 - `pricing-context.ts`: shared `selectPricingRuleColumns`, `mapPricingRuleRow`, and batched `loadActivePricingContext` (`pricing_rules` + `holidays`) reused across catalog, booking, seat-hold, admin, and SSR repositories.

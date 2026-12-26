@@ -54,6 +54,7 @@ import {
   ResetPasswordRequestSchema,
   RevenueReportResponseSchema,
   ScreenSchema,
+  ScreenSeatsResponseSchema,
   SeatSchema,
   ShowtimeAttendeeListQuerySchema,
   ShowtimeAttendeesResponseSchema,
@@ -589,12 +590,36 @@ export function createOpenApiRegistry(): OpenAPIRegistry {
   });
 
   registry.registerPath({
+    method: 'get',
+    path: '/api/v1/screens/{screenId}/seats',
+    operationId: 'getScreenSeats',
+    tags: ['Cinemas'],
+    summary: 'Get seat layout for a screen (Admin)',
+    description: 'Retrieve screen metadata and its ordered seat layout.',
+    security: BEARER_SECURITY,
+    request: {
+      params: z.object({ screenId: UuidSchema }),
+    },
+    responses: {
+      200: {
+        description: 'Screen metadata and ordered seat layout.',
+        content: jsonContent(ScreenSeatsResponseSchema),
+      },
+      400: errorResponse('Invalid screenId.'),
+      401: errorResponse('Authentication required.'),
+      403: errorResponse('Admin role required.'),
+      404: errorResponse('Screen not found.'),
+    },
+  });
+
+  registry.registerPath({
     method: 'put',
     path: '/api/v1/screens/{screenId}/seats',
     operationId: 'replaceScreenSeats',
     tags: ['Cinemas'],
     summary: 'Configure seat layout for a screen (Admin)',
-    description: 'Replace or update the seat map layout of a screen.',
+    description:
+      'Replace or update the seat map layout of a screen, optionally updating rowCount in the same transaction.',
     security: BEARER_SECURITY,
     request: {
       params: z.object({ screenId: UuidSchema }),
@@ -609,6 +634,7 @@ export function createOpenApiRegistry(): OpenAPIRegistry {
       401: errorResponse('Authentication required.'),
       403: errorResponse('Admin role required.'),
       404: errorResponse('Screen not found.'),
+      409: errorResponse('Cannot replace seats that are already referenced by bookings.'),
     },
   });
 

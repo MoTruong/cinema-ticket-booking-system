@@ -73,6 +73,15 @@ export function createAdminCatalogRouter(
     res.status(201).json(screen);
   });
 
+  router.get('/screens/:screenId/seats', ...adminGuard, async (req, res) => {
+    const { screenId } = parseWithSchema(ScreenIdParamsSchema, req.params, 'Invalid screenId');
+    const result = await repo.getScreenSeats(screenId);
+    if (!result) {
+      throw new AppError(404, 'SCREEN_NOT_FOUND', 'Screen not found');
+    }
+    res.status(200).json(result);
+  });
+
   router.put('/screens/:screenId/seats', ...adminGuard, async (req, res) => {
     const { screenId } = parseWithSchema(ScreenIdParamsSchema, req.params, 'Invalid screenId');
     const body = parseWithSchema(
