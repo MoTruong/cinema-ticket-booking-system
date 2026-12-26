@@ -124,8 +124,19 @@ export const SeatInputSchema = z
   })
   .openapi('SeatInput');
 
+export const ScreenSeatsResponseSchema = z
+  .object({
+    screenId: UuidSchema,
+    name: z.string().min(1).max(100).openapi({ example: 'Phòng 01' }),
+    rowCount: z.number().int().min(1).max(30).openapi({ example: 8 }),
+    colCount: z.number().int().min(1).max(40).openapi({ example: 13 }),
+    data: z.array(SeatSchema),
+  })
+  .openapi('ScreenSeatsResponse');
+
 export const ReplaceScreenSeatsRequestSchema = z
   .object({
+    rowCount: z.number().int().min(1).max(30).optional().openapi({ example: 10 }),
     seats: z.array(SeatInputSchema).min(1),
   })
   .superRefine((data, ctx) => {
@@ -164,4 +175,5 @@ export type Screen = z.infer<typeof ScreenSchema>;
 export type CreateScreenRequest = z.infer<typeof CreateScreenRequestSchema>;
 export type Seat = z.infer<typeof SeatSchema>;
 export type SeatInput = z.infer<typeof SeatInputSchema>;
+export type ScreenSeatsResponse = z.infer<typeof ScreenSeatsResponseSchema>;
 export type ReplaceScreenSeatsRequest = z.infer<typeof ReplaceScreenSeatsRequestSchema>;

@@ -33,6 +33,8 @@ const sensitiveFields = [
   'accessToken',
   'refreshToken',
   'serviceToken',
+  'guestManageToken',
+  'guestManageUrl',
   'apiKey',
   'apiToken',
   'MAILTRAP_API_TOKEN',
@@ -42,6 +44,8 @@ const sensitiveFields = [
 
 const redactPaths = [
   ...sensitiveFields.flatMap((field) => [field, `*.${field}`]),
+  'payload.guestManageToken',
+  'payload.guestManageUrl',
   'req.headers.authorization',
   'req.headers.cookie',
   'req.headers["x-api-key"]',

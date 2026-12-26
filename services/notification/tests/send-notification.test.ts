@@ -139,6 +139,224 @@ describe('POST /api/v1/notifications/send', () => {
     expect(sent.text).toContain('QR-TICKET-001');
   });
 
+  it('renders 1, 2, 7, and 8 seats for guest bookings with per-seat QR, full CNM- code, and guest manage link within size limits', async () => {
+    for (const seatCount of [1, 2, 7, 8]) {
+      const { app, sendMail } = buildTestApp();
+      const token = await issueToken();
+      const bookingCode = 'CNM-8X4K2P9Q';
+      const seats = Array.from({ length: seatCount }, (_, idx) => ({
+        seatCode: `A${idx + 1}`,
+        seatType: 'standard',
+        unitPriceVnd: 90000,
+        ticketQrCode: `TKT-0000000000000000000000000000000${idx + 1}`,
+      }));
+
+      await request(app)
+        .post('/api/v1/notifications/send')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          type: 'booking_ticket',
+          recipientEmail: 'guest@cinema.local',
+          recipientName: 'Khách Vãng Lai',
+          bookingCode,
+          payload: {
+            movieTitle: 'Mưa Đỏ',
+            cinemaName: 'AURA Làng Đại Học',
+            screenName: 'Phòng 2',
+            startsAt: '2026-12-26T12:30:00.000Z',
+            totalAmountVnd: seatCount * 90000,
+            seats,
+            ticketQrCodes: seats.map((s) => s.ticketQrCode),
+            guestManageToken: 'gst_v1.sample-token-value',
+            guestManageUrl: `https://preview.example/tickets/lookup?code=${bookingCode}&token=gst_v1.sample-token-value`,
+            guestManageExpiresAt: '2026-12-27T14:30:00.000Z',
+          },
+        })
+        .expect(200);
+
+      const sent = sendMail.mock.calls[0]?.[0];
+      expect(sent.subject).toContain(bookingCode);
+      expect(sent.html).toContain(bookingCode);
+      expect(sent.text).toContain(bookingCode);
+
+      const imgMatches = sent.html.match(/src="data:image\/png;base64,/g) ?? [];
+      expect(imgMatches).toHaveLength(seatCount);
+
+      for (const seat of seats) {
+        expect(sent.html).toContain(`Ghế ${seat.seatCode}`);
+        expect(sent.html).toContain(seat.ticketQrCode);
+        expect(sent.text).toContain(`Ghế ${seat.seatCode}: ${seat.ticketQrCode}`);
+      }
+
+      expect(sent.html).toContain(
+        `https://preview.example/tickets/lookup?code=${bookingCode}&amp;token=gst_v1.sample-token-value`,
+      );
+      expect(sent.text).toContain(
+        `https://preview.example/tickets/lookup?code=${bookingCode}&token=gst_v1.sample-token-value`,
+      );
+      expect(Buffer.byteLength(sent.html, 'utf8')).toBeLessThanOrEqual(64 * 1024);
+      expect(Buffer.byteLength(sent.text, 'utf8')).toBeLessThanOrEqual(64 * 1024);
+    }
+  });
+
+  it('formats 19:30 Vietnam showtime accurately even when server TZ is UTC', async () => {
+    const previousTz = process.env.TZ;
+    process.env.TZ = 'UTC';
+    try {
+      const { app, sendMail } = buildTestApp();
+      const token = await issueToken();
+
+      await request(app)
+        .post('/api/v1/notifications/send')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          type: 'booking_ticket',
+          recipientEmail: 'guest@cinema.local',
+          recipientName: 'Khách UTC',
+          bookingCode: 'CNM-TIME1930',
+          payload: {
+            movieTitle: 'Suất Tối',
+            startsAt: '2026-12-26T12:30:00.000Z',
+            seats: [{ seatCode: 'B1', ticketQrCode: 'TKT-11112222333344445555666677778888' }],
+            ticketQrCodes: ['TKT-11112222333344445555666677778888'],
+          },
+        })
+        .expect(200);
+
+      const sent = sendMail.mock.calls[0]?.[0];
+      expect(sent.html).toContain('19:30 26/12/2026');
+      expect(sent.text).toContain('19:30 26/12/2026');
+    } finally {
+      process.env.TZ = previousTz;
+    }
+  });
+
+  it('omits guest management link and token from member booking emails', async () => {
+    const { app, sendMail } = buildTestApp();
+    const token = await issueToken();
+
+    await request(app)
+      .post('/api/v1/notifications/send')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        type: 'booking_ticket',
+        recipientEmail: 'member@cinema.local',
+        recipientName: 'Thành Viên',
+        bookingCode: 'CNM-MEMB0001',
+        payload: {
+          isGuest: false,
+          movieTitle: 'Phim Thành Viên',
+          startsAt: '2026-12-26T12:30:00.000Z',
+          seats: [{ seatCode: 'C1', ticketQrCode: 'TKT-AAAABBBBCCCCDDDDEEEEFFFF00001111' }],
+          ticketQrCodes: ['TKT-AAAABBBBCCCCDDDDEEEEFFFF00001111'],
+          guestManageUrl: 'https://preview.example/tickets/lookup?code=CNM-MEMB0001&token=leak',
+        },
+      })
+      .expect(200);
+
+    const sent = sendMail.mock.calls[0]?.[0];
+    expect(sent.html).not.toContain('tickets/lookup');
+    expect(sent.html).not.toContain('Quản lý đơn đặt vé');
+    expect(sent.text).not.toContain('tickets/lookup');
+    expect(sent.text).not.toContain('gst_');
+  });
+
+  it('rejects guestManageUrl scoped to a different bookingCode with 400 VALIDATION_ERROR', async () => {
+    const { app, sendMail } = buildTestApp();
+    const token = await issueToken();
+
+    const res = await request(app)
+      .post('/api/v1/notifications/send')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        type: 'booking_ticket',
+        recipientEmail: 'guest@cinema.local',
+        recipientName: 'Guest',
+        bookingCode: 'CNM-BOOKING1',
+        payload: {
+          movieTitle: 'Test',
+          seats: [{ seatCode: 'A1', ticketQrCode: 'TKT-11112222333344445555666677778888' }],
+          guestManageUrl: 'https://preview.example/tickets/lookup?code=CNM-OTHER999&token=gst_v1.x',
+        },
+      })
+      .expect(400);
+
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    expect(sendMail).not.toHaveBeenCalled();
+  });
+
+  it('rejects invalid QR payloads and oversized email bodies instead of silently dropping tickets', async () => {
+    const { app, sendMail } = buildTestApp();
+    const token = await issueToken();
+
+    const invalidQrRes = await request(app)
+      .post('/api/v1/notifications/send')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        type: 'booking_ticket',
+        recipientEmail: 'guest@cinema.local',
+        recipientName: 'Guest',
+        bookingCode: 'CNM-BADQR001',
+        payload: {
+          movieTitle: 'Test',
+          seats: [{ seatCode: 'A1', ticketQrCode: 'X'.repeat(1025) }],
+        },
+      })
+      .expect(400);
+
+    expect(invalidQrRes.body.error.code).toBe('VALIDATION_ERROR');
+
+    const tooManySeats = Array.from({ length: 45 }, (_, idx) => ({
+      seatCode: `S${idx + 1}`,
+      ticketQrCode: `TKT-000000000000000000000000000000${String(idx + 1).padStart(2, '0')}`,
+    }));
+    const oversizedRes = await request(app)
+      .post('/api/v1/notifications/send')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        type: 'booking_ticket',
+        recipientEmail: 'guest@cinema.local',
+        recipientName: 'Guest',
+        bookingCode: 'CNM-OVERSIZE',
+        payload: {
+          movieTitle: 'Oversized Booking',
+          seats: tooManySeats,
+        },
+      })
+      .expect(400);
+
+    expect(oversizedRes.body.error.code).toBe('VALIDATION_ERROR');
+    expect(sendMail).not.toHaveBeenCalled();
+  });
+
+  it('formats Vietnam time and escapes HTML in booking_cancelled regression case', async () => {
+    const { app, sendMail } = buildTestApp();
+    const token = await issueToken();
+
+    await request(app)
+      .post('/api/v1/notifications/send')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        type: 'booking_cancelled',
+        recipientEmail: 'guest@cinema.local',
+        recipientName: '<b>Guest</b>',
+        bookingCode: 'CNM-CANCEL01',
+        payload: {
+          movieTitle: 'Phim Hủy',
+          startsAt: '2026-12-26T12:30:00.000Z',
+          seats: ['D1', 'D2'],
+          totalAmountVnd: 180000,
+          cancellationReason: '<img src=x onerror=alert(1)>',
+        },
+      })
+      .expect(200);
+
+    const sent = sendMail.mock.calls[0]?.[0];
+    expect(sent.html).toContain('19:30 26/12/2026');
+    expect(sent.html).toContain('&lt;b&gt;Guest&lt;/b&gt;');
+    expect(sent.html).not.toContain('<img src=x');
+  });
+
   it('marks notification log failed and returns 502 if SMTP delivery fails', async () => {
     const { app, logStore } = buildTestApp({
       sendMail: vi.fn().mockRejectedValue(new Error('SMTP delivery failed')),

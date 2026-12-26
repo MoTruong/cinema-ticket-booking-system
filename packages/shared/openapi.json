@@ -919,6 +919,42 @@
         },
         "required": ["name", "rowCount", "colCount"]
       },
+      "ScreenSeatsResponse": {
+        "type": "object",
+        "properties": {
+          "screenId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID identifier",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "example": "Phòng 01"
+          },
+          "rowCount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30,
+            "example": 8
+          },
+          "colCount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 40,
+            "example": 13
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Seat"
+            }
+          }
+        },
+        "required": ["screenId", "name", "rowCount", "colCount", "data"]
+      },
       "Seat": {
         "type": "object",
         "properties": {
@@ -994,6 +1030,12 @@
       "ReplaceScreenSeatsRequest": {
         "type": "object",
         "properties": {
+          "rowCount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30,
+            "example": 10
+          },
           "seats": {
             "type": "array",
             "items": {
@@ -2359,6 +2401,9 @@
             "description": "UUID identifier",
             "example": "550e8400-e29b-41d4-a716-446655440000"
           },
+          "showtime": {
+            "$ref": "#/components/schemas/BookingShowtimeSummary"
+          },
           "userId": {
             "type": ["string", "null"],
             "format": "uuid",
@@ -2467,6 +2512,7 @@
           "bookingCode",
           "showtimeId",
           "cinemaId",
+          "showtime",
           "userId",
           "customerName",
           "customerEmail",
@@ -2484,6 +2530,83 @@
           "concessions",
           "createdAt",
           "updatedAt"
+        ]
+      },
+      "BookingShowtimeSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID identifier",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "movieId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID identifier",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "movieTitle": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "example": "Hanh Trinh Ngan Ha"
+          },
+          "cinemaId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID identifier",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "cinemaName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 150,
+            "example": "AURA Lang Dai Hoc"
+          },
+          "screenId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID identifier",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "screenName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "example": "Phong 01"
+          },
+          "format": {
+            "type": "string",
+            "enum": ["2D", "3D", "IMAX"],
+            "description": "Cinema screening format",
+            "example": "2D"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 timestamp",
+            "example": "2026-12-20T12:30:00Z"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 timestamp",
+            "example": "2026-12-20T12:30:00Z"
+          }
+        },
+        "required": [
+          "id",
+          "movieId",
+          "movieTitle",
+          "cinemaId",
+          "cinemaName",
+          "screenId",
+          "screenName",
+          "format",
+          "startsAt",
+          "endsAt"
         ]
       },
       "BookingSeat": {
@@ -2704,6 +2827,9 @@
             "format": "uuid",
             "description": "UUID identifier",
             "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "showtime": {
+            "$ref": "#/components/schemas/BookingShowtimeSummary"
           },
           "status": {
             "type": "string",
@@ -3096,11 +3222,26 @@
             "description": "ISO 8601 calendar date (YYYY-MM-DD)",
             "example": "2026-12-20"
           },
+          "totalShowtimes": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 2
+          },
+          "totalSeats": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 30
+          },
+          "totalSoldSeats": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 3
+          },
           "averageOccupancyRate": {
             "type": "number",
             "minimum": 0,
             "maximum": 100,
-            "example": 74.5
+            "example": 10
           },
           "items": {
             "type": "array",
@@ -3109,7 +3250,15 @@
             }
           }
         },
-        "required": ["from", "to", "averageOccupancyRate", "items"]
+        "required": [
+          "from",
+          "to",
+          "totalShowtimes",
+          "totalSeats",
+          "totalSoldSeats",
+          "averageOccupancyRate",
+          "items"
+        ]
       },
       "OccupancyReportItem": {
         "type": "object",
@@ -3131,6 +3280,18 @@
             "minLength": 1,
             "maxLength": 150,
             "example": "CGV Vincom Dong Khoi"
+          },
+          "screenId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID identifier",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "screenName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "example": "Phong 01"
           },
           "movieId": {
             "type": "string",
@@ -3171,6 +3332,8 @@
           "showtimeId",
           "cinemaId",
           "cinemaName",
+          "screenId",
+          "screenName",
           "movieId",
           "movieTitle",
           "startsAt",
@@ -4737,11 +4900,88 @@
       }
     },
     "/api/v1/screens/{screenId}/seats": {
+      "get": {
+        "operationId": "getScreenSeats",
+        "tags": ["Cinemas"],
+        "summary": "Get seat layout for a screen (Admin)",
+        "description": "Retrieve screen metadata and its ordered seat layout.",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "UUID identifier",
+              "example": "550e8400-e29b-41d4-a716-446655440000"
+            },
+            "required": true,
+            "description": "UUID identifier",
+            "name": "screenId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Screen metadata and ordered seat layout.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreenSeatsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid screenId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin role required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Screen not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
       "put": {
         "operationId": "replaceScreenSeats",
         "tags": ["Cinemas"],
         "summary": "Configure seat layout for a screen (Admin)",
-        "description": "Replace or update the seat map layout of a screen.",
+        "description": "Replace or update the seat map layout of a screen, optionally updating rowCount in the same transaction.",
         "security": [
           {
             "BearerAuth": []
@@ -4823,6 +5063,16 @@
           },
           "404": {
             "description": "Screen not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Cannot replace seats that are already referenced by bookings.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6335,7 +6585,7 @@
         "operationId": "listBookings",
         "tags": ["Bookings"],
         "summary": "List bookings (Customer history or Staff/Manager/Admin scoped)",
-        "description": "Customers receive only their own bookings; staff/manager receive bookings for their assigned cinema.",
+        "description": "Customers receive only their own bookings; staff/manager receive bookings for their assigned cinema. Each booking includes its embedded showtime summary (movieTitle, cinemaName, screenName, format, startsAt, endsAt).",
         "security": [
           {
             "BearerAuth": []
@@ -6467,7 +6717,7 @@
         "operationId": "lookupPublicBooking",
         "tags": ["Bookings"],
         "summary": "Look up booking with masked PII and gated QR access (Guest)",
-        "description": "Look up a booking by bookingCode with always-masked customer PII. Passing bookingCode alone returns canManage: false with ticketQrCode: null for every seat. Supplying a valid guestManageToken (checkout session token or unexpired confirmation email token for a guest booking) returns canManage: true and reveals opaque per-seat ticketQrCode values only when the booking and seat status are confirmed. Invalid/expired tokens or tokens supplied for member-owned bookings return 404.",
+        "description": "Look up a booking by bookingCode with always-masked customer PII and embedded showtime summary (movieTitle, cinemaName, screenName, format, startsAt, endsAt). Passing bookingCode alone returns canManage: false with ticketQrCode: null for every seat. Supplying a valid guestManageToken (checkout session token or unexpired confirmation email token for a guest booking) returns canManage: true and reveals opaque per-seat ticketQrCode values only when the booking and seat status are confirmed. Invalid/expired tokens or tokens supplied for member-owned bookings return 404.",
         "security": [],
         "requestBody": {
           "required": true,
@@ -6528,7 +6778,7 @@
         "operationId": "getBookingByCode",
         "tags": ["Bookings"],
         "summary": "Get booking details by code (Owner or Scoped Ops)",
-        "description": "Retrieve full booking details; returns 404 when accessed by a non-owner to prevent IDOR.",
+        "description": "Retrieve full booking details including its embedded showtime summary (movieTitle, cinemaName, screenName, format, startsAt, endsAt); returns 404 when accessed by a non-owner to prevent IDOR.",
         "security": [
           {
             "BearerAuth": []
@@ -6895,7 +7145,7 @@
         "operationId": "getOccupancyReport",
         "tags": ["Reports"],
         "summary": "Get showtime seat occupancy report (Manager/Admin)",
-        "description": "Compute seat occupancy rates across showtimes within the requested date range.",
+        "description": "Compute capacity-weighted seat occupancy rates across eligible showtimes (on_sale, started, completed), including zero-ticket showtimes, within the requested Vietnam date range.",
         "security": [
           {
             "BearerAuth": []
@@ -6948,19 +7198,6 @@
             "required": false,
             "description": "UUID identifier",
             "name": "movieId",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "enum": ["day", "month", "cinema", "movie"],
-              "default": "day",
-              "description": "Aggregation dimension for revenue report",
-              "example": "day"
-            },
-            "required": false,
-            "description": "Aggregation dimension for revenue report",
-            "name": "groupBy",
             "in": "query"
           }
         ],

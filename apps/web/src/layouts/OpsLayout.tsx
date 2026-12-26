@@ -46,9 +46,9 @@ export function Component() {
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
-      <header className="sticky top-0 z-30 border-b bg-background px-4 py-3 sm:px-6">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+      <header className="sticky top-0 z-30 border-b border-purple-100 bg-[#f8f3fd] bg-[url(/header-bg.webp)] bg-cover bg-center">
+        <div className="mx-auto flex h-16 w-full items-center justify-between gap-3 px-4 md:h-20 md:max-w-[90%] md:px-6">
+          <div className="flex min-w-0 items-center gap-3">
             <Button
               type="button"
               variant="ghost"
@@ -60,18 +60,27 @@ export function Component() {
             >
               {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
             </Button>
-            <Link to={opsHome} className="text-base font-semibold">
-              Aura Cinema Ops
+            <Link to={opsHome} className="shrink-0">
+              <img
+                src="/logo.webp"
+                alt="Aura Cinema — vận hành rạp"
+                width={112}
+                height={56}
+                className="h-12 w-auto md:h-16"
+              />
             </Link>
+            <span className="hidden border-l border-purple-200 pl-4 text-xs font-semibold tracking-widest text-brand-dark lg:block">
+              VẬN HÀNH RẠP
+            </span>
             {user && (
-              <span className="rounded bg-muted px-2 py-0.5 text-xs font-medium uppercase">
+              <span className="hidden rounded bg-muted px-2 py-0.5 text-xs font-medium uppercase xl:inline">
                 {user.role}
               </span>
             )}
             <span
               data-testid="ops-scope-badge"
               className={cn(
-                'hidden rounded-full px-2.5 py-0.5 text-xs font-medium sm:inline-flex',
+                'hidden rounded-full px-2.5 py-0.5 text-xs font-medium lg:inline-flex',
                 scope.kind === 'chain'
                   ? 'bg-primary/10 text-primary'
                   : 'bg-secondary text-secondary-foreground',
@@ -88,13 +97,29 @@ export function Component() {
               Trang khách
             </Link>
             {user && (
-              <span className="hidden text-sm text-muted-foreground md:inline">
-                {user.fullName}
-              </span>
+              <details className="relative">
+                <summary className="max-w-40 cursor-pointer truncate rounded-md border border-input bg-white/70 px-3 py-2 text-sm font-medium sm:max-w-56">
+                  {user.fullName} ▾
+                </summary>
+                <div className="absolute right-0 mt-2 w-56 rounded-xl border bg-card p-3 shadow-lg">
+                  <p className="mb-2 text-xs text-muted-foreground">{scope.label}</p>
+                  <Link
+                    className="block rounded-md px-3 py-2 text-sm hover:bg-muted"
+                    to="/account/profile"
+                  >
+                    Tài khoản
+                  </Link>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="w-full justify-start"
+                    onClick={() => void logout()}
+                  >
+                    Đăng xuất
+                  </Button>
+                </div>
+              </details>
             )}
-            <Button variant="outline" size="sm" onClick={() => void logout()}>
-              Đăng xuất
-            </Button>
           </div>
         </div>
         {mobileMenuOpen && (
@@ -105,7 +130,7 @@ export function Component() {
         )}
       </header>
 
-      <div className="mx-auto grid w-full max-w-7xl flex-1 gap-6 px-4 py-6 sm:px-6 md:grid-cols-[230px_minmax(0,1fr)]">
+      <div className="mx-auto grid w-full flex-1 gap-6 px-4 py-6 md:max-w-[90%] md:grid-cols-[180px_minmax(0,1fr)] md:px-6 lg:grid-cols-[210px_minmax(0,1fr)]">
         <aside className="hidden border-r pr-4 md:block">{navContent}</aside>
         <main className="min-w-0">
           <Outlet />

@@ -90,10 +90,16 @@ export interface GuestBookingResponse {
   totalAmountVnd: number;
   createdAt?: string;
   showtime?: {
+    id?: string;
+    movieId?: string;
     movieTitle?: string;
+    cinemaId?: string;
     cinemaName?: string;
+    screenId?: string;
     screenName?: string;
+    format?: string;
     startsAt?: string;
+    endsAt?: string;
   };
 }
 
@@ -163,6 +169,7 @@ export function toCatalogMovie(raw: Record<string, unknown>): CatalogMovie {
     director: typeof raw.director === 'string' ? raw.director : null,
     castMembers: typeof raw.castMembers === 'string' ? raw.castMembers : null,
     posterUrl: typeof raw.posterUrl === 'string' ? raw.posterUrl : null,
+    trailerUrl: typeof raw.trailerUrl === 'string' ? raw.trailerUrl : null,
     status: statusRaw,
     genres: Array.isArray(raw.genres) ? (raw.genres as Array<{ id: string; name: string }>) : [],
   };
