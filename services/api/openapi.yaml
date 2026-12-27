@@ -2138,8 +2138,8 @@ paths:
       operationId: listBookings
       tags:
         - Bookings
-      summary: List bookings (Customer history or Staff/Manager/Admin scoped)
-      description: Customers receive only their own bookings; staff/manager receive bookings for their assigned cinema. Each booking includes its embedded showtime summary (movieTitle, cinemaName, screenName, format, startsAt, endsAt).
+      summary: List bookings (Own history for Customer/Staff, Manager/Admin scoped)
+      description: Customers and staff receive only their own bookings; managers receive bookings for their assigned cinema; admins may view across cinemas or filter by cinemaId. Each booking includes its embedded showtime summary (movieTitle, cinemaName, screenName, format, startsAt, endsAt).
       security:
         - BearerAuth: []
       parameters:
@@ -2274,8 +2274,8 @@ paths:
       operationId: getBookingByCode
       tags:
         - Bookings
-      summary: Get booking details by code (Owner or Scoped Ops)
-      description: Retrieve full booking details including its embedded showtime summary (movieTitle, cinemaName, screenName, format, startsAt, endsAt); returns 404 when accessed by a non-owner to prevent IDOR.
+      summary: Get booking details by code (Owner or Manager/Admin scoped)
+      description: Retrieve full booking details including its embedded showtime summary (movieTitle, cinemaName, screenName, format, startsAt, endsAt). Customers and staff can only access their own bookings; managers are scoped to their assigned cinema. Returns 404 when accessed by a non-owner or outside scope to prevent IDOR.
       security:
         - BearerAuth: []
       parameters:
