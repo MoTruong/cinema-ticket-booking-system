@@ -14,7 +14,7 @@ flowchart LR
   API["services/api (@ctbs/api)\nExpress 5 · Port 3000\nCore API + SSR /share + /docs"]
   PAY["services/payment (@ctbs/payment)\nExpress 5 · Port 3001\nMock Gateway + Webhook Outbox"]
   NOTI["services/notification (@ctbs/notification)\nExpress 5 · Port 3002\nEmail Templates + QR PNG"]
-  SMTP["Mailpit / SMTP Sandbox\n(1025 / 8025)"]
+  SMTP["Mailpit / SMTP / Mailtrap Sandbox\n(SMTP 1025 / HTTPS 443)"]
 
   DB_API[("PostgreSQL 17\ncinema_api (19 bảng)")]
   DB_PAY[("PostgreSQL 17\ncinema_payment (2 bảng)")]
@@ -26,7 +26,7 @@ flowchart LR
   API -- "POST/GET /payments/sessions\nX-API-Key + Idempotency-Key" --> PAY
   PAY -- "POST /api/v1/internal/webhooks/payment\nHMAC-SHA256 + Timestamp + Event ID" --> API
   API -- "POST /api/v1/notifications/send\nEd25519 JWT (<= 60s)" --> NOTI
-  NOTI -- "SMTP" --> SMTP
+  NOTI -- "SMTP / Mailtrap HTTPS (443)" --> SMTP
 
   API --> DB_API
   PAY --> DB_PAY
@@ -84,7 +84,7 @@ Tổng hợp đặc tả `packages/shared/openapi.json`: **37 paths / 51 operati
 | `POST`   | `/api/v1/pricing-rules`                    | Showtimes | Bearer (`admin`)                     | `createPricingRule`         | Đã triển khai         | `routes/admin-catalog.ts`                                              |
 | `GET`    | `/api/v1/concessions`                      | Showtimes | Public                               | `listConcessions`           | Đã triển khai         | `routes/showtimes.ts`                                                  |
 | `POST`   | `/api/v1/concessions`                      | Showtimes | Bearer (`admin`)                     | `createConcession`          | Đã triển khai         | `routes/admin-catalog.ts`                                              |
-| `GET`    | `/api/v1/showtimes`                        | Showtimes | Public                               | `listShowtimes`             | Đã triển khai         | Lọc ngày VN + `minPriceVnd`                                            |
+| `GET`    | `/api/v1/showtimes`                        | Showtimes | Public                               | `listShowtimes`             | Đã triển khai         | Lọc ngày VN + `upcomingOnly` (PR #76); response kèm `minPriceVnd`      |
 | `POST`   | `/api/v1/showtimes`                        | Showtimes | Bearer (`manager`/`admin`)           | `createShowtime`            | Đã triển khai         | `scopeToCinema`, chống trùng lịch                                      |
 | `GET`    | `/api/v1/showtimes/{showtimeId}`           | Showtimes | Public                               | `getShowtimeById`           | Đã triển khai         | `routes/showtimes.ts`                                                  |
 | `GET`    | `/api/v1/showtimes/{showtimeId}/seats`     | Showtimes | Public                               | `getShowtimeSeatMap`        | Đã triển khai         | `no-store`                                                             |
@@ -93,9 +93,9 @@ Tổng hợp đặc tả `packages/shared/openapi.json`: **37 paths / 51 operati
 | `POST`   | `/api/v1/seat-holds`                       | Bookings  | Public / optional Bearer             | `holdSeats`                 | Đã triển khai         | Rate limit + chống giữ ghế ảo                                          |
 | `DELETE` | `/api/v1/seat-holds/{holdToken}`           | Bookings  | Public                               | `releaseSeatHolds`          | Đã triển khai         | `routes/seat-holds.ts`                                                 |
 | `POST`   | `/api/v1/bookings`                         | Bookings  | Public / optional Bearer             | `createBooking`             | Đã triển khai         | Kèm `showtime` summary (S3-16)                                         |
-| `GET`    | `/api/v1/bookings`                         | Bookings  | Bearer                               | `listBookings`              | Đã triển khai         | Batched `showtime` summary (S3-16)                                     |
+| `GET`    | `/api/v1/bookings`                         | Bookings  | Bearer                               | `listBookings`              | Đã triển khai         | Batched `showtime` summary (S3-16); `customer`/`staff` đơn cá nhân, `manager` theo rạp (PR #83) |
 | `POST`   | `/api/v1/bookings/lookup`                  | Bookings  | Public                               | `lookupPublicBooking`       | Đã triển khai         | Che PII, QR theo `canManage` (S3-11), `showtime` (S3-16)               |
-| `GET`    | `/api/v1/bookings/{bookingCode}`           | Bookings  | Bearer                               | `getBookingByCode`          | Đã triển khai         | Anti-IDOR `404`, `showtime` (S3-16)                                    |
+| `GET`    | `/api/v1/bookings/{bookingCode}`           | Bookings  | Bearer                               | `getBookingByCode`          | Đã triển khai         | Anti-IDOR `404`, `showtime` (S3-16); `customer`/`staff` đơn cá nhân, `manager` theo rạp (PR #83) |
 | `POST`   | `/api/v1/bookings/{bookingCode}/cancel`    | Bookings  | Optional Bearer / `guestManageToken` | `cancelBooking`             | Đã triển khai         | Hủy trước 2 giờ, chưa soát                                             |
 | `POST`   | `/api/v1/tickets/check-in`                 | Bookings  | Bearer (`staff`/`manager`/`admin`)   | `checkInTicket`             | Đã triển khai         | Giao dịch soát 1 lần (S3-06)                                           |
 | `POST`   | `/api/v1/internal/webhooks/payment`        | Webhooks  | HMAC-SHA256                          | `receivePaymentWebhook`     | Đã triển khai         | Raw-body HMAC + replay store                                           |
@@ -112,7 +112,7 @@ Tổng hợp đặc tả `packages/shared/openapi.json`: **37 paths / 51 operati
 | `@ctbs/payment`      | `POST /payments/sessions`                                         | `services/payment/openapi.yaml`      | Đã triển khai | `X-API-Key` + `Idempotency-Key`                    |
 | `@ctbs/payment`      | `GET /payments/sessions/:id`                                      | `services/payment/openapi.yaml`      | Đã triển khai | `X-API-Key`                                        |
 | `@ctbs/payment`      | `POST /payments/sessions/:id/checkout`                            | `services/payment/openapi.yaml`      | Đã triển khai | `Bearer checkoutToken`                             |
-| `@ctbs/notification` | `GET /health`                                                     | `services/notification/openapi.yaml` | Đã triển khai | Kiểm tra PostgreSQL + SMTP                         |
+| `@ctbs/notification` | `GET /health`                                                     | `services/notification/openapi.yaml` | Đã triển khai | Kiểm tra PostgreSQL + SMTP / Mailtrap Sandbox (PR #54) |
 | `@ctbs/notification` | `POST /api/v1/notifications/send`                                 | `services/notification/openapi.yaml` | Đã triển khai | `src/app.ts`, Ed25519 `notification:send` (PR #61) |
 
 ### 2.3. Đối chiếu ERD (22 bảng / 3 CSDL cô lập)
@@ -140,7 +140,7 @@ sequenceDiagram
   participant API as Core API (@ctbs/api)
   participant PAY as Payment Service (@ctbs/payment)
   participant NOTI as Notification Service (@ctbs/notification)
-  participant SMTP as Mailpit / SMTP
+  participant SMTP as Mailpit / SMTP / Mailtrap
 
   B->>API: POST /api/v1/seat-holds
   API-->>B: 200 { holdToken, expiresAt }
@@ -155,7 +155,7 @@ sequenceDiagram
   API->>API: Confirm booking, generate opaque TKT-<32-hex> per seat + gst_v1.* (guest only)
   opt status == "processed" && transition == "confirmed"
     API->>NOTI: POST /api/v1/notifications/send (Ed25519 JWT <= 60s, X-Request-Id)
-    NOTI->>SMTP: Send HTML/text + QR PNG
+    NOTI->>SMTP: Send HTML/text + QR PNG (SMTP / Mailtrap HTTPS)
     NOTI-->>API: 200 { notificationId, status: "sent" }
   end
   API-->>PAY: 200 { received: true, eventId, status: "processed" | "duplicate" }
