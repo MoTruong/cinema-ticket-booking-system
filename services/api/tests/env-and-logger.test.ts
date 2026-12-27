@@ -43,8 +43,49 @@ describe('@ctbs/api env validation, logger & OpenAPI loader', () => {
       jsonBodyLimit: '100kb',
       rateLimitWindowMs: 900_000,
       rateLimitMax: 300,
+      authLoginRateLimitMax: 10,
       trustProxy: false,
     });
+  });
+
+  it('parseApiEnv honors AUTH_LOGIN_RATE_LIMIT_MAX only when NODE_ENV is test', () => {
+    expect(
+      parseApiEnv({ CORS_ORIGIN: 'http://localhost:5173', NODE_ENV: 'test' }).authLoginRateLimitMax,
+    ).toBe(10);
+    expect(
+      parseApiEnv({
+        CORS_ORIGIN: 'http://localhost:5173',
+        NODE_ENV: 'test',
+        AUTH_LOGIN_RATE_LIMIT_MAX: '60',
+      }).authLoginRateLimitMax,
+    ).toBe(60);
+
+    for (const nonTestEnv of ['development', 'production'] as const) {
+      expect(
+        parseApiEnv({
+          CORS_ORIGIN: 'http://localhost:5173',
+          NODE_ENV: nonTestEnv,
+          AUTH_LOGIN_RATE_LIMIT_MAX: '60',
+        }).authLoginRateLimitMax,
+      ).toBe(10);
+      expect(
+        parseApiEnv({
+          CORS_ORIGIN: 'http://localhost:5173',
+          NODE_ENV: nonTestEnv,
+          AUTH_LOGIN_RATE_LIMIT_MAX: 'not-a-number',
+        }).authLoginRateLimitMax,
+      ).toBe(10);
+    }
+
+    for (const invalidLimit of ['0', '-5', 'abc', '10.5']) {
+      expect(() =>
+        parseApiEnv({
+          CORS_ORIGIN: 'http://localhost:5173',
+          NODE_ENV: 'test',
+          AUTH_LOGIN_RATE_LIMIT_MAX: invalidLimit,
+        }),
+      ).toThrow(/AUTH_LOGIN_RATE_LIMIT_MAX/);
+    }
   });
 
   it('parseApiEnv fails fast when CORS_ORIGIN is missing or blank', () => {
