@@ -76,6 +76,7 @@ export interface GuestBookingResponse {
   maskedCustomerEmail?: string;
   maskedCustomerPhone?: string;
   confirmedAt?: string | null;
+  canManage?: boolean;
   movieTitle?: string;
   cinemaName?: string;
   roomName?: string;
