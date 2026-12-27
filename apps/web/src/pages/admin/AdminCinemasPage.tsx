@@ -117,8 +117,8 @@ function CreateCinemaDialog({ open, onClose }: { open: boolean; onClose: () => v
   const wards = useQuery({
     queryKey: ['vn-wards', provinceCode],
     queryFn: async () =>
-      (await fetchUnits<{ wards: AdminUnit[] }>(`/p/${provinceCode}?depth=2`)).wards.sort(
-        (a, b) => a.name.localeCompare(b.name, 'vi'),
+      (await fetchUnits<{ wards: AdminUnit[] }>(`/p/${provinceCode}?depth=2`)).wards.sort((a, b) =>
+        a.name.localeCompare(b.name, 'vi'),
       ),
     staleTime: Infinity,
     enabled: open && provinceCode !== '',
