@@ -115,12 +115,7 @@ export const routes: RouteObject[] = [
           },
           {
             path: 'bookings',
-            lazy: async () => ({
-              Component: createPlaceholderComponent(
-                'Quản lý đặt chỗ (Manager)',
-                'Màn hình quản lý đặt chỗ cụm rạp (Sprint 3).',
-              ),
-            }),
+            lazy: () => import('@/pages/manager/BookingsPage'),
           },
           {
             path: 'reports',
@@ -172,12 +167,7 @@ export const routes: RouteObject[] = [
           },
           {
             path: 'bookings',
-            lazy: async () => ({
-              Component: createPlaceholderComponent(
-                'Quản lý đặt chỗ (Admin)',
-                'Quản lý đặt chỗ toàn hệ thống (Sprint 3).',
-              ),
-            }),
+            lazy: () => import('@/pages/manager/BookingsPage'),
           },
           {
             path: 'users',
