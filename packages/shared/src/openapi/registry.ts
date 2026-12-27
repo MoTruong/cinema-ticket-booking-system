@@ -1086,9 +1086,9 @@ export function createOpenApiRegistry(): OpenAPIRegistry {
     path: '/api/v1/bookings',
     operationId: 'listBookings',
     tags: ['Bookings'],
-    summary: 'List bookings (Customer history or Staff/Manager/Admin scoped)',
+    summary: 'List bookings (Own history for Customer/Staff, Manager/Admin scoped)',
     description:
-      'Customers receive only their own bookings; staff/manager receive bookings for their assigned cinema. Each booking includes its embedded showtime summary (movieTitle, cinemaName, screenName, format, startsAt, endsAt).',
+      'Customers and staff receive only their own bookings; managers receive bookings for their assigned cinema; admins may view across cinemas or filter by cinemaId. Each booking includes its embedded showtime summary (movieTitle, cinemaName, screenName, format, startsAt, endsAt).',
     security: BEARER_SECURITY,
     request: {
       query: BookingListQuerySchema,
@@ -1132,9 +1132,9 @@ export function createOpenApiRegistry(): OpenAPIRegistry {
     path: '/api/v1/bookings/{bookingCode}',
     operationId: 'getBookingByCode',
     tags: ['Bookings'],
-    summary: 'Get booking details by code (Owner or Scoped Ops)',
+    summary: 'Get booking details by code (Owner or Manager/Admin scoped)',
     description:
-      'Retrieve full booking details including its embedded showtime summary (movieTitle, cinemaName, screenName, format, startsAt, endsAt); returns 404 when accessed by a non-owner to prevent IDOR.',
+      'Retrieve full booking details including its embedded showtime summary (movieTitle, cinemaName, screenName, format, startsAt, endsAt). Customers and staff can only access their own bookings; managers are scoped to their assigned cinema. Returns 404 when accessed by a non-owner or outside scope to prevent IDOR.',
     security: BEARER_SECURITY,
     request: {
       params: z.object({ bookingCode: BookingCodeSchema }),

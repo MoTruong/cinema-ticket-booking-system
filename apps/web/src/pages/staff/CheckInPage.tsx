@@ -1,5 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useEffect, useRef, useState } from 'react';
+import { useForm } from 'react-hook-form';
 import { Link, useSearchParams } from 'react-router';
+import { z } from 'zod';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -32,6 +35,9 @@ const ERROR_MESSAGES: Record<string, string> = {
   RATE_LIMIT_EXCEEDED: 'Thao tác quá nhanh, vui lòng thử lại sau.',
 };
 
+const scanSchema = z.object({ code: z.string().trim().min(1, 'Vui lòng nhập mã vé') });
+type ScanValues = z.infer<typeof scanSchema>;
+
 const SELECT_CLASS =
   'border-input bg-card focus-visible:ring-ring h-10 rounded-md border px-3 text-sm focus-visible:ring-2 focus-visible:outline-none';
 
@@ -52,9 +58,11 @@ export function Component() {
   const [today = vnDateKey(new Date()), tomorrow = today] = nextVnDates(2);
   const [finding, setFinding] = useState(false);
   const [findMessage, setFindMessage] = useState('');
-  const [code, setCode] = useState('');
+  const { register, handleSubmit, setValue, setFocus, watch } = useForm<ScanValues>({
+    resolver: zodResolver(scanSchema),
+    defaultValues: { code: '' },
+  });
   const [result, setResult] = useState<ScanResult | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
   const submitting = useRef(false);
 
   function choose(next: Record<string, string>) {
@@ -70,12 +78,12 @@ export function Component() {
       return updated;
     });
     setResult(null);
-    setCode('');
+    setValue('code', '');
   }
 
   useEffect(() => {
-    inputRef.current?.focus();
-  }, [activeShowtimeId]);
+    if (activeShowtimeId) setFocus('code');
+  }, [activeShowtimeId, setFocus]);
 
   async function findNext() {
     setFinding(true);
@@ -93,10 +101,8 @@ export function Component() {
     }
   }
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    const ticketQrCode = code.trim();
-    if (!activeShowtimeId || !ticketQrCode || submitting.current) return;
+  const submit = handleSubmit(async ({ code: ticketQrCode }) => {
+    if (!activeShowtimeId || submitting.current) return;
     submitting.current = true;
     try {
       const ticket = await checkIn.mutateAsync({ showtimeId: activeShowtimeId, ticketQrCode });
@@ -109,10 +115,10 @@ export function Component() {
       setResult({ kind: 'error', message });
     } finally {
       submitting.current = false;
-      setCode('');
-      inputRef.current?.focus();
+      setValue('code', '');
+      setFocus('code');
     }
-  }
+  });
 
   return (
     <div className="space-y-6">
@@ -289,15 +295,14 @@ export function Component() {
                 </div>
                 <div className="space-y-4 p-5">
                   <form
+                    noValidate
                     onSubmit={(event) => void submit(event)}
                     className="flex flex-col gap-3 sm:flex-row sm:items-end"
                   >
                     <label className="flex min-w-0 flex-1 flex-col gap-2 text-sm font-medium">
                       Mã vé
                       <Input
-                        ref={inputRef}
-                        value={code}
-                        onChange={(event) => setCode(event.target.value)}
+                        {...register('code')}
                         autoComplete="off"
                         spellCheck={false}
                         placeholder="Quét hoặc nhập mã vé"
@@ -308,7 +313,7 @@ export function Component() {
                     <Button
                       type="submit"
                       className="h-12 px-6"
-                      disabled={!code.trim() || checkIn.isPending}
+                      disabled={!watch('code').trim() || checkIn.isPending}
                     >
                       <TicketCheck className="size-4" aria-hidden />
                       {checkIn.isPending ? 'Đang soát…' : 'Soát vé'}

@@ -17,6 +17,10 @@ import {
 import type { AuthRepository } from '../auth/repository.js';
 import { createAuthService } from '../auth/service.js';
 import { AuthError } from '../auth/types.js';
+import {
+  DEFAULT_AUTH_LOGIN_RATE_LIMIT_MAX,
+  DEFAULT_AUTH_LOGIN_RATE_LIMIT_WINDOW_MS,
+} from '../config/env.js';
 import { AppError, getRequestId } from '../lib/errors.js';
 import type { NotificationClient } from '../lib/notification-client.js';
 import { createRouteRateLimiter } from '../lib/security.js';
@@ -52,7 +56,10 @@ export interface CreateAuthRouterOptions {
 const DEFAULT_RATE_LIMITS: Required<AuthRateLimitConfig> = {
   register: { windowMs: 15 * 60 * 1000, max: 10 },
   verifyEmail: { windowMs: 15 * 60 * 1000, max: 20 },
-  login: { windowMs: 15 * 60 * 1000, max: 10 },
+  login: {
+    windowMs: DEFAULT_AUTH_LOGIN_RATE_LIMIT_WINDOW_MS,
+    max: DEFAULT_AUTH_LOGIN_RATE_LIMIT_MAX,
+  },
   refresh: { windowMs: 15 * 60 * 1000, max: 60 },
   forgotPassword: { windowMs: 15 * 60 * 1000, max: 5 },
   resetPassword: { windowMs: 15 * 60 * 1000, max: 10 },

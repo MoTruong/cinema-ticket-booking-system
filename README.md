@@ -84,7 +84,8 @@ npm audit --audit-level=high --include=dev
   `npm run generate:openapi`, kiểm tra `git diff --exit-code` để đảm bảo không
   lệch hợp đồng, sau đó chạy `npm run lint:openapi` trên cả bốn đặc tả trong
   `redocly.yaml`.
-- **API Integration Tests (PostgreSQL 17):** Job riêng `api-integration` khởi chạy service container `postgres:17`, tạo database kiểm thử `cinema_api_test`, chạy migration/seed và thực thi toàn bộ 5 suite Supertest DB (`services/api/tests/*.db.test.ts`), đồng thời kiểm tra không có test nào bị skip.
+- **API Integration Tests (PostgreSQL 17):** Job riêng `api-integration` khởi chạy service container `postgres:17`, tạo database kiểm thử `cinema_api_test`, chạy migration/seed và thực thi toàn bộ 9 suite Supertest DB (`services/api/tests/*.db.test.ts`), đồng thời kiểm tra không có test nào bị skip.
+- **E2E Tests (Docker Compose + Playwright):** Job `e2e` sinh `.env.e2e` cô lập, xác thực cấu hình Compose, khởi động 3 init jobs + 6 services, chạy Playwright (`npm run test:e2e`), che thông tin nhạy cảm trong log và upload artifact `playwright-e2e-artifacts`.
 - **Security audit** kiểm tra dependencies của cả monorepo, bao gồm dev
   dependencies. Job thất bại khi có lỗ hổng high/critical hoặc khi npm không thể
   hoàn tất audit. Xem log để phân biệt cảnh báo bảo mật với lỗi registry.
@@ -124,7 +125,28 @@ Xem chi tiết tại [CONTRIBUTING.md](./CONTRIBUTING.md) và các ràng buộc 
 
 ## Triển khai Cloud (Đã chốt)
 
-Nhóm chốt triển khai **Vercel** cho Front-end SPA (`apps/web`) và **Render** cho 3 dịch vụ Back-end (`services/api`, `services/payment`, `services/notification`) cùng **PostgreSQL 17** quản lý tập trung. Xem chi tiết quyết định kiến trúc và cấu hình Branch Protection tại [docs/deployment-cloud-architecture.md](./docs/deployment-cloud-architecture.md).
+Nhóm chốt triển khai **Vercel** cho Front-end SPA (`apps/web`) và **Render** cho 3 dịch vụ Back-end (`services/api`, `services/payment`, `services/notification`) cùng **PostgreSQL 17** quản lý tập trung. Xem chi tiết kiến trúc, cấu hình biến môi trường, xác minh và quy trình khôi phục tại [docs/deployment-cloud-architecture.md](./docs/deployment-cloud-architecture.md).
+
+| Thành phần                   | URL công khai                                        | Ghi chú                                                  |
+| ---------------------------- | ---------------------------------------------------- | -------------------------------------------------------- |
+| **Front-end SPA (Vercel)**   | https://cinema-ticket-booking-system-woad.vercel.app | React 19 SPA, rewrite `/api/*` và `/share/*` sang Render |
+| **Core API (Render)**        | https://ctbs-api-wqis.onrender.com                   | Health check: `GET /health`                              |
+| **Payment Service (Render)** | https://ctbs-payment-wqis.onrender.com               | Health check: `GET /health`                              |
+| **Notification (Render)**    | https://ctbs-notification-wqis.onrender.com          | Health check: `GET /health`                              |
+| **Swagger UI (OpenAPI 3.1)** | https://ctbs-api-wqis.onrender.com/docs/             | Tài liệu REST API tương tác                              |
+
+> **Trạng thái kiểm tra Cloud gần nhất (27/12/2026):** Vercel SPA đang phục vụ bản build từ commit `84f5255` (các commit mới hơn trên `main` gặp `TEAM_ACCESS_REQUIRED` trên Vercel Hobby); cả 3 dịch vụ Render đang trả `502 Bad Gateway` (`x-render-routing: no-deploy`) nên cần redeploy đồng bộ lên commit `629f47c`. Xem chi tiết tại [Biên bản nghiệm thu Sprint 3](./docs/release-acceptance.md).
+
+### Nhận email thử nghiệm trên Cloud & Local
+
+- **Local (Docker Compose):** sử dụng Mailpit tại `http://localhost:8025` (`EMAIL_TRANSPORT=smtp`, `SMTP_HOST=mailpit`, `SMTP_PORT=1025`).
+- **Cloud (Render Free):** Mailpit chỉ chạy local và Render Free chặn outbound SMTP (`25`/`465`/`587`). Trên Render, cấu hình `EMAIL_TRANSPORT=mailtrap_sandbox` (HTTPS cổng `443`) cùng `MAILTRAP_INBOX_ID`, `MAILTRAP_API_TOKEN`, `MAILTRAP_API_BASE_URL` để kiểm tra email xác thực tài khoản và vé QR.
+
+### Troubleshooting & Rollback nhanh
+
+- **Route con trên Vercel bị 404 khi F5:** kiểm tra rule fallback `/(.*) -> /index.html` trong `vercel.json` (đặt rewrite `/api/*`, `/share/*` trước rule fallback nếu dùng Option A Same-Site Proxy).
+- **Đăng nhập / API lỗi CORS hoặc cookie:** kiểm tra `CORS_ORIGIN` khớp domain Vercel, `TRUST_PROXY=1`, `AUTH_COOKIE_SECURE=true`, `AUTH_COOKIE_SAME_SITE=strict` (Option A) hoặc `none` (Option B), và `NODE_ENV=production`.
+- **Rollback:** trên Vercel dùng **Deployments → Instant Rollback** (hoặc `vercel rollback`); trên Render dùng **Events / Deploys → Rollback to this deploy** và `npm run db:rollback --workspace @ctbs/<service> -- --env production` nếu cần hoàn tác migration.
 
 ## Chạy môi trường phát triển bằng Docker Compose
 
@@ -297,11 +319,18 @@ npm run test:e2e:report
 
 ### 3. Kiểm tra log khi CI thất bại
 
-Trong GitHub Actions (`.github/workflows/ci.yml`), job `e2e` tự động upload artifact `playwright-e2e-failure` khi test thất bại, bao gồm:
+Trong GitHub Actions (`.github/workflows/ci.yml`), job `e2e` luôn (`if: ${{ always() }}`) upload artifact `playwright-e2e-artifacts`, bao gồm:
 
 - `playwright-report/`: báo cáo HTML chi tiết từng bước.
+- `test-results/junit.xml` và `test-results/e2e-metadata.txt`: kết quả JUnit XML và `commit_sha` đã kiểm thử.
 - `test-results/`: screenshot, video và Playwright trace (`retain-on-failure`).
-- `test-results/compose-e2e-ps.txt` và `test-results/compose-e2e.log`: trạng thái container và log toàn bộ các service/init job trong Docker Compose.
+- `test-results/compose-e2e-ps.txt` và `test-results/compose-e2e.log`: trạng thái container và log toàn bộ các service/init job trong Docker Compose (đã che token, JSON key nhạy cảm, HTTP header nhạy cảm và Postgres DSN).
+
+## Tài liệu nghiệm thu & Release (Sprint 3)
+
+- [Biên bản nghiệm thu Sprint 3 (`docs/release-acceptance.md`)](./docs/release-acceptance.md)
+- [Kết quả GitHub Actions CI (`docs/release-ci-results.md`)](./docs/release-ci-results.md)
+- [Tài liệu chuẩn bị dữ liệu & kịch bản quay demo (`docs/demo-preparation.md`)](./docs/demo-preparation.md)
 
 ### 4. Dọn dẹp môi trường kiểm thử an toàn
 

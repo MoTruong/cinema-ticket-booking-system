@@ -38,6 +38,7 @@ export interface ShowtimeQueryParams {
   format?: string;
   timeSlot?: string;
   status?: 'draft' | 'on_sale' | 'started' | 'completed' | 'cancelled';
+  upcomingOnly?: boolean;
   page?: number;
   limit?: number;
 }
@@ -75,6 +76,7 @@ export interface GuestBookingResponse {
   maskedCustomerEmail?: string;
   maskedCustomerPhone?: string;
   confirmedAt?: string | null;
+  canManage?: boolean;
   movieTitle?: string;
   cinemaName?: string;
   roomName?: string;
@@ -103,7 +105,7 @@ export interface GuestBookingResponse {
   };
 }
 
-function buildQueryString(params: Record<string, string | number | undefined>): string {
+function buildQueryString(params: Record<string, string | number | boolean | undefined>): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && String(value).trim() !== '') {

@@ -1,16 +1,24 @@
 import { Eye, EyeOff, Loader2 } from 'lucide-react';
-import { useId, useState, type ComponentProps, type ReactNode } from 'react';
+import {
+  useId,
+  useState,
+  type BaseSyntheticEvent,
+  type ComponentProps,
+  type ReactNode,
+} from 'react';
+import type { FieldValues, UseFormReturn } from 'react-hook-form';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 
+// shortcut: still used by UserFormDialog (#69) until it moves to react-hook-form; drop it then.
 export type FieldErrors<T> = Partial<Record<keyof T, string>>;
 
-/** Props every presentational form takes; S2-15 feeds them from react-hook-form + useMutation. */
-export interface FormProps<T> {
-  onSubmit: (values: T) => void;
+/** Props every presentational form takes; fed by `useFormMutation` (react-hook-form + zod). */
+export interface FormProps<T extends FieldValues> {
+  form: UseFormReturn<T, unknown, T>;
+  onSubmit: (e?: BaseSyntheticEvent) => void;
   isPending?: boolean;
-  errors?: FieldErrors<T>;
   /** API error not tied to one field (e.g. wrong credentials). */
   formError?: string;
 }

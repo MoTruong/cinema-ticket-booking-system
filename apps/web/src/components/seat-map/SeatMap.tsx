@@ -89,6 +89,11 @@ const LEGEND_TYPES = [
   { type: 'couple', state: 'available', label: 'Ghế đôi' },
 ] as const;
 
+const UNAVAILABLE_NOTICE: Record<Exclude<SeatStatus, 'available'>, (id: string) => string> = {
+  held: (id) => `Ghế ${id} đang được khách khác giữ. Ghế có thể trống lại sau vài phút.`,
+  sold: (id) => `Ghế ${id} đã có người mua. Vui lòng chọn ghế khác.`,
+};
+
 const NAV_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']);
 
 const seatsIn = (row: Element) => [...row.querySelectorAll<HTMLElement>('[data-seat-id]')];
@@ -129,6 +134,7 @@ function findNextSeat(grid: HTMLElement, from: HTMLElement, key: string): HTMLEl
 
 export function SeatMap({ rows, prices, selectedSeats, onToggle }: SeatMapProps) {
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const seatTypeMap = new Map<string, SeatType>();
   for (const row of rows) {
@@ -173,7 +179,14 @@ export function SeatMap({ rows, prices, selectedSeats, onToggle }: SeatMapProps)
       isSelected={selectedSeats.has(id)}
       label={`Ghế ${id}, ${SEAT_TYPE_LABELS[type]}, ${formatVnd(prices[type])}${STATUS_SUFFIX[status]}`}
       tabIndex={id === tabbableId ? 0 : -1}
-      onToggle={() => onToggle(id)}
+      onToggle={() => {
+        if (status !== 'available') {
+          setNotice(UNAVAILABLE_NOTICE[status](id));
+          return;
+        }
+        setNotice(null);
+        onToggle(id);
+      }}
     />
   );
 
@@ -199,6 +212,17 @@ export function SeatMap({ rows, prices, selectedSeats, onToggle }: SeatMapProps)
           <p className="text-sm text-purple-700">{formatVnd(total)}</p>
         </div>
       </div>
+
+      <p
+        role="status"
+        className={
+          notice
+            ? 'mb-4 rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800'
+            : 'sr-only'
+        }
+      >
+        {notice}
+      </p>
 
       {/* Screen indicator */}
       <div className="text-center mb-5">

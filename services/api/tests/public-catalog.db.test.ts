@@ -20,6 +20,9 @@ const TEST_IDS = {
   inactivePricingRule: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa07',
   inactiveConcession: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa08',
   cinemaConcession: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa09',
+  upcomingFilterScreen: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa10',
+  pastOnSaleShowtime: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11',
+  futureOnSaleShowtime: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa12',
 } as const;
 
 const UNKNOWN_UUID = '99999999-9999-4999-8999-999999999999';
@@ -46,8 +49,11 @@ describe.skipIf(!hasTestDatabase)(
           TEST_IDS.lateNightSameDayShowtime,
           TEST_IDS.earlyMorningNextVnDayShowtime,
           TEST_IDS.draftShowtime,
+          TEST_IDS.pastOnSaleShowtime,
+          TEST_IDS.futureOnSaleShowtime,
         ])
         .del();
+      await db('screens').where('id', TEST_IDS.upcomingFilterScreen).del();
       await db('pricing_rules')
         .whereIn('id', [TEST_IDS.cinemaPricingOverride, TEST_IDS.inactivePricingRule])
         .del();
@@ -65,6 +71,42 @@ describe.skipIf(!hasTestDatabase)(
         phone: '02838229999',
         is_active: false,
       });
+
+      await db('screens').insert({
+        id: TEST_IDS.upcomingFilterScreen,
+        cinema_id: TEST_IDS.inactiveCinema,
+        name: 'Phòng Test Upcoming',
+        supported_formats: ['2D'],
+        row_count: 5,
+        col_count: 8,
+        is_active: true,
+      });
+
+      const nowMs = Date.now();
+      await db('showtimes').insert([
+        {
+          id: TEST_IDS.pastOnSaleShowtime,
+          movie_id: SEED_IDS.movies.conMatThuBa,
+          cinema_id: TEST_IDS.inactiveCinema,
+          screen_id: TEST_IDS.upcomingFilterScreen,
+          format: '2D',
+          starts_at: new Date(nowMs - 3 * 60 * 60 * 1000).toISOString(),
+          ends_at: new Date(nowMs - 60 * 60 * 1000).toISOString(),
+          status: 'on_sale',
+          created_by: SEED_IDS.users.admin,
+        },
+        {
+          id: TEST_IDS.futureOnSaleShowtime,
+          movie_id: SEED_IDS.movies.meMin,
+          cinema_id: TEST_IDS.inactiveCinema,
+          screen_id: TEST_IDS.upcomingFilterScreen,
+          format: '2D',
+          starts_at: new Date(nowMs + 2 * 60 * 60 * 1000).toISOString(),
+          ends_at: new Date(nowMs + 4 * 60 * 60 * 1000).toISOString(),
+          status: 'on_sale',
+          created_by: SEED_IDS.users.admin,
+        },
+      ]);
 
       // Fixed Monday in Vietnam (2026-12-21): weekday
       await db('showtimes').insert([
@@ -184,8 +226,11 @@ describe.skipIf(!hasTestDatabase)(
             TEST_IDS.lateNightSameDayShowtime,
             TEST_IDS.earlyMorningNextVnDayShowtime,
             TEST_IDS.draftShowtime,
+            TEST_IDS.pastOnSaleShowtime,
+            TEST_IDS.futureOnSaleShowtime,
           ])
           .del();
+        await db('screens').where('id', TEST_IDS.upcomingFilterScreen).del();
         await db('pricing_rules')
           .whereIn('id', [TEST_IDS.cinemaPricingOverride, TEST_IDS.inactivePricingRule])
           .del();
@@ -378,6 +423,23 @@ describe.skipIf(!hasTestDatabase)(
       expect(detailRes.status).toBe(200);
       expect(detailRes.body.minPriceVnd).toBe(55000);
       expect(detailRes.body.movieTitle).toBe('Trại Giam Hạnh Phúc');
+
+      const upcomingRes = await request(app).get(
+        `/api/v1/showtimes?cinemaId=${TEST_IDS.inactiveCinema}&status=on_sale&upcomingOnly=true`,
+      );
+      expect(upcomingRes.status).toBe(200);
+      expect(upcomingRes.body.data.map((s: { id: string }) => s.id)).toEqual([
+        TEST_IDS.futureOnSaleShowtime,
+      ]);
+
+      const allOnSaleRes = await request(app).get(
+        `/api/v1/showtimes?cinemaId=${TEST_IDS.inactiveCinema}&status=on_sale`,
+      );
+      expect(allOnSaleRes.status).toBe(200);
+      expect(allOnSaleRes.body.data.map((s: { id: string }) => s.id)).toEqual([
+        TEST_IDS.pastOnSaleShowtime,
+        TEST_IDS.futureOnSaleShowtime,
+      ]);
     });
 
     it('lists active pricing rules and concessions scoped by optional cinemaId', async () => {

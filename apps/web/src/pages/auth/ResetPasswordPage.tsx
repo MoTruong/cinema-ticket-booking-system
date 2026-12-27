@@ -15,43 +15,34 @@ export interface ResetPasswordValues {
 }
 
 export function ResetPasswordForm({
+  form,
   onSubmit,
   isPending,
-  errors,
   formError,
 }: FormProps<ResetPasswordValues>) {
+  const { register, formState } = form;
   return (
-    <form
-      noValidate
-      onSubmit={(e) => {
-        e.preventDefault();
-        const fd = new FormData(e.currentTarget);
-        onSubmit({
-          newPassword: String(fd.get('newPassword') ?? ''),
-          confirmPassword: String(fd.get('confirmPassword') ?? ''),
-        });
-      }}
-    >
+    <form noValidate onSubmit={onSubmit}>
       <fieldset disabled={isPending} className="space-y-4">
         <FormError>{formError}</FormError>
         <TextField
           label="Mật khẩu mới"
-          name="newPassword"
           type="password"
           autoComplete="new-password"
           placeholder="Nhập mật khẩu mới"
           required
           hint="Tối thiểu 8 ký tự."
-          error={errors?.newPassword}
+          error={formState.errors.newPassword?.message}
+          {...register('newPassword')}
         />
         <TextField
           label="Nhập lại mật khẩu mới"
-          name="confirmPassword"
           type="password"
           autoComplete="new-password"
           placeholder="Nhập lại mật khẩu mới"
           required
-          error={errors?.confirmPassword}
+          error={formState.errors.confirmPassword?.message}
+          {...register('confirmPassword')}
         />
         <SubmitButton isPending={isPending} className={AUTH_SUBMIT_CLASS}>
           Đặt lại mật khẩu
@@ -114,12 +105,5 @@ export function ResetPasswordPanel() {
 
   if (!token) return <ResetPasswordResult ok={false} />;
   if (done) return <ResetPasswordResult ok />;
-  return (
-    <ResetPasswordForm
-      onSubmit={(values) => void form.submit(values)}
-      isPending={form.isPending}
-      errors={form.errors}
-      formError={form.formError}
-    />
-  );
+  return <ResetPasswordForm {...form} />;
 }

@@ -132,18 +132,22 @@ describe('@ctbs/api Auth & Profile HTTP integration (Supertest + Ed25519 Notific
   });
 
   function buildTestContext(options?: {
+    envOverrides?: Record<string, string>;
+    directEnvPatch?: Partial<ReturnType<typeof parseApiEnv>>;
     authOverrides?: Record<string, string>;
     rateLimits?: AuthRateLimitConfig;
     now?: () => Date;
   }) {
-    const env = parseApiEnv({
+    const parsedEnv = parseApiEnv({
       NODE_ENV: 'test',
       LOG_LEVEL: 'silent',
       CORS_ORIGIN: ALLOWED_ORIGIN,
       RATE_LIMIT_WINDOW_MS: '60000',
       RATE_LIMIT_MAX: '500',
       TRUST_PROXY: 'false',
+      ...options?.envOverrides,
     });
+    const env = options?.directEnvPatch ? { ...parsedEnv, ...options.directEnvPatch } : parsedEnv;
 
     const authConfig: AuthConfig = loadAuthConfig({
       NODE_ENV: 'test',
@@ -825,5 +829,75 @@ describe('@ctbs/api Auth & Profile HTTP integration (Supertest + Ed25519 Notific
     expect(limitedForgot.status).toBe(429);
     expect(limitedForgot.headers['cache-control']).toBe('no-store');
     expect(limitedForgot.body.error.code).toBe('RATE_LIMIT_EXCEEDED');
+  });
+
+  it('defaults /auth/login rate limit to 10 and ignores AUTH_LOGIN_RATE_LIMIT_MAX outside test env', async () => {
+    const scenarios = [
+      {
+        label: 'default test env',
+        envOverrides: { NODE_ENV: 'test' },
+      },
+      {
+        label: 'development env with override=60',
+        envOverrides: { NODE_ENV: 'development', AUTH_LOGIN_RATE_LIMIT_MAX: '60' },
+      },
+      {
+        label: 'production env with override=60',
+        envOverrides: { NODE_ENV: 'production', AUTH_LOGIN_RATE_LIMIT_MAX: '60' },
+      },
+      {
+        label: 'production env even if direct ApiEnv bypasses parseApiEnv',
+        envOverrides: { NODE_ENV: 'production' },
+        directEnvPatch: { authLoginRateLimitMax: 60 },
+      },
+    ];
+
+    for (const scenario of scenarios) {
+      const { app } = buildTestContext({
+        envOverrides: scenario.envOverrides,
+        directEnvPatch: scenario.directEnvPatch,
+      });
+
+      for (let i = 0; i < 10; i += 1) {
+        const res = await request(app).post('/api/v1/auth/login').send({
+          email: 'customer@example.com',
+          password: 'wrong',
+        });
+        expect(res.status, `${scenario.label} request ${i + 1}`).toBe(401);
+      }
+
+      const limited = await request(app).post('/api/v1/auth/login').send({
+        email: 'customer@example.com',
+        password: 'wrong',
+      });
+      expect(limited.status, `${scenario.label} request 11`).toBe(429);
+      expect(limited.headers['cache-control']).toBe('no-store');
+      expect(limited.body.error.code).toBe('RATE_LIMIT_EXCEEDED');
+    }
+  });
+
+  it('honors AUTH_LOGIN_RATE_LIMIT_MAX on /auth/login when NODE_ENV is test', async () => {
+    const { app } = buildTestContext({
+      envOverrides: {
+        NODE_ENV: 'test',
+        AUTH_LOGIN_RATE_LIMIT_MAX: '12',
+      },
+    });
+
+    for (let i = 0; i < 12; i += 1) {
+      const res = await request(app).post('/api/v1/auth/login').send({
+        email: 'customer@example.com',
+        password: 'wrong',
+      });
+      expect(res.status, `request ${i + 1}`).toBe(401);
+    }
+
+    const limited = await request(app).post('/api/v1/auth/login').send({
+      email: 'customer@example.com',
+      password: 'wrong',
+    });
+    expect(limited.status).toBe(429);
+    expect(limited.headers['cache-control']).toBe('no-store');
+    expect(limited.body.error.code).toBe('RATE_LIMIT_EXCEEDED');
   });
 });

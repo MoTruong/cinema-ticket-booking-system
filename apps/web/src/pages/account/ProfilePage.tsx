@@ -45,28 +45,19 @@ function SavedNote({ show, children }: { show?: boolean; children: string }) {
 export function ProfileForm({
   user,
   isSaved,
+  form,
   onSubmit,
   isPending,
-  errors,
   formError,
 }: FormProps<ProfileValues> & { user: ProfileUser; isSaved?: boolean }) {
+  const { register, formState } = form;
   return (
     <Card>
       <CardHeader>
         <CardTitle>Thông tin cá nhân</CardTitle>
       </CardHeader>
       <CardContent>
-        <form
-          noValidate
-          onSubmit={(e) => {
-            e.preventDefault();
-            const fd = new FormData(e.currentTarget);
-            onSubmit({
-              fullName: String(fd.get('fullName') ?? ''),
-              phone: String(fd.get('phone') ?? '') || undefined,
-            });
-          }}
-        >
+        <form noValidate onSubmit={onSubmit}>
           <fieldset disabled={isPending} className="space-y-4">
             <FormError>{formError}</FormError>
             <div className="space-y-1.5">
@@ -78,20 +69,18 @@ export function ProfileForm({
             <div className="grid gap-4 sm:grid-cols-2">
               <TextField
                 label="Họ và tên"
-                name="fullName"
                 autoComplete="name"
                 required
-                defaultValue={user.fullName}
-                error={errors?.fullName}
+                error={formState.errors.fullName?.message}
+                {...register('fullName')}
               />
               <TextField
                 label="Số điện thoại"
-                name="phone"
                 type="tel"
                 autoComplete="tel"
                 inputMode="tel"
-                defaultValue={user.phone ?? ''}
-                error={errors?.phone}
+                error={formState.errors.phone?.message}
+                {...register('phone')}
               />
             </div>
             <div className="flex flex-wrap items-center gap-3">
@@ -107,56 +96,46 @@ export function ProfileForm({
 
 export function ChangePasswordForm({
   isSaved,
+  form,
   onSubmit,
   isPending,
-  errors,
   formError,
 }: FormProps<ChangePasswordValues> & { isSaved?: boolean }) {
+  const { register, formState } = form;
   return (
     <Card>
       <CardHeader>
         <CardTitle>Đổi mật khẩu</CardTitle>
       </CardHeader>
       <CardContent>
-        <form
-          noValidate
-          onSubmit={(e) => {
-            e.preventDefault();
-            const fd = new FormData(e.currentTarget);
-            onSubmit({
-              currentPassword: String(fd.get('currentPassword') ?? ''),
-              newPassword: String(fd.get('newPassword') ?? ''),
-              confirmPassword: String(fd.get('confirmPassword') ?? ''),
-            });
-          }}
-        >
+        <form noValidate onSubmit={onSubmit}>
           <fieldset disabled={isPending} className="space-y-4">
             <FormError>{formError}</FormError>
             <TextField
               label="Mật khẩu hiện tại"
-              name="currentPassword"
               type="password"
               autoComplete="current-password"
               required
-              error={errors?.currentPassword}
+              error={formState.errors.currentPassword?.message}
+              {...register('currentPassword')}
             />
             <div className="grid gap-4 sm:grid-cols-2">
               <TextField
                 label="Mật khẩu mới"
-                name="newPassword"
                 type="password"
                 autoComplete="new-password"
                 required
                 hint="Tối thiểu 8 ký tự."
-                error={errors?.newPassword}
+                error={formState.errors.newPassword?.message}
+                {...register('newPassword')}
               />
               <TextField
                 label="Nhập lại mật khẩu mới"
-                name="confirmPassword"
                 type="password"
                 autoComplete="new-password"
                 required
-                error={errors?.confirmPassword}
+                error={formState.errors.confirmPassword?.message}
+                {...register('confirmPassword')}
               />
             </div>
             <div className="flex flex-wrap items-center gap-3">
@@ -196,12 +175,15 @@ export function Component() {
 
   const profileForm = useFormMutation<ProfileValues>({
     schema: updateProfileFormSchema,
+    values: activeUser && { fullName: activeUser.fullName, phone: activeUser.phone ?? '' },
     allowedFields: ['fullName', 'phone'],
-    mutateAsync: (values) =>
-      updateProfileMutation.mutateAsync({
+    mutateAsync: (values) => {
+      setProfileSaved(false);
+      return updateProfileMutation.mutateAsync({
         fullName: values.fullName,
         phone: values.phone && values.phone.length > 0 ? values.phone : null,
-      }),
+      });
+    },
     onSuccess: () => setProfileSaved(true),
   });
 
@@ -230,25 +212,8 @@ export function Component() {
   return (
     <section className="space-y-6">
       <h1 className="text-2xl font-bold">Hồ sơ cá nhân</h1>
-      <ProfileForm
-        user={activeUser}
-        isSaved={profileSaved}
-        onSubmit={(values) => {
-          setProfileSaved(false);
-          void profileForm.submit(values);
-        }}
-        isPending={profileForm.isPending}
-        errors={profileForm.errors}
-        formError={profileForm.formError}
-      />
-      <ChangePasswordForm
-        onSubmit={(values) => {
-          void passwordForm.submit(values);
-        }}
-        isPending={passwordForm.isPending}
-        errors={passwordForm.errors}
-        formError={passwordForm.formError}
-      />
+      <ProfileForm user={activeUser} isSaved={profileSaved} {...profileForm} />
+      <ChangePasswordForm {...passwordForm} />
     </section>
   );
 }

@@ -28,7 +28,7 @@
    - Không cần sinh sẵn hàng trăm dòng `showtime_seats` mỗi khi tạo suất chiếu.
    - `seat_holds` lưu khóa tạm thời có `expires_at`, dùng `UNIQUE (showtime_id, seat_id)` kết hợp upsert có điều kiện `WHERE seat_holds.expires_at <= NOW()` để khóa atomic.
    - `booking_seats` áp dụng **Partial Unique Index** `UNIQUE (showtime_id, seat_id) WHERE status IN ('pending_payment', 'confirmed')` để PostgreSQL chặn tuyệt đối trùng ghế (double-booking).
-   - Truy vấn sơ đồ ghế (`GET /showtimes/:id/seats`) chỉ cần 1 câu SQL `LEFT JOIN` có index, đáp ứng mục tiêu `< 100 ms`.
+   - Truy vấn sơ đồ ghế (`GET /api/v1/showtimes/:id/seats`) dùng 1 câu SQL `LEFT JOIN` cho trạng thái ghế/giữ ghế kết hợp 1 truy vấn header `showtimes JOIN screens` và 2 truy vấn ngữ cảnh giá song song (`pricing_rules`, `holidays`) — tổng 4 câu SQL (`O(1)`, 2 vòng tuần tự DB), đáp ứng mục tiêu `< 100 ms` (đo thực tế trung vị `5,07 ms`, lớn nhất `7,53 ms`).
 
 ---
 
@@ -283,9 +283,13 @@ erDiagram
         varchar currency
         varchar provider
         varchar status
+        varchar checkout_token_hash UK
+        varchar request_fingerprint
+        varchar request_id
         varchar failure_reason
         timestamptz expires_at
         timestamptz paid_at
+        timestamptz completed_at
         timestamptz refunded_at
     }
 
@@ -333,6 +337,7 @@ erDiagram
 > **PostgreSQL 17 Extensions cần bật trên `cinema_api`**:
 > - `btree_gist`: phục vụ Exclusion Constraint chống chồng lấn lịch chiếu trên cùng phòng chiếu.
 > - `pg_trgm`: phục vụ tìm kiếm gợi ý tự động (autocomplete) tên phim nhanh hơn với chỉ mục GIN.
+> - `unaccent`: phục vụ tìm kiếm tên phim tiếng Việt không phân biệt dấu qua hàm `immutable_unaccent(text)` (migration `202612260007`).
 
 #### Nhóm 1: Rạp, Phòng chiếu & Sơ đồ ghế
 
@@ -486,6 +491,7 @@ Cả hai bảng dùng chung cấu trúc bảo mật token băm 1 lần:
 - **Indexes**:
   - `idx_movies_status_release (status, release_date DESC)`
   - `idx_movies_title_trgm ON movies USING GIN (title gin_trgm_ops)` (tối ưu autocomplete)
+  - `idx_movies_title_unaccent_trgm ON movies USING GIN (immutable_unaccent(title) gin_trgm_ops)` (tối ưu tìm kiếm tiếng Việt không dấu)
 
 ##### 10. `movie_genres`
 | Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
@@ -700,11 +706,15 @@ Cả hai bảng dùng chung cấu trúc bảo mật token băm 1 lần:
 | `amount_vnd` | `INTEGER` | `NOT NULL CHECK (amount_vnd > 0)` | Số tiền thanh toán (VND) |
 | `currency` | `VARCHAR(3)` | `NOT NULL DEFAULT 'VND' CHECK (currency = 'VND')` | Đơn vị tiền tệ |
 | `provider` | `VARCHAR(30)` | `NOT NULL DEFAULT 'mock_gateway' CHECK (provider IN ('mock_gateway', 'mock_vnpay', 'mock_momo', 'mock_card'))` | Phương thức giả lập |
-| `status` | `VARCHAR(20)` | `NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'succeeded', 'failed', 'expired', 'refunded'))` | Trạng thái giao dịch |
+| `status` | `VARCHAR(20)` | `NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'succeeded', 'failed', 'cancelled', 'expired', 'refunded'))` | Trạng thái giao dịch (migration `202612100001` bổ sung `'cancelled'`) |
+| `checkout_token_hash` | `VARCHAR(64)` | `NULL` | SHA-256 hex token phiên checkout trình duyệt (migration `202612100001`) |
+| `request_fingerprint` | `VARCHAR(64)` | `NULL` | Dấu vân tay payload idempotency (migration `202612100001`) |
+| `request_id` | `VARCHAR(128)` | `NULL` | Mã truy vết `X-Request-Id` (migration `202612100001`) |
 | `failure_reason` | `VARCHAR(255)` | `NULL` | Lý do thất bại |
 | `return_url` | `VARCHAR(500)` | `NULL` | URL chuyển hướng về SPA |
 | `expires_at` | `TIMESTAMPTZ` | `NOT NULL` | Hạn thanh toán |
 | `paid_at` | `TIMESTAMPTZ` | `NULL` | Thời điểm thanh toán thành công |
+| `completed_at` | `TIMESTAMPTZ` | `NULL` | Thời điểm hoàn tất giao dịch trên cổng giả lập (migration `202612100001`) |
 | `refunded_at` | `TIMESTAMPTZ` | `NULL` | Thời điểm hoàn tiền |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT NOW()` | Thời điểm tạo |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT NOW()` | Thời điểm cập nhật |
@@ -716,6 +726,12 @@ Cả hai bảng dùng chung cấu trúc bảo mật token băm 1 lần:
       ON payment_transactions (booking_id)
       WHERE status = 'succeeded';
     ```
+  - **Partial Unique Index cho `checkout_token_hash`** (migration `202612100001`):
+    ```sql
+    CREATE UNIQUE INDEX uq_payment_transactions_checkout_token_hash
+      ON payment_transactions (checkout_token_hash)
+      WHERE checkout_token_hash IS NOT NULL;
+    ```
   - `idx_payment_transactions_booking_id (booking_id)`
   - `idx_payment_transactions_status_expires (status, expires_at)`
 
@@ -725,7 +741,7 @@ Cả hai bảng dùng chung cấu trúc bảo mật token băm 1 lần:
 | `id` | `UUID` | `PRIMARY KEY DEFAULT gen_random_uuid()` | Khóa chính |
 | `event_id` | `UUID` | `NOT NULL UNIQUE DEFAULT gen_random_uuid()` | Mã sự kiện duy nhất đưa vào chữ ký HMAC |
 | `transaction_id` | `UUID` | `NOT NULL REFERENCES payment_transactions(id) ON DELETE CASCADE` | Giao dịch phát sinh sự kiện |
-| `event_type` | `VARCHAR(80)` | `NOT NULL CHECK (event_type IN ('payment.succeeded', 'payment.failed', 'payment.refunded'))` | Loại sự kiện webhook |
+| `event_type` | `VARCHAR(80)` | `NOT NULL CHECK (event_type IN ('payment.succeeded', 'payment.failed', 'payment.cancelled', 'payment.refunded'))` | Loại sự kiện webhook (migration `202612100001` bổ sung `'payment.cancelled'`) |
 | `target_url` | `VARCHAR(500)` | `NOT NULL` | Endpoint webhook của `services/api` |
 | `payload` | `JSONB` | `NOT NULL` | Nội dung JSON gửi đi |
 | `status` | `VARCHAR(20)` | `NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'delivered', 'failed'))` | Trạng thái gửi |
@@ -776,6 +792,30 @@ Cả hai bảng dùng chung cấu trúc bảo mật token băm 1 lần:
 3. **Chống giữ ghế ảo (Anti-Ghost Holding)**:
    - Kết hợp `express-rate-limit` theo IP/user, giới hạn tối đa số ghế được giữ đồng thời trên mỗi `hold_token` / `user_id` / `ip_address`, và TTL ngắn (10 phút).
 4. **Hiệu năng truy vấn sơ đồ ghế (`< 100 ms`)**:
-   - Dùng 1 truy vấn duy nhất từ `seats WHERE screen_id = $1 AND is_active = TRUE` kết hợp `LEFT JOIN seat_holds` (lọc `expires_at > NOW()`) và `LEFT JOIN booking_seats` (lọc `status IN ('pending_payment', 'confirmed')`).
+   - Dùng 1 truy vấn `LEFT JOIN` duy nhất từ `seats WHERE screen_id = $1 AND is_active = TRUE` với `seat_holds` (`expires_at > NOW()`) và `booking_seats` (`status IN ('pending_payment', 'confirmed')`), chạy song song với `loadActivePricingContext` (`pricing_rules`, `holidays`) sau khi đọc header suất chiếu — tổng 4 câu SQL (`O(1)`).
 5. **Migration & Seed (Knex 3)**:
    - Mỗi dịch vụ quản lý thư mục `migrations/` và `seeds/` độc lập, chạy tự động khi `docker compose up`.
+
+---
+
+## 5. Kiểm chứng Chỉ mục & Hiệu năng Truy vấn (`S3-30`)
+
+Kết quả đo trực tiếp trên PostgreSQL `17.12` (CSDL thử `cinema_api_test` với dữ liệu seed chuẩn + 80 đơn đặt bổ sung, 202 vé ghế, 45 combo, 16 giữ ghế, chạy `ANALYZE`) và container `@ctbs/api` tại commit `0923ed4` cho thấy mọi truy vấn chính đều đạt mục tiêu đề ra và không tồn tại truy vấn N+1 trên toàn bộ đường đọc (`GET`). Chi tiết đầy đủ kế hoạch thực thi `EXPLAIN (ANALYZE, BUFFERS)` và số liệu 10 lần đo từng API xem tại [`docs/performance.md`](performance.md).
+
+| Nhóm truy vấn / API | Chỉ mục hỗ trợ chính | Số câu SQL / request | Trung vị (ms) | Lớn nhất (ms) | Mục tiêu |
+| --- | --- | ---: | ---: | ---: | --- |
+| `GET /api/v1/showtimes` (rạp + `2D` + ngày) | `idx_showtimes_cinema_search` | 4 | 5,55 | 8,12 | `< 200 ms` |
+| `GET /api/v1/showtimes` (phim + ngày) | `idx_showtimes_movie_search` | 4 | 5,60 | 6,67 | `< 200 ms` |
+| `GET /api/v1/showtimes` (ngày + `timeSlot=evening`) | Lọc sargable `starts_at`; thiếu index dẫn `status, starts_at` cho toàn chuỗi | 4 | 5,48 | 6,65 | `< 200 ms` |
+| `GET /api/v1/showtimes/:id/seats` | `uq_seats_screen_grid` / `idx_seats_screen_active`, `idx_seat_holds_showtime_expires`, `uq_booking_seats_active` | 4 | 5,07 | 7,53 | `< 100 ms` |
+| `GET /api/v1/reports/revenue` (2 CTE) | `idx_bookings_cinema_status_confirmed`, `idx_showtimes_cinema_starts`, `idx_booking_seats_booking_id` | 1 | 3,73–3,84 | 4,85–4,97 | `< 200 ms` |
+| `GET /api/v1/reports/occupancy` (3 CTE) | `idx_showtimes_cinema_search`, `idx_seats_screen_active`, `uq_booking_seats_active` | 1 | 4,47–4,99 | 5,66–5,70 | `< 200 ms` |
+| `GET /api/v1/bookings` (`customer` & `manager`, `S3-16`) | `idx_bookings_user_created`, `bookings_pkey`, `idx_booking_seats_booking_id`, `idx_booking_concessions_booking_id` | 5 | 5,31–5,93 | 7,24–7,65 | `< 200 ms` |
+| `GET /api/v1/showtimes/:id/attendees` | `showtimes_pkey`, `idx_booking_seats_showtime_status`, `seats_pkey` | 4–5 | 5,48 | 6,57 | `< 200 ms` |
+| `GET /api/v1/movies` & `/autocomplete` (tìm không dấu) | `idx_movies_status_release`, `idx_movies_title_unaccent_trgm` (GIN) | 1–3 | 2,26–5,24 | 3,50–6,21 | `< 200 ms` |
+
+### Khuyến nghị chỉ mục khi mở rộng dữ liệu
+- **`showtimes (status, starts_at)`**: tối ưu truy vấn lịch chiếu và báo cáo tỷ lệ lấp đầy toàn chuỗi khi không lọc `cinemaId`/`movieId`.
+- **`bookings (cinema_id, created_at DESC)`**: tối ưu trang danh sách đặt chỗ theo rạp của `manager`/`staff` (`GET /api/v1/bookings`) khi không lọc thêm `status`.
+- **Rà soát `idx_bookings_cinema_status_confirmed (cinema_id, status, confirmed_at)`**: báo cáo doanh thu hiện lọc thời gian theo `showtimes.starts_at` (ngày chiếu giờ Việt Nam) chứ không lọc `bookings.confirmed_at`.
+- **Lưu ý đường ghi `processPaymentWebhook`**: vòng lặp cập nhật trạng thái & sinh `ticket_qr_code` riêng cho từng ghế (`1 + K`, tối đa `K <= 8` ghế/đơn) để thử lại nếu va chạm unique `23505`, không ảnh hưởng các API đọc.

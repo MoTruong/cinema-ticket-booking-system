@@ -29,7 +29,6 @@ export interface CheckoutViewProps extends FormProps<GuestContact> {
   summary: ReturnType<typeof summarizeOrder>;
   comboMetaById?: Record<string, ComboMeta>;
   holdExpiresAt: string;
-  defaultContact: GuestContact | null;
   isAuthenticated?: boolean;
 }
 
@@ -39,30 +38,18 @@ export function CheckoutView({
   summary,
   comboMetaById,
   holdExpiresAt,
-  defaultContact,
   isAuthenticated,
+  form,
   onSubmit,
   isPending,
-  errors,
   formError,
 }: CheckoutViewProps) {
+  const { register, formState } = form;
   const [agreed, setAgreed] = useState(false);
   const [promoNote, setPromoNote] = useState('');
 
   return (
-    <form
-      noValidate
-      className={TWO_COLUMN}
-      onSubmit={(e) => {
-        e.preventDefault();
-        const fd = new FormData(e.currentTarget);
-        onSubmit({
-          fullName: String(fd.get('fullName') ?? '').trim(),
-          phone: String(fd.get('phone') ?? '').trim(),
-          email: String(fd.get('email') ?? '').trim(),
-        });
-      }}
-    >
+    <form noValidate className={TWO_COLUMN} onSubmit={onSubmit}>
       <div className="min-w-0 flex-1">
         <h1 className="sr-only">Xác nhận thông tin</h1>
 
@@ -77,35 +64,32 @@ export function CheckoutView({
           <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <TextField
               label="Họ và tên"
-              name="fullName"
               autoComplete="name"
               placeholder="VD: Nguyễn Văn A"
               required
-              defaultValue={defaultContact?.fullName}
-              error={errors?.fullName}
+              error={formState.errors.fullName?.message}
+              {...register('fullName')}
             />
             <TextField
               label="Số điện thoại"
-              name="phone"
               type="tel"
               inputMode="tel"
               autoComplete="tel"
               placeholder="VD: 0901234567"
               required
-              defaultValue={defaultContact?.phone}
-              error={errors?.phone}
+              error={formState.errors.phone?.message}
+              {...register('phone')}
             />
           </div>
           <TextField
             label="Email"
-            name="email"
             type="email"
             autoComplete="email"
             placeholder="VD: example@gmail.com"
             required
             readOnly={isAuthenticated}
-            defaultValue={defaultContact?.email}
-            error={errors?.email}
+            error={formState.errors.email?.message}
+            {...register('email')}
             className="mb-4"
           />
           {!isAuthenticated && (
@@ -271,9 +255,24 @@ export function CheckoutView({
               className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-purple-600"
             />
             <span className="text-sm leading-snug text-gray-600">
-              {/* shortcut: plain text until the terms/cancellation pages exist, then make them links */}
-              Tôi đồng ý với <span className="text-purple-700 underline">Điều khoản đặt vé</span> và{' '}
-              <span className="text-purple-700 underline">Chính sách hủy vé</span>.
+              {/* new tab so the hold timer and filled-in contact stay on this page */}
+              Tôi đồng ý với{' '}
+              <Link
+                to="/policies#dieu-khoan-dat-ve"
+                target="_blank"
+                className="text-purple-700 underline"
+              >
+                Điều khoản đặt vé
+              </Link>{' '}
+              và{' '}
+              <Link
+                to="/policies#chinh-sach-huy-ve"
+                target="_blank"
+                className="text-purple-700 underline"
+              >
+                Chính sách hủy vé
+              </Link>
+              .
             </span>
           </label>
 
@@ -339,6 +338,7 @@ export function Component() {
     Awaited<ReturnType<typeof createBookingMutation.mutateAsync>>
   >({
     schema: guestContactSchema,
+    defaultValues: defaultContact ?? undefined,
     allowedFields: ['fullName', 'email', 'phone'],
     mutateAsync: async (contact) => {
       dispatch({ type: 'SET_GUEST_CONTACT', contact });
@@ -377,12 +377,8 @@ export function Component() {
       summary={summarizeOrder(state)}
       comboMetaById={comboMetaById}
       holdExpiresAt={state.holdExpiresAt}
-      defaultContact={defaultContact}
       isAuthenticated={Boolean(user)}
-      onSubmit={(values) => void form.submit(values)}
-      isPending={form.isPending}
-      errors={form.errors}
-      formError={form.formError}
+      {...form}
     />
   );
 }

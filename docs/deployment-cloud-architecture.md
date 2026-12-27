@@ -209,11 +209,18 @@ Xác minh trực tiếp trên môi trường cloud thật ngày **25/12/2026** (
 > - **Ghi chú dữ liệu demo:** Các suất `on_sale` seed trước ngày `21/12/2026` đã hết hạn nên đã chuyển 1 suất tương lai có sẵn (`26/12/2026 10:00` IMAX) từ `draft` → `on_sale` để kiểm thử thanh toán.
 > - **Sau khi merge PR #54:** Chuyển **Production Branch** trên Vercel về lại `main`.
 
-### 5.7. Hướng dẫn Rollback khi triển khai thất bại
+### 5.7. Hướng dẫn Rollback & Khôi phục sự cố khi triển khai thất bại
 
 1. **Vercel (`ctbs-web`)**: Vào Vercel Dashboard → **Deployments** → chọn bản deployment ổn định gần nhất → **Instant Rollback**.
 2. **Render (`ctbs-api`, `ctbs-payment`, `ctbs-notification`)**: Vào Render Dashboard → **Events / Deploys** → chọn deploy thành công trước đó → **Rollback to this deploy**.
-3. **Database**: Nếu migration gây lỗi, chạy rollback Knex trên DB preview (`npm run db:rollback --workspace @ctbs/<service> -- --env production`) hoặc khôi phục snapshot trên Render Managed PostgreSQL.
+3. **Database**: Nếu migration gây lỗi, chạy rollback Knex trên DB preview (`npm run db:rollback --workspace @ctbs/<service> -- --env production`) hoặc khôi phục từ **Render PostgreSQL Backups / Point-in-Time Recovery** (theo gói dịch vụ).
+
+| Sự cố thường gặp | Hướng xử lý nhanh |
+| --- | --- |
+| **Frontend deploy thất bại** | Kiểm tra log workflow `Deploy Web to Vercel` (GitHub Actions); xác minh đủ `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`; rollback bằng Vercel **Instant Rollback**. |
+| **Backend không healthy** | Kiểm tra Render Logs; xác minh `/health`, `PORT` fallback binding và đủ biến môi trường bắt buộc (fail-fast khi thiếu env). |
+| **Lỗi kết nối Database** | Kiểm tra `DB_SSL=true`, connection string `*_DATABASE_URL` và trạng thái Render Managed PostgreSQL. |
+| **Email không gửi được trên Render** | Kiểm tra `EMAIL_TRANSPORT=mailtrap_sandbox`, `MAILTRAP_INBOX_ID`, `MAILTRAP_API_TOKEN` (HTTPS `443`); không dùng `mailpit` hay cổng SMTP `25`/`465`/`587` trên Render Free. |
 
 ---
 
