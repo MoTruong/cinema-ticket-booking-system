@@ -54,6 +54,7 @@ export function Component() {
       format: filters.format || undefined,
       timeSlot: filters.timeSlot || undefined,
       status: 'on_sale',
+      upcomingOnly: true,
       limit: 100,
     },
     hasShowtimeFilter,
@@ -69,7 +70,10 @@ export function Component() {
   let totalPages = Math.max(1, meta?.totalPages ?? 1);
 
   if (hasShowtimeFilter) {
-    const movieIds = new Set((showtimesQuery.data ?? []).map((s) => s.movieId));
+    const now = Date.now();
+    const movieIds = new Set(
+      (showtimesQuery.data ?? []).filter((s) => Date.parse(s.startsAt) > now).map((s) => s.movieId),
+    );
     const filtered = allMovies.filter((m) => movieIds.has(m.id));
     totalMovies = filtered.length;
     totalPages = Math.max(1, Math.ceil(totalMovies / PAGE_SIZE));

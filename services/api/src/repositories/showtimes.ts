@@ -180,6 +180,9 @@ export function createKnexShowtimesRepository(db: Knex): ShowtimesRepository {
       if (query.timeSlot !== undefined) {
         applyTimeSlotFilter(baseQuery, query.timeSlot);
       }
+      if (query.upcomingOnly === true) {
+        baseQuery.where('showtimes.starts_at', '>', db.fn.now());
+      }
 
       const countRow = await baseQuery
         .clone()
