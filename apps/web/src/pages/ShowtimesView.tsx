@@ -1,4 +1,5 @@
 import { MapPin, Search } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import { Link } from 'react-router';
 import { AgeRatingBadge, MoviePoster } from '@/components/movie/MovieCard';
 import type { CatalogCinema, CatalogMovie, CatalogShowtime } from '@/data/catalog.mock';
@@ -33,6 +34,14 @@ const SLOT_OPTIONS = [['', 'Cả ngày'], ...Object.entries(TIME_SLOT_LABELS)] a
 /** Showtimes of one cinema grouped by date → movie → format, filterable by format and time slot. */
 export function ShowtimesView(props: ShowtimesViewProps) {
   const { cinema } = props;
+  const datesRef = useRef<HTMLDivElement>(null);
+
+  // a date picked from the URL (or F5) may sit off-screen in the scrolled strip
+  useEffect(() => {
+    datesRef.current
+      ?.querySelector('[aria-pressed="true"]')
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [props.date]);
 
   return (
     <div>
@@ -60,6 +69,7 @@ export function ShowtimesView(props: ShowtimesViewProps) {
         {/* only the strip scrolls; edge-to-edge on mobile so the cut-off last day hints at more.
             The padding keeps focus rings from being clipped by the scroll box. */}
         <div
+          ref={datesRef}
           role="group"
           aria-labelledby="date-label"
           className="-mx-4 flex snap-x scroll-px-4 gap-2 overflow-x-auto px-4 pt-1 pb-2 [scrollbar-width:thin] md:mx-0 md:min-w-0 md:flex-1 md:scroll-px-1 md:gap-4 md:px-1"
