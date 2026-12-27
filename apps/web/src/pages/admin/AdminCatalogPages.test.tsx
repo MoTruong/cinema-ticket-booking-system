@@ -77,11 +77,12 @@ describe('Admin catalog pages & shared form', () => {
     expect(await screen.findByText('Tài liệu')).toBeTruthy();
   });
 
-  it('maps server validation details to the matching field on error', async () => {
+  it('maps 400 VALIDATION_ERROR details onto the matching field via applyApiFormErrors', async () => {
     vi.spyOn(apiClient, 'get').mockResolvedValue({ data: [] } as never);
+    // same envelope as parseWithSchema in services/api
     vi.spyOn(apiClient, 'post').mockRejectedValue(
-      new ApiClientError(422, 'VALIDATION_ERROR', 'Dữ liệu không hợp lệ', [
-        { field: 'slug', message: 'Slug đã tồn tại trên hệ thống' },
+      new ApiClientError(400, 'VALIDATION_ERROR', 'Dữ liệu không hợp lệ', [
+        { path: 'slug', message: 'Slug đã tồn tại trên hệ thống' },
       ]),
     );
 
@@ -91,7 +92,12 @@ describe('Admin catalog pages & shared form', () => {
     fireEvent.change(dialog.getByLabelText(/Tên thể loại/i), { target: { value: 'Kinh dị' } });
     fireEvent.click(dialog.getByRole('button', { name: 'Tạo thể loại' }));
 
-    expect(await screen.findByText('Slug đã tồn tại trên hệ thống')).toBeTruthy();
+    const fieldError = await dialog.findByText('Slug đã tồn tại trên hệ thống');
+    const slugInput = dialog.getByLabelText(/Slug/i);
+    expect(slugInput.getAttribute('aria-invalid')).toBe('true');
+    expect(slugInput.getAttribute('aria-describedby')).toContain(fieldError.id);
+    expect(dialog.getByLabelText(/Tên thể loại/i).getAttribute('aria-invalid')).toBeNull();
+    expect(dialog.getByText('Dữ liệu không hợp lệ')).toBeTruthy();
   });
 
   it('supports editing an existing movie with PATCH /movies/:movieId and refreshing list', async () => {
