@@ -333,6 +333,7 @@ erDiagram
 > **PostgreSQL 17 Extensions cần bật trên `cinema_api`**:
 > - `btree_gist`: phục vụ Exclusion Constraint chống chồng lấn lịch chiếu trên cùng phòng chiếu.
 > - `pg_trgm`: phục vụ tìm kiếm gợi ý tự động (autocomplete) tên phim nhanh hơn với chỉ mục GIN.
+> - `unaccent`: phục vụ tìm kiếm tên phim tiếng Việt không phân biệt dấu qua hàm `immutable_unaccent(text)` (migration `202612260007`).
 
 #### Nhóm 1: Rạp, Phòng chiếu & Sơ đồ ghế
 
@@ -486,6 +487,7 @@ Cả hai bảng dùng chung cấu trúc bảo mật token băm 1 lần:
 - **Indexes**:
   - `idx_movies_status_release (status, release_date DESC)`
   - `idx_movies_title_trgm ON movies USING GIN (title gin_trgm_ops)` (tối ưu autocomplete)
+  - `idx_movies_title_unaccent_trgm ON movies USING GIN (immutable_unaccent(title) gin_trgm_ops)` (tối ưu tìm kiếm tiếng Việt không dấu)
 
 ##### 10. `movie_genres`
 | Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |

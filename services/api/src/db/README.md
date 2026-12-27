@@ -13,6 +13,8 @@ Quản lý kết nối Knex 3, migration khởi tạo 19 bảng lõi trên Postg
 - **Suất chiếu & Giữ ghế**: `showtimes`, `seat_holds`
 - **Đặt chỗ, Vé & Webhook**: `bookings`, `booking_seats`, `booking_concessions`, `processed_webhook_events`
 
+Migration bổ sung (`202612260007_add_unaccent_movie_search.js`): bật extension `unaccent`, tạo hàm `immutable_unaccent(text)` và chỉ mục GIN `idx_movies_title_unaccent_trgm` phục vụ tìm kiếm tên phim tiếng Việt không dấu (PR #73; tổng số bảng vẫn là 19).
+
 ## Biến môi trường bắt buộc
 
 - `API_DATABASE_URL` (hoặc `API_TEST_DATABASE_URL` khi chạy `NODE_ENV=test`)
