@@ -10,6 +10,9 @@ import {
 } from '@/components/admin/AdminTable';
 import {
   fillDailyBuckets,
+  occupancyByDay,
+  OccupancyHeatmap,
+  OccupancyTrendChart,
   RevenueByDayChart,
   SERIES,
   TopRevenueChart,
@@ -516,7 +519,7 @@ export function Component() {
 
           <div className={cn('grid gap-4', showCinemaChart && 'lg:grid-cols-2')}>
             <ChartPanel
-              title="Top phim theo doanh thu"
+              title="Tỷ trọng doanh thu theo phim"
               isLoading={byMovie.isPending}
               isEmpty={!byMovie.data?.buckets.length}
             >
@@ -524,13 +527,33 @@ export function Component() {
             </ChartPanel>
             {showCinemaChart && (
               <ChartPanel
-                title="Top cụm rạp theo doanh thu"
+                title="Tỷ trọng doanh thu theo cụm rạp"
                 isLoading={byCinema.isPending}
                 isEmpty={!byCinema.data?.buckets.length}
               >
                 <TopRevenueChart buckets={byCinema.data?.buckets ?? []} />
               </ChartPanel>
             )}
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <ChartPanel
+              title="Tỷ lệ lấp đầy theo ngày"
+              isLoading={occupancy.isPending}
+              isEmpty={!occupancyItems.length}
+            >
+              <OccupancyTrendChart
+                days={occupancyByDay(occupancyItems, from, to)}
+                averageRate={occupancy.data?.averageOccupancyRate ?? 0}
+              />
+            </ChartPanel>
+            <ChartPanel
+              title="Lấp đầy theo thứ và khung giờ"
+              isLoading={occupancy.isPending}
+              isEmpty={!occupancyItems.length}
+            >
+              <OccupancyHeatmap items={occupancyItems} />
+            </ChartPanel>
           </div>
 
           <div className="space-y-3">
