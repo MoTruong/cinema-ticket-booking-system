@@ -308,6 +308,7 @@ export function Component() {
         param: 'cinemaId',
         options: (cinemasQuery.data ?? []).map((c) => ({ label: c.name, value: c.id })),
         className: 'w-full sm:w-44',
+        clears: ['showtimeId'],
       });
     }
     items.push(

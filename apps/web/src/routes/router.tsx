@@ -2,7 +2,6 @@ import { createBrowserRouter, Navigate, type RouteObject } from 'react-router';
 import { AUTH_VIEWS, AuthRedirect } from '@/components/auth/AuthModal';
 import { MainLayout, type FullBleedHandle } from '@/layouts/MainLayout';
 import { RootLayout } from '@/layouts/RootLayout';
-import { createPlaceholderComponent } from '@/pages/PlaceholderPage';
 import { RouteErrorPage } from '@/pages/RouteErrorPage';
 import { guestOnlyLoader, requireAuthLoader, rootAuthLoader } from '@/routes/loaders';
 

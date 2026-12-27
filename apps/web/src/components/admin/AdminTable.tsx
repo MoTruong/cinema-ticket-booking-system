@@ -72,6 +72,7 @@ export interface AdminTableProps<T> {
     param: string;
     options: { label: string; value: string }[];
     className?: string;
+    clears?: string[];
   }[];
   extra?: ReactNode;
   addLabel?: string;
@@ -172,7 +173,13 @@ export function AdminTable<T>({
             key={s.param}
             aria-label={s.label}
             value={params.get(s.param) ?? ''}
-            onChange={(e) => update({ [s.param]: e.target.value, page: '' })}
+            onChange={(e) =>
+              update({
+                [s.param]: e.target.value,
+                page: '',
+                ...Object.fromEntries((s.clears ?? []).map((k) => [k, ''])),
+              })
+            }
             className={cn(
               SELECT_CLASS,
               'bg-card max-w-full truncate sm:max-w-[220px]',

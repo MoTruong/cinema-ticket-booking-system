@@ -164,7 +164,17 @@ describe('Ops BookingsPage [S3-28]', () => {
         } as never;
       }
       if (path.startsWith('/showtimes')) {
-        return { data: [], pagination: { totalItems: 0 } } as never;
+        return {
+          data: [
+            {
+              id: 'st-2',
+              movieTitle: 'Zootopia 2',
+              screenName: 'Phòng 02',
+              startsAt: '2026-12-28T15:00:00.000Z',
+            },
+          ],
+          pagination: { totalItems: 1 },
+        } as never;
       }
       if (path === '/bookings/CNM-ADMIN002') return row2 as never;
       if (path.startsWith('/bookings?')) {
@@ -191,11 +201,22 @@ describe('Ops BookingsPage [S3-28]', () => {
     expect(dialog.getByText('Chi tiết đơn CNM-ADMIN002')).toBeTruthy();
 
     fireEvent.click(dialog.getByRole('button', { name: 'Đóng' }));
+
+    // Select a showtime in cin-2, then switch to cin-1 -> showtimeId must be cleared
+    fireEvent.change(screen.getByLabelText('Tất cả suất chiếu'), { target: { value: 'st-2' } });
+    await waitFor(() =>
+      expect(get).toHaveBeenCalledWith(
+        '/bookings?page=1&pageSize=5&cinemaId=cin-2&showtimeId=st-2',
+      ),
+    );
+    expect(screen.getByTestId('search').textContent).toContain('showtimeId=st-2');
+
     fireEvent.change(screen.getByLabelText('Tất cả cụm rạp'), { target: { value: 'cin-1' } });
 
     await waitFor(() =>
       expect(get).toHaveBeenCalledWith('/bookings?page=1&pageSize=5&cinemaId=cin-1'),
     );
+    expect(screen.getByTestId('search').textContent).not.toContain('showtimeId=');
     expect(await screen.findByText('CNM-ADMIN001')).toBeTruthy();
   });
 });
