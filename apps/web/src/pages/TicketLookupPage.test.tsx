@@ -326,7 +326,9 @@ describe('TicketLookupPage [S3-20]', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Tra cứu' }));
 
     expect(await screen.findByText('Phim B')).toBeTruthy();
-    expect(screen.getByTestId('search').textContent).toBe('?code=CNM-BBBBBBBB');
+    await waitFor(() =>
+      expect(screen.getByTestId('search').textContent).toBe('?code=CNM-BBBBBBBB'),
+    );
     expect(screen.queryByRole('img', { name: /Mã QR vé/i })).toBeNull();
     expect(post).toHaveBeenCalledTimes(2);
     expect(post).toHaveBeenLastCalledWith(
