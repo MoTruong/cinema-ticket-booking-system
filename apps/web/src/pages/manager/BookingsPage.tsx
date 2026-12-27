@@ -71,12 +71,17 @@ function BookingDetailDialog({ bookingCode, fallbackRow, onClose }: BookingDetai
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1">
               <p className="text-muted-foreground text-xs font-semibold uppercase">Suất chiếu</p>
-              <p className="font-medium">{booking.showtime.movieTitle}</p>
-              <p className="text-muted-foreground text-xs">
-                {booking.showtime.cinemaName} · {booking.showtime.screenName} ·{' '}
-                {booking.showtime.format}
+              <p className="font-medium">
+                {booking.showtime?.movieTitle ?? `Đơn ${booking.bookingCode}`}
               </p>
-              <p className="text-xs">{formatVnShowtime(booking.showtime.startsAt)}</p>
+              <p className="text-muted-foreground text-xs">
+                {booking.showtime?.cinemaName ?? 'Aura Cinema'} ·{' '}
+                {booking.showtime?.screenName ?? 'Phòng chiếu'}
+                {booking.showtime?.format ? ` · ${booking.showtime.format}` : ''}
+              </p>
+              <p className="text-xs">
+                {booking.showtime?.startsAt ? formatVnShowtime(booking.showtime.startsAt) : '—'}
+              </p>
             </div>
 
             <div className="space-y-1">
@@ -229,10 +234,10 @@ export function Component() {
         className: 'w-[28%]',
         render: (b) => (
           <div>
-            <p className="font-medium">{b.showtime.movieTitle}</p>
+            <p className="font-medium">{b.showtime?.movieTitle ?? `Đơn ${b.bookingCode}`}</p>
             <p className="text-muted-foreground text-xs">
-              {b.showtime.cinemaName} · {b.showtime.screenName} ·{' '}
-              {formatVnShowtime(b.showtime.startsAt)}
+              {b.showtime?.cinemaName ?? 'Aura Cinema'} · {b.showtime?.screenName ?? 'Phòng chiếu'}
+              {b.showtime?.startsAt ? ` · ${formatVnShowtime(b.showtime.startsAt)}` : ''}
             </p>
           </div>
         ),
