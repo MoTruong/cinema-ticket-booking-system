@@ -61,6 +61,23 @@ describe('catalog-api', () => {
     expect(spy).toHaveBeenCalledWith('/movies?q=Hanh+Trinh&page=2&pageSize=8', { skipAuth: true });
   });
 
+  it('serializes upcomingOnly when calling getShowtimes', async () => {
+    const spy = vi.spyOn(apiClient, 'get').mockResolvedValueOnce({
+      data: [],
+      pagination: { page: 1, pageSize: 100, totalItems: 0, totalPages: 1 },
+    });
+    await catalogApi.getShowtimes({
+      cinemaId: 'c1',
+      status: 'on_sale',
+      upcomingOnly: true,
+      limit: 100,
+    });
+    expect(spy).toHaveBeenCalledWith(
+      '/showtimes?cinemaId=c1&status=on_sale&upcomingOnly=true&pageSize=100',
+      { skipAuth: true },
+    );
+  });
+
   it('forwards guestManageToken in cancelGuestBooking', async () => {
     const spy = vi.spyOn(apiClient, 'post').mockResolvedValueOnce({
       bookingCode: 'CNM-ABC123',

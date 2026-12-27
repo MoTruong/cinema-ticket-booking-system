@@ -84,10 +84,11 @@ body. HTTP calls use `AbortSignal.timeout` and default to 3 seconds. Success mar
 attempt and does not run an automatic retry worker. Any future retry must reuse the stored event ID
 and payload rather than creating a new logical event.
 
-The Core API webhook receiver and booking update belong to Sprint task S2-04. That receiver must
-capture raw bytes, validate the ±5 minute timestamp, verify HMAC in constant time, atomically claim
-`eventId` in `processed_webhook_events`, and apply booking business idempotency. The in-memory replay
-store in this package remains suitable only for unit tests/single-process development.
+The Core API webhook receiver is implemented at `POST /api/v1/internal/webhooks/payment`
+(`services/api/src/routes/webhooks.ts`). It captures exact raw bytes, validates the ±5 minute
+timestamp, verifies HMAC-SHA256 in constant time, atomically claims `eventId` in
+`processed_webhook_events`, and applies idempotent booking state updates. The in-memory replay store
+in this package remains suitable only for unit tests/single-process development.
 
 ## End-to-end sequence
 
@@ -166,6 +167,6 @@ isolated PostgreSQL database. With Docker running, `docker compose up --build -d
 migrations before starting the service. Never use `docker compose down -v` when volumes must be
 retained.
 
-Known limitations: no real gateway, refunds, automatic webhook retry worker, dead-letter queue, or
-implemented Core API receiver in S2-08. Persistent outbox state prevents loss of the logical event,
-but delivery is not guaranteed until a retry worker is added.
+Known limitations: no real gateway, refunds, automatic webhook retry worker, or dead-letter queue.
+Persistent outbox state in `webhook_deliveries` prevents loss of the logical event, but delivery is
+not guaranteed until a retry worker is added.

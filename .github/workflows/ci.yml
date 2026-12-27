@@ -111,10 +111,14 @@ jobs:
           mkdir -p test-results
           npx vitest run \
             services/api/tests/admin-catalog.db.test.ts \
+            services/api/tests/admin-users.db.test.ts \
             services/api/tests/auth.db.test.ts \
             services/api/tests/bookings-webhook.db.test.ts \
             services/api/tests/public-catalog.db.test.ts \
+            services/api/tests/reports.db.test.ts \
             services/api/tests/seat-holds-showtime-ops.db.test.ts \
+            services/api/tests/ssr-share.db.test.ts \
+            services/api/tests/ticket-check-in.db.test.ts \
             --no-file-parallelism \
             --reporter=default \
             --reporter=json \
@@ -142,23 +146,35 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Generate isolated E2E environment and keys
         run: node scripts/generate-e2e-env.mjs .env.e2e
+      - name: Validate Docker Compose configuration
+        run: docker compose -f docker-compose.yml --env-file .env.e2e config --quiet
       - name: Start isolated E2E Docker Compose stack
         run: docker compose -p cinema-e2e --env-file .env.e2e up --build -d --wait
-      - name: Verify 3 init jobs and 6 healthy services
-        run: node scripts/verify-e2e-compose.mjs cinema-e2e .env.e2e
-      - name: Run Playwright E2E tests
+      - name: Verify 3 init jobs, 6 healthy services, and seeded catalog
+        run: |
+          node scripts/verify-e2e-compose.mjs cinema-e2e .env.e2e
+          curl --fail --silent http://127.0.0.1:13000/api/v1/movies >/dev/null
+          curl --fail --silent "http://127.0.0.1:13000/api/v1/showtimes?status=on_sale" >/dev/null
+      - name: Run full Playwright E2E suite (L1-L5)
         run: npm run test:e2e
-      - name: Collect Docker Compose logs on failure
-        if: ${{ failure() }}
+      - name: Record tested commit SHA and sanitize Docker Compose logs
+        if: ${{ always() }}
         run: |
           mkdir -p test-results
+          echo "commit_sha=${{ github.sha }}" > test-results/e2e-metadata.txt
           docker compose -p cinema-e2e --env-file .env.e2e ps -a > test-results/compose-e2e-ps.txt || true
-          docker compose -p cinema-e2e --env-file .env.e2e logs --no-color > test-results/compose-e2e.log || true
-      - name: Upload Playwright report and failure artifacts
-        if: ${{ failure() }}
+          docker compose -p cinema-e2e --env-file .env.e2e logs --no-color \
+            | sed -E \
+              -e 's/(Bearer |token=|password=|PASSWORD=|SECRET=|KEY=)[^"[:space:]&]+/\1[REDACTED]/g' \
+              -e 's/(\\?"(password|accessToken|refreshToken|apiToken|guestManageToken|ticketQrCode)\\?"[[:space:]]*:[[:space:]]*\\?")[^"\\]+/\1[REDACTED]/g' \
+              -e 's/((Set-Cookie|Cookie|X-API-Key|Api-Token)\\?"?[[:space:]]*:[[:space:]]*\\?"?)[^"\\\r\n]+/\1[REDACTED]/gI' \
+              -e 's#(postgres(ql)?://)[^/@[:space:]]+@#\1[REDACTED]@#g' \
+            > test-results/compose-e2e.log || true
+      - name: Upload Playwright report, JUnit XML, traces, and sanitized logs
+        if: ${{ always() }}
         uses: actions/upload-artifact@v6
         with:
-          name: playwright-e2e-failure
+          name: playwright-e2e-artifacts
           path: |
             playwright-report/
             test-results/

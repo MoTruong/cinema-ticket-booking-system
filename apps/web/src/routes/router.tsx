@@ -74,6 +74,10 @@ export const routes: RouteObject[] = [
             ],
           },
           {
+            path: 'policies',
+            lazy: () => import('@/pages/PoliciesPage'),
+          },
+          {
             path: 'forbidden',
             lazy: () => import('@/pages/ForbiddenPage'),
           },
@@ -117,15 +121,7 @@ export const routes: RouteObject[] = [
             path: 'bookings',
             lazy: () => import('@/pages/manager/BookingsPage'),
           },
-          {
-            path: 'reports',
-            lazy: async () => ({
-              Component: createPlaceholderComponent(
-                'Báo cáo cụm rạp',
-                'Báo cáo doanh thu và tỉ lệ lấp đầy cụm rạp (Sprint 3).',
-              ),
-            }),
-          },
+          { path: 'reports', lazy: () => import('@/pages/manager/ReportsPage') },
         ],
       },
       {
@@ -135,15 +131,7 @@ export const routes: RouteObject[] = [
         children: [
           { index: true, element: <Navigate to="dashboard" replace /> },
           { path: 'cinemas', lazy: () => import('@/pages/admin/AdminCinemasPage') },
-          {
-            path: 'dashboard',
-            lazy: async () => ({
-              Component: createPlaceholderComponent(
-                'Tổng quan chuỗi rạp (Admin)',
-                'Dashboard quản trị toàn hệ thống (Sprint 3).',
-              ),
-            }),
-          },
+          { path: 'dashboard', lazy: () => import('@/pages/manager/ReportsPage') },
           { path: 'cinemas/:cinemaId/rooms', lazy: () => import('@/pages/admin/RoomsPage') },
           {
             path: 'genres',
@@ -171,12 +159,7 @@ export const routes: RouteObject[] = [
           },
           {
             path: 'users',
-            lazy: async () => ({
-              Component: createPlaceholderComponent(
-                'Quản lý người dùng',
-                'Quản lý người dùng và phân quyền cụm rạp (Sprint 3).',
-              ),
-            }),
+            lazy: () => import('@/pages/admin/UsersPage'),
           },
         ],
       },

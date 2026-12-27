@@ -1,12 +1,16 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useEffect, useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { z } from 'zod';
 import { ArrowLeft } from 'lucide-react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   SCREEN_FORMATS,
+  ScreenFormatSchema,
+  SeatTypeSchema,
   type Cinema,
   type Screen,
-  type ScreenFormat,
   type ScreenSeatsResponse,
   type SeatType,
 } from '@ctbs/shared';
@@ -48,6 +52,13 @@ const DEFAULT_ROWS: SeatType[] = [
   'vip',
   'couple',
 ];
+
+const screenFormSchema = z.object({
+  name: z.string().trim().min(1, 'Vui lòng nhập tên phòng').max(100, 'Tối đa 100 ký tự'),
+  formats: z.array(ScreenFormatSchema).min(1, 'Chọn ít nhất một định dạng chiếu.'),
+  rowTypes: z.array(SeatTypeSchema).min(1).max(ROW_LABELS.length),
+});
+type ScreenFormValues = z.infer<typeof screenFormSchema>;
 
 function mapScreenError(err: unknown): string {
   if (err instanceof ApiClientError) {
@@ -166,11 +177,17 @@ function ScreenLayoutDialog({ cinemaId, screen, onClose }: ScreenDialogProps) {
   // a screen created here whose layout PUT failed: retry the PUT without creating it again
   const [created, setCreated] = useState<Screen | null>(null);
   const target = screen ?? created;
-  const [name, setName] = useState('');
-  const [formats, setFormats] = useState<ScreenFormat[]>(['2D']);
-  const [rowTypes, setRowTypes] = useState<SeatType[]>(() =>
-    target ? Array.from({ length: target.rowCount }, () => 'standard') : DEFAULT_ROWS,
-  );
+  const { register, handleSubmit, watch, setValue, formState } = useForm<ScreenFormValues>({
+    resolver: zodResolver(screenFormSchema),
+    // replacing a layout reuses the screen's own name/formats so the same schema passes
+    defaultValues: {
+      name: screen?.name ?? '',
+      formats: screen?.supportedFormats ?? ['2D'],
+      rowTypes: screen ? Array.from({ length: screen.rowCount }, () => 'standard') : DEFAULT_ROWS,
+    },
+  });
+  const { errors } = formState;
+  const rowTypes = watch('rowTypes');
   const [formError, setFormError] = useState('');
   const unsupportedGrid = screen !== null && screen.colCount !== SCREEN_COL_COUNT;
 
@@ -181,52 +198,26 @@ function ScreenLayoutDialog({ cinemaId, screen, onClose }: ScreenDialogProps) {
     staleTime: 0,
   });
   useEffect(() => {
-    if (current.data) setRowTypes(current.data);
-  }, [current.data]);
+    if (current.data) setValue('rowTypes', current.data);
+  }, [current.data, setValue]);
   let layoutNote = '';
   if (current.isLoading) layoutNote = 'Đang tải sơ đồ hiện tại…';
   else if (current.isError)
     layoutNote = 'Không tải được sơ đồ hiện tại, form bắt đầu với toàn ghế thường.';
 
-  const save = useMutation({
-    mutationFn: async () => {
-      let saveTarget = target;
-      if (!saveTarget) {
-        saveTarget = await apiClient.post<Screen>(
-          `/cinemas/${encodeURIComponent(cinemaId)}/screens`,
-          {
-            name: name.trim(),
-            supportedFormats: formats,
-            rowCount: rowTypes.length,
-            colCount: SCREEN_COL_COUNT,
-            isActive: true,
-          },
-        );
-        setCreated(saveTarget);
-      }
-      await apiClient.put(`/screens/${encodeURIComponent(saveTarget.id)}/seats`, {
-        rowCount: rowTypes.length,
-        seats: buildSeatLayout(rowTypes),
-      });
-    },
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: SHOWTIME_OPS_KEYS.screens(cinemaId) }),
-  });
-
   function setRowCount(value: number) {
     const count = Math.min(ROW_LABELS.length, Math.max(1, value || 1));
-    setRowTypes((rows) =>
-      Array.from({ length: count }, (_, i) => rows[i] ?? rows[rows.length - 1] ?? 'standard'),
+    setValue(
+      'rowTypes',
+      Array.from(
+        { length: count },
+        (_, i) => rowTypes[i] ?? rowTypes[rowTypes.length - 1] ?? 'standard',
+      ),
     );
   }
 
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
+  const submit = handleSubmit(async (values) => {
     setFormError('');
-    if (!target && formats.length === 0) {
-      setFormError('Chọn ít nhất một định dạng chiếu.');
-      return;
-    }
     if (
       screen &&
       !window.confirm(
@@ -235,17 +226,37 @@ function ScreenLayoutDialog({ cinemaId, screen, onClose }: ScreenDialogProps) {
     ) {
       return;
     }
+    // local copy: `created` state is stale inside this closure right after the POST
+    let saveTarget = target;
     try {
-      await save.mutateAsync();
+      if (!saveTarget) {
+        saveTarget = await apiClient.post<Screen>(
+          `/cinemas/${encodeURIComponent(cinemaId)}/screens`,
+          {
+            name: values.name,
+            supportedFormats: values.formats,
+            rowCount: values.rowTypes.length,
+            colCount: SCREEN_COL_COUNT,
+            isActive: true,
+          },
+        );
+        setCreated(saveTarget);
+      }
+      await apiClient.put(`/screens/${encodeURIComponent(saveTarget.id)}/seats`, {
+        rowCount: values.rowTypes.length,
+        seats: buildSeatLayout(values.rowTypes),
+      });
       onClose();
     } catch (err) {
       setFormError(
-        created
+        saveTarget && !screen
           ? `Đã tạo phòng nhưng chưa lưu được sơ đồ: ${mapScreenError(err)} Bấm lưu để thử lại.`
           : mapScreenError(err),
       );
+    } finally {
+      void queryClient.invalidateQueries({ queryKey: SHOWTIME_OPS_KEYS.screens(cinemaId) });
     }
-  }
+  });
 
   return (
     <Dialog
@@ -259,7 +270,7 @@ function ScreenLayoutDialog({ cinemaId, screen, onClose }: ScreenDialogProps) {
       }
       className="max-w-3xl"
     >
-      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+      <form noValidate onSubmit={(e) => void submit(e)} className="space-y-4">
         <FormError>{formError}</FormError>
         {unsupportedGrid && (
           <FormError>
@@ -279,8 +290,8 @@ function ScreenLayoutDialog({ cinemaId, screen, onClose }: ScreenDialogProps) {
               required
               maxLength={100}
               placeholder="Phòng 04"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
+              error={errors.name?.message}
+              {...register('name')}
             />
             <fieldset className="space-y-1.5">
               <legend className="text-sm font-medium">
@@ -292,17 +303,16 @@ function ScreenLayoutDialog({ cinemaId, screen, onClose }: ScreenDialogProps) {
                     <input
                       type="checkbox"
                       className="accent-primary size-4"
-                      checked={formats.includes(f)}
-                      onChange={(e) =>
-                        setFormats((prev) =>
-                          e.target.checked ? [...prev, f] : prev.filter((x) => x !== f),
-                        )
-                      }
+                      value={f}
+                      {...register('formats')}
                     />
                     {f}
                   </label>
                 ))}
               </div>
+              {errors.formats && (
+                <p className="text-destructive text-xs font-medium">{errors.formats.message}</p>
+              )}
             </fieldset>
           </div>
         )}
@@ -331,11 +341,7 @@ function ScreenLayoutDialog({ cinemaId, screen, onClose }: ScreenDialogProps) {
                     className={cn(SELECT_CLASS, 'h-9 w-full')}
                     value={type}
                     disabled={unsupportedGrid}
-                    onChange={(e) =>
-                      setRowTypes((rows) =>
-                        rows.map((r, j) => (j === i ? (e.target.value as SeatType) : r)),
-                      )
-                    }
+                    onChange={(e) => setValue(`rowTypes.${i}`, e.target.value as SeatType)}
                   >
                     {SEAT_TYPES.map((t) => (
                       <option key={t} value={t}>
@@ -354,7 +360,10 @@ function ScreenLayoutDialog({ cinemaId, screen, onClose }: ScreenDialogProps) {
           <Button type="button" variant="outline" onClick={onClose}>
             Hủy
           </Button>
-          <SubmitButton isPending={save.isPending} disabled={unsupportedGrid || current.isLoading}>
+          <SubmitButton
+            isPending={formState.isSubmitting}
+            disabled={unsupportedGrid || current.isLoading}
+          >
             {target ? 'Lưu sơ đồ' : 'Tạo phòng'}
           </SubmitButton>
         </div>
