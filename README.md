@@ -124,7 +124,24 @@ Xem chi tiết tại [CONTRIBUTING.md](./CONTRIBUTING.md) và các ràng buộc 
 
 ## Triển khai Cloud (Đã chốt)
 
-Nhóm chốt triển khai **Vercel** cho Front-end SPA (`apps/web`) và **Render** cho 3 dịch vụ Back-end (`services/api`, `services/payment`, `services/notification`) cùng **PostgreSQL 17** quản lý tập trung. Xem chi tiết quyết định kiến trúc và cấu hình Branch Protection tại [docs/deployment-cloud-architecture.md](./docs/deployment-cloud-architecture.md).
+Nhóm chốt triển khai **Vercel** cho Front-end SPA (`apps/web`) và **Render** cho 3 dịch vụ Back-end (`services/api`, `services/payment`, `services/notification`) cùng **PostgreSQL 17** quản lý tập trung. Xem chi tiết kiến trúc, cấu hình biến môi trường, xác minh và quy trình khôi phục tại [docs/deployment-cloud-architecture.md](./docs/deployment-cloud-architecture.md).
+
+| Thành phần                   | URL công khai                                        | Ghi chú                                                  |
+| ---------------------------- | ---------------------------------------------------- | -------------------------------------------------------- |
+| **Front-end SPA (Vercel)**   | https://cinema-ticket-booking-system-woad.vercel.app | React 19 SPA, rewrite `/api/*` và `/share/*` sang Render |
+| **Core API (Render)**        | https://ctbs-api-wqis.onrender.com                   | Health check: `/health`                                  |
+| **Swagger UI (OpenAPI 3.1)** | https://ctbs-api-wqis.onrender.com/docs              | Tài liệu REST API tương tác                              |
+
+### Nhận email thử nghiệm trên Cloud & Local
+
+- **Local (Docker Compose):** sử dụng Mailpit tại `http://localhost:8025` (`EMAIL_TRANSPORT=smtp`, `SMTP_HOST=mailpit`, `SMTP_PORT=1025`).
+- **Cloud (Render Free):** Mailpit chỉ chạy local và Render Free chặn outbound SMTP (`25`/`465`/`587`). Trên Render, cấu hình `EMAIL_TRANSPORT=mailtrap_sandbox` (HTTPS cổng `443`) cùng `MAILTRAP_INBOX_ID`, `MAILTRAP_API_TOKEN`, `MAILTRAP_API_BASE_URL` để kiểm tra email xác thực tài khoản và vé QR.
+
+### Troubleshooting & Rollback nhanh
+
+- **Route con trên Vercel bị 404 khi F5:** kiểm tra rule fallback `/(.*) -> /index.html` trong `vercel.json` (đặt rewrite `/api/*`, `/share/*` trước rule fallback nếu dùng Option A Same-Site Proxy).
+- **Đăng nhập / API lỗi CORS hoặc cookie:** kiểm tra `CORS_ORIGIN` khớp domain Vercel, `TRUST_PROXY=1`, `AUTH_COOKIE_SECURE=true`, `AUTH_COOKIE_SAME_SITE=strict` (Option A) hoặc `none` (Option B), và `NODE_ENV=production`.
+- **Rollback:** trên Vercel dùng **Deployments → Instant Rollback** (hoặc `vercel rollback`); trên Render dùng **Events / Deploys → Rollback to this deploy** và `npm run db:rollback --workspace @ctbs/<service> -- --env production` nếu cần hoàn tác migration.
 
 ## Chạy môi trường phát triển bằng Docker Compose
 
