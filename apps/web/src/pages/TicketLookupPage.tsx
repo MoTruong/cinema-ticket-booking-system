@@ -478,14 +478,17 @@ export function Component() {
     }
     setCodeError(undefined);
 
-    const lookupKey = `${code}|${tokenFromUrl}`;
+    const isSameCodeAsUrl = code === codeFromUrl;
+    const effectiveToken = isSameCodeAsUrl ? tokenFromUrl : '';
+    const lookupKey = `${code}|${effectiveToken}`;
     autoLookedUpKeyRef.current = lookupKey;
 
-    if (syncUrl && code !== codeFromUrl) {
+    if (syncUrl && !isSameCodeAsUrl) {
       setParams(
         (prev) => {
           const next = new URLSearchParams(prev);
           next.set('code', code);
+          next.delete('token');
           return next;
         },
         { replace: false },
@@ -495,7 +498,7 @@ export function Component() {
     try {
       const res = await lookupMutation.mutateAsync({
         bookingCode: code,
-        ...(tokenFromUrl ? { guestManageToken: tokenFromUrl } : {}),
+        ...(effectiveToken ? { guestManageToken: effectiveToken } : {}),
       });
       const meta = res.showtime ? undefined : await resolveShowtimeMeta(res.showtimeId);
       setShowtimeMeta(meta);

@@ -90,12 +90,11 @@ export function toGuestBooking(
   showtimeId?: string;
   canManage: boolean;
 } {
-  const isConfirmed = raw.status === 'confirmed';
   const seats = (raw.seats ?? []).map((s) => ({
     seatCode: s.seatCode ?? `${s.rowLabel ?? ''}${s.seatNumber ?? ''}`,
     seatType: s.seatType,
     unitPriceVnd: s.unitPriceVnd ?? s.priceVnd ?? 0,
-    ticketQrCode: isConfirmed ? (s.ticketQrCode ?? null) : null,
+    ticketQrCode: s.ticketQrCode ?? null,
   }));
   const concessions = (raw.concessions ?? []).map((c) => ({
     itemName: c.itemName ?? c.name ?? 'Combo',

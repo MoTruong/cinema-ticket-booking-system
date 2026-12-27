@@ -254,4 +254,83 @@ describe('TicketLookupPage [S3-20]', () => {
       await dialog.findByText('Đã quá thời hạn hủy vé trước giờ chiếu theo quy định của rạp.'),
     ).toBeTruthy();
   });
+
+  it('clears URL token and omits old guestManageToken when looking up a different booking code', async () => {
+    const tokenA = 'gst_v1.payloadA123456.signatureA';
+    const post = vi.spyOn(apiClient, 'post').mockImplementation(async (path, body) => {
+      if (path !== '/bookings/lookup') throw new Error(`Unexpected POST ${path}`);
+      const payload = body as { bookingCode: string; guestManageToken?: string };
+      if (payload.bookingCode === 'CNM-AAAAAAAA') {
+        return {
+          bookingCode: 'CNM-AAAAAAAA',
+          showtimeId: '11111111-1111-4111-8111-111111111111',
+          cinemaId: '22222222-2222-4222-8222-222222222222',
+          status: 'confirmed',
+          maskedCustomerName: 'N***** V** A',
+          maskedCustomerEmail: 'a***@example.com',
+          maskedCustomerPhone: '090***1111',
+          seatsTotalVnd: 95000,
+          concessionsTotalVnd: 0,
+          totalAmountVnd: 95000,
+          confirmedAt: '2026-12-26T00:00:00.000Z',
+          canManage: true,
+          showtime: {
+            movieTitle: 'Phim A',
+            cinemaName: 'Aura Q1',
+            screenName: 'Phòng 01',
+            startsAt: '2026-12-28T12:00:00.000Z',
+          },
+          seats: [
+            { seatCode: 'A1', seatType: 'standard', unitPriceVnd: 95000, ticketQrCode: 'TKT-A1' },
+          ],
+          concessions: [],
+        } as never;
+      }
+      if (payload.bookingCode === 'CNM-BBBBBBBB') {
+        expect(payload.guestManageToken).toBeUndefined();
+        return {
+          bookingCode: 'CNM-BBBBBBBB',
+          showtimeId: '11111111-1111-4111-8111-111111111111',
+          cinemaId: '22222222-2222-4222-8222-222222222222',
+          status: 'confirmed',
+          maskedCustomerName: 'T*** V** B',
+          maskedCustomerEmail: 'b***@example.com',
+          maskedCustomerPhone: '090***2222',
+          seatsTotalVnd: 95000,
+          concessionsTotalVnd: 0,
+          totalAmountVnd: 95000,
+          confirmedAt: '2026-12-26T00:00:00.000Z',
+          canManage: false,
+          showtime: {
+            movieTitle: 'Phim B',
+            cinemaName: 'Aura Q1',
+            screenName: 'Phòng 02',
+            startsAt: '2026-12-28T15:00:00.000Z',
+          },
+          seats: [
+            { seatCode: 'B2', seatType: 'standard', unitPriceVnd: 95000, ticketQrCode: null },
+          ],
+          concessions: [],
+        } as never;
+      }
+      throw new Error(`Unexpected bookingCode ${payload.bookingCode}`);
+    });
+
+    renderLookup(`/tickets/lookup?code=CNM-AAAAAAAA&token=${encodeURIComponent(tokenA)}`);
+    expect(await screen.findByText('Phim A')).toBeTruthy();
+
+    const input = screen.getByPlaceholderText('VD: CNM-8X4K2P9Q');
+    fireEvent.change(input, { target: { value: 'CNM-BBBBBBBB' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Tra cứu' }));
+
+    expect(await screen.findByText('Phim B')).toBeTruthy();
+    expect(screen.getByTestId('search').textContent).toBe('?code=CNM-BBBBBBBB');
+    expect(screen.queryByRole('img', { name: /Mã QR vé/i })).toBeNull();
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(post).toHaveBeenLastCalledWith(
+      '/bookings/lookup',
+      { bookingCode: 'CNM-BBBBBBBB' },
+      { skipAuth: true, skipRefresh: true },
+    );
+  });
 });
