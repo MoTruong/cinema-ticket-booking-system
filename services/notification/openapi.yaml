@@ -1,12 +1,16 @@
 openapi: 3.1.0
 info:
   title: Cinema Notification Service
-  version: 0.1.0
+  version: 0.2.0
   description: |
-    Public dependency health check for Notification Service. Future protected
-    operations use a Core API bearer JWT signed with Ed25519 (`EdDSA`), with
-    the Notification audience, the operation's exact scope, and an `iat` to
-    `exp` lifetime of 1 to 60 seconds.
+    Notification service for the cinema SOA responsible for transactional email
+    rendering, QR code PNG embedding, and email delivery via SMTP or Mailtrap
+    Sandbox HTTPS API (`EMAIL_TRANSPORT=mailtrap_sandbox`, port 443).
+
+    `GET /health` is public. `POST /api/v1/notifications/send` is protected by a
+    Core API bearer JWT signed with Ed25519 (`EdDSA`), matching the configured
+    `iss` and `aud` claims, carrying the exact `notification:send` scope, and
+    using an `iat` to `exp` lifetime of 1 to 60 seconds.
 servers:
   - url: /
 paths:
@@ -21,26 +25,147 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                required: [status, service]
-                properties:
-                  status:
-                    type: string
-                    const: ok
-                  service:
-                    type: string
-                    const: '@ctbs/notification'
+                $ref: '#/components/schemas/Health'
         '503':
-          description: The service cannot reach PostgreSQL or SMTP.
+          description: >-
+            The service cannot reach PostgreSQL or the configured email
+            transport (SMTP / Mailtrap Sandbox).
           content:
             application/json:
               schema:
-                type: object
-                required: [status, service]
-                properties:
-                  status:
-                    type: string
-                    const: unavailable
-                  service:
-                    type: string
-                    const: '@ctbs/notification'
+                $ref: '#/components/schemas/Health'
+  /api/v1/notifications/send:
+    post:
+      operationId: sendNotification
+      summary: Render and send a transactional email notification
+      description: |
+        Validates the request payload with a strict schema, renders the
+        corresponding HTML/text template (with inline QR PNGs when sending
+        tickets), logs delivery state in `notification_logs` when persistence is
+        configured, and delivers the email via the configured email transport
+        (SMTP or Mailtrap Sandbox HTTPS API).
+      security:
+        - serviceToken: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendNotificationRequest'
+      responses:
+        '200':
+          description: >-
+            Notification accepted by the configured email transport (SMTP /
+            Mailtrap Sandbox) and logged as sent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SendNotificationResponse'
+        '400':
+          description: Invalid notification payload or template inputs.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing, expired, or invalid Ed25519 service token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Valid service token missing the notification:send scope.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          description: >-
+            Email delivery failed via the configured transport (SMTP / Mailtrap
+            Sandbox).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  securitySchemes:
+    serviceToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Ed25519 (`EdDSA`) service-to-service JWT issued by Core API with
+        matching `iss` and `aud`, exact scope `notification:send`, and lifetime
+        `1 <= exp - iat <= 60` seconds.
+  parameters:
+    RequestId:
+      name: X-Request-Id
+      in: header
+      required: false
+      schema:
+        type: string
+        maxLength: 128
+  schemas:
+    Health:
+      type: object
+      required: [status, service]
+      properties:
+        status:
+          type: string
+          enum: [ok, unavailable]
+        service:
+          type: string
+          const: '@ctbs/notification'
+    NotificationType:
+      type: string
+      enum:
+        - email_verification
+        - password_reset
+        - booking_ticket
+        - booking_cancelled
+    SendNotificationRequest:
+      type: object
+      additionalProperties: false
+      required: [type, recipientEmail, recipientName, payload]
+      properties:
+        type:
+          $ref: '#/components/schemas/NotificationType'
+        recipientEmail:
+          type: string
+          format: email
+          maxLength: 255
+        recipientName:
+          type: string
+          minLength: 1
+          maxLength: 150
+        bookingCode:
+          type: string
+          minLength: 1
+          maxLength: 32
+        payload:
+          type: object
+          additionalProperties: true
+    SendNotificationResponse:
+      type: object
+      required: [notificationId, status]
+      properties:
+        notificationId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          const: sent
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
