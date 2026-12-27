@@ -3,6 +3,8 @@ export * from './middlewares/index.js';
 
 export { API_SERVICE_VERSION, createApp, type CreateAppOptions } from './app.js';
 export {
+  DEFAULT_AUTH_LOGIN_RATE_LIMIT_MAX,
+  DEFAULT_AUTH_LOGIN_RATE_LIMIT_WINDOW_MS,
   LOG_LEVEL_VALUES,
   NODE_ENV_VALUES,
   parseApiEnv,

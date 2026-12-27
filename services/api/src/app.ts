@@ -5,7 +5,13 @@ import type { Knex } from 'knex';
 import type { Logger } from 'pino';
 import type { AuthConfig } from './auth/config.js';
 import { createKnexAuthRepository, type AuthRepository } from './auth/repository.js';
-import type { ApiEnv, BookingPolicyConfig, SeatHoldPolicyConfig } from './config/env.js';
+import {
+  DEFAULT_AUTH_LOGIN_RATE_LIMIT_MAX,
+  DEFAULT_AUTH_LOGIN_RATE_LIMIT_WINDOW_MS,
+  type ApiEnv,
+  type BookingPolicyConfig,
+  type SeatHoldPolicyConfig,
+} from './config/env.js';
 import { createDocsRouter, loadOpenApiDocument, type OpenApiDocument } from './docs/openapi.js';
 import { deriveGuestManageSigningKey } from './lib/booking-helpers.js';
 import { createCorsMiddleware } from './lib/cors.js';
@@ -147,6 +153,20 @@ export function createApp(options: CreateAppOptions): Express {
       : undefined);
 
   if (options.authConfig && authRepository) {
+    const effectiveAuthRateLimits: AuthRateLimitConfig =
+      options.authRateLimits?.login !== undefined
+        ? options.authRateLimits
+        : {
+            ...options.authRateLimits,
+            login: {
+              windowMs: DEFAULT_AUTH_LOGIN_RATE_LIMIT_WINDOW_MS,
+              max:
+                env.nodeEnv === 'test'
+                  ? env.authLoginRateLimitMax
+                  : DEFAULT_AUTH_LOGIN_RATE_LIMIT_MAX,
+            },
+          };
+
     app.use(
       '/api/v1/auth',
       createAuthRouter({
@@ -155,7 +175,7 @@ export function createApp(options: CreateAppOptions): Express {
         notificationClient: options.notificationClient,
         logger,
         spaBaseUrl: env.corsOrigins[0] ?? 'http://localhost:5173',
-        rateLimits: options.authRateLimits,
+        rateLimits: effectiveAuthRateLimits,
         bcryptRounds: options.authBcryptRounds,
         now: options.authClock,
       }),
