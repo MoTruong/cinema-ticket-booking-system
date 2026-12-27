@@ -1,13 +1,15 @@
 # `@ctbs/notification`
 
-Notification Service provides the SMTP, QR, and service authentication groundwork for the cinema
-SOA. Core API owns the business workflows and signs service tokens. Notification verifies those
-tokens with a public key and owns its PostgreSQL database. See [database setup](src/db/README.md)
-for its existing tables and migrations.
+Notification Service provides the email delivery (SMTP by default, or Mailtrap Sandbox HTTPS API
+via `EMAIL_TRANSPORT=mailtrap_sandbox`, port 443, PR #54), QR, and service authentication groundwork
+for the cinema SOA. Core API owns the business workflows and signs service tokens. Notification
+verifies those tokens with a public key and owns its PostgreSQL database. See
+[database setup](src/db/README.md) for its existing tables and migrations.
 
 `GET /health` is public. It returns HTTP 200 with
-`{"status":"ok","service":"@ctbs/notification"}` when PostgreSQL and SMTP are reachable and
-HTTP 503 with `status: "unavailable"` otherwise. It does not send an email.
+`{"status":"ok","service":"@ctbs/notification"}` when PostgreSQL and the configured email transport
+(SMTP or Mailtrap Sandbox) are reachable and HTTP 503 with `status: "unavailable"` otherwise. It
+does not send an email.
 
 ## Local development
 
@@ -27,21 +29,24 @@ database URL, and publish Mailpit's SMTP port on loopback using a local Compose 
 the resulting settings and run `npm run start -w @ctbs/notification`. The base Compose file only
 publishes the Mailpit web UI.
 
-| Variable                                                          | Required             | Example                                                                                | Development / production                                                                                   |
-| ----------------------------------------------------------------- | -------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `NODE_ENV`                                                        | No                   | `development`                                                                          | Defaults to development. Use `production` in production.                                                   |
-| `NOTIFICATION_PORT`                                               | Yes                  | `3002`                                                                                 | HTTP port. Compose defaults to 3002.                                                                       |
-| `LOG_LEVEL`                                                       | No                   | `info`                                                                                 | Pino JSON level. Defaults to info.                                                                         |
-| `NOTIFICATION_DATABASE_URL`                                       | Runtime              | `postgresql://notification_user:LOCAL_PASSWORD@postgres:5432/cinema_notification`      | Notification's own database.                                                                               |
-| `NOTIFICATION_TEST_DATABASE_URL`                                  | With `NODE_ENV=test` | `postgresql://notification_user:LOCAL_PASSWORD@postgres:5432/cinema_notification_test` | Separate test database.                                                                                    |
-| `DB_SSL`, `DB_POOL_MIN`, `DB_POOL_MAX`, `DB_STATEMENT_TIMEOUT_MS` | No                   | `false`, `2`, `10`, `5000`                                                             | Shared PostgreSQL settings from `.env.example`. Enable verified TLS as required by your database provider. |
-| `SMTP_HOST`, `SMTP_PORT`                                          | Yes                  | `mailpit`, `1025`                                                                      | Use `mailpit` in Compose. Configure a TLS-capable SMTP provider for production.                            |
-| `SMTP_FROM`                                                       | Yes                  | `sender@example.test`                                                                  | Single sender address. Use the provider's authorized sender in production.                                 |
-| `SMTP_SECURE`                                                     | No                   | `false`                                                                                | Use `true` for implicit TLS. Production and authenticated SMTP require STARTTLS when implicit TLS is off.  |
-| `SMTP_USER`, `SMTP_PASSWORD`                                      | Paired, if used      | Empty for Mailpit                                                                      | Supply both only when the provider requires auth.                                                          |
-| `SERVICE_TOKEN_PUBLIC_KEY`                                        | Yes                  | Ed25519 SPKI public PEM                                                                | Accepts multiline PEM or literal `\n` separators. Startup rejects missing or invalid keys.                 |
-| `SERVICE_TOKEN_ISSUER`, `SERVICE_TOKEN_AUDIENCE`                  | No                   | `core-api`, `notification`                                                             | Defaults shown. Coordinate values with Core API before deploying.                                          |
-| `MAILPIT_UI_PORT`                                                 | No                   | `8025`                                                                                 | Compose publishes the UI on host loopback.                                                                 |
+| Variable                                                          | Required                | Example                                                                                | Development / production                                                                                   |
+| ----------------------------------------------------------------- | ----------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`                                                        | No                      | `development`                                                                          | Defaults to development. Use `production` in production.                                                   |
+| `NOTIFICATION_PORT`                                               | Yes                     | `3002`                                                                                 | HTTP port. Compose defaults to 3002.                                                                       |
+| `LOG_LEVEL`                                                       | No                      | `info`                                                                                 | Pino JSON level. Defaults to info.                                                                         |
+| `NOTIFICATION_DATABASE_URL`                                       | Runtime                 | `postgresql://notification_user:LOCAL_PASSWORD@postgres:5432/cinema_notification`      | Notification's own database.                                                                               |
+| `NOTIFICATION_TEST_DATABASE_URL`                                  | With `NODE_ENV=test`    | `postgresql://notification_user:LOCAL_PASSWORD@postgres:5432/cinema_notification_test` | Separate test database.                                                                                    |
+| `DB_SSL`, `DB_POOL_MIN`, `DB_POOL_MAX`, `DB_STATEMENT_TIMEOUT_MS` | No                      | `false`, `2`, `10`, `5000`                                                             | Shared PostgreSQL settings from `.env.example`. Enable verified TLS as required by your database provider. |
+| `EMAIL_TRANSPORT`                                                 | No                      | `smtp`                                                                                 | Email transport mode: `smtp` (default) or `mailtrap_sandbox` (Mailtrap HTTPS API, port 443, PR #54).       |
+| `SMTP_HOST`, `SMTP_PORT`                                          | When `smtp`             | `mailpit`, `1025`                                                                      | Required when `EMAIL_TRANSPORT=smtp`. Use `mailpit` in Compose; use a TLS-capable SMTP provider in prod.   |
+| `SMTP_FROM`                                                       | Yes                     | `sender@example.test`                                                                  | Single sender address. Use the provider's authorized sender in production.                                 |
+| `SMTP_SECURE`                                                     | No                      | `false`                                                                                | Use `true` for implicit TLS. Production and authenticated SMTP require STARTTLS when implicit TLS is off.  |
+| `SMTP_USER`, `SMTP_PASSWORD`                                      | Paired, if used         | Empty for Mailpit                                                                      | Supply both only when the provider requires auth.                                                          |
+| `MAILTRAP_API_TOKEN`, `MAILTRAP_INBOX_ID`                         | When `mailtrap_sandbox` | _(secret)_, `123456`                                                                   | Required when `EMAIL_TRANSPORT=mailtrap_sandbox` (HTTPS API port 443, PR #54).                             |
+| `MAILTRAP_API_BASE_URL`                                           | No                      | `https://sandbox.api.mailtrap.io`                                                      | Optional HTTPS base URL override for `EMAIL_TRANSPORT=mailtrap_sandbox` (no credentials, query, or hash).  |
+| `SERVICE_TOKEN_PUBLIC_KEY`                                        | Yes                     | Ed25519 SPKI public PEM                                                                | Accepts multiline PEM or literal `\n` separators. Startup rejects missing or invalid keys.                 |
+| `SERVICE_TOKEN_ISSUER`, `SERVICE_TOKEN_AUDIENCE`                  | No                      | `core-api`, `notification`                                                             | Defaults shown. Coordinate values with Core API before deploying.                                          |
+| `MAILPIT_UI_PORT`                                                 | No                      | `8025`                                                                                 | Compose publishes the UI on host loopback.                                                                 |
 
 ## Mailpit and QR
 
@@ -102,8 +107,8 @@ Mounted in `src/app.ts` behind `requireServiceToken(verifyServiceToken, 'notific
 
 - **Validation**: `sendNotificationBodySchema` (strict Zod schema) supporting 4 notification types:
   `email_verification`, `password_reset`, `booking_ticket`, and `booking_cancelled`.
-- **Template rendering & QR**: `renderNotificationEmail` escapes HTML fields, formats timestamps in Vietnam local time (`Asia/Ho_Chi_Minh`, `HH:mm DD/MM/YYYY`), renders safe HTTP(S) guest manage links and per-seat QR PNG images (up to 6 inline images per email, capped at 60 KiB HTML) generated via `generateQrCode`, and throws `NotificationTemplateError` (`400`) on invalid template inputs or oversized bodies (PR #61).
-- **Persistence & log safety**: When `logStore` (`notification_logs` in `cinema_notification`) is wired, writes a pending log row with `request_id` before SMTP send and updates it to `sent` (with `messageId`) or `failed` (with sanitized error message). Pino logger automatically redacts `guestManageToken` and `guestManageUrl` (including under `payload.*`).
+- **Template rendering & QR**: `renderNotificationEmail` escapes HTML fields, formats timestamps in Vietnam local time (`Asia/Ho_Chi_Minh`, `HH:mm DD/MM/YYYY`), renders safe HTTP(S) guest manage links and per-seat QR PNG images (verified up to 8 seats / 8 inline QR PNG images per email matching `MAX_HOLD_SEATS = 8`, capped at 64 KiB for both HTML and text via `MAX_HTML_BYTES` / `MAX_TEXT_BYTES`) generated via `generateQrCode`, and throws `NotificationTemplateError` (`400`) on invalid template inputs or oversized bodies (PR #61).
+- **Persistence & log safety**: When `logStore` (`notification_logs` in `cinema_notification`) is wired, writes a pending log row with `request_id` before sending via the configured email transport (SMTP or Mailtrap Sandbox HTTPS API, PR #54) and updates it to `sent` (with `messageId`) or `failed` (with sanitized error message). Pino logger automatically redacts `guestManageToken` and `guestManageUrl` (including under `payload.*`).
 - **Responses**: `200` (`{ notificationId, status: "sent" }`), `400` (`VALIDATION_ERROR`),
   `401` (invalid/missing/expired Ed25519 token), `403` (missing `notification:send` scope),
   `502` (`NOTIFICATION_DELIVERY_FAILED`).
@@ -116,7 +121,7 @@ sequenceDiagram
     participant Core as Core API
     participant Notification as Notification Service
     participant DB as cinema_notification
-    participant SMTP as Nodemailer / Mailpit (dev)
+    participant SMTP as Mailpit / SMTP / Mailtrap Sandbox
     Core->>Core: Sign JWT with Ed25519 private key (exp - iat <= 60s)
     Core->>Notification: POST /api/v1/notifications/send (Bearer JWT + X-Request-Id)
     Notification->>Notification: Verify signature, iss, aud, scope, iat/exp
@@ -127,8 +132,8 @@ sequenceDiagram
     else Verified and authorized
         Notification->>Notification: Validate payload (Zod), render HTML/text & QR PNG
         Notification->>DB: Insert pending row in notification_logs
-        Notification->>SMTP: Send email using configured mailer
-        alt SMTP unavailable
+        Notification->>SMTP: Send email using configured transport (SMTP / Mailtrap HTTPS)
+        alt Email delivery unavailable
             SMTP-->>Notification: Delivery fails
             Notification->>DB: Update status = failed (sanitized reason)
             Notification-->>Core: 502 NOTIFICATION_DELIVERY_FAILED
