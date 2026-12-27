@@ -62,6 +62,11 @@ describe('SeatMap', () => {
     expect(onToggle).not.toHaveBeenCalled();
     expect(sold.getAttribute('aria-disabled')).toBe('true');
     expect(sold.hasAttribute('disabled')).toBe(false);
+    expect(screen.getByRole('status').textContent).toBe(
+      'Ghế B2 đã có người mua. Vui lòng chọn ghế khác.',
+    );
+    fireEvent.click(seat(/^Ghế B1,/));
+    expect(screen.getByRole('status').textContent).toBe('');
   });
 
   it('shows the running subtotal of selected seats', () => {
