@@ -11,7 +11,7 @@ import { applyApiFormErrors } from '@/lib/form-errors';
 export function useFormMutation<TValues extends FieldValues, TResult = unknown>(options: {
   schema: z.ZodType<TValues>;
   defaultValues?: DefaultValues<TValues>;
-  /** Reactive values (e.g. data loaded after mount); the form resets when they change. */
+  /** Reactive values (e.g. data loaded after mount); fields the user has edited are kept on reset. */
   values?: TValues;
   allowedFields: readonly (keyof TValues & string)[];
   mutateAsync: (values: TValues) => Promise<TResult>;
@@ -22,6 +22,8 @@ export function useFormMutation<TValues extends FieldValues, TResult = unknown>(
     resolver: zodResolver(options.schema as z.ZodType<TValues, TValues>),
     defaultValues: options.defaultValues,
     values: options.values,
+    // a background refetch must not wipe what the user is typing
+    resetOptions: { keepDirtyValues: true },
   });
   const [formError, setFormError] = useState<string | undefined>();
 
