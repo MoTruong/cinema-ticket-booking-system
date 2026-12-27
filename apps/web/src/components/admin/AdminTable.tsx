@@ -67,7 +67,12 @@ export interface AdminTableProps<T> {
   isError?: boolean;
   search?: { placeholder: string };
   /** Each select writes its value to ?<param>=; the empty option means "all". */
-  selects?: { label: string; param: string; options: { label: string; value: string }[] }[];
+  selects?: {
+    label: string;
+    param: string;
+    options: { label: string; value: string }[];
+    className?: string;
+  }[];
   extra?: ReactNode;
   addLabel?: string;
   onAdd?: () => void;
@@ -147,7 +152,7 @@ export function AdminTable<T>({
     <section className="bg-card space-y-4 rounded-2xl border p-5 shadow-sm">
       <div className="flex flex-wrap items-center gap-2">
         {search && (
-          <div className="relative min-w-[180px] flex-1">
+          <div className="relative min-w-[220px] flex-1">
             <Search
               className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2"
               aria-hidden
@@ -168,7 +173,11 @@ export function AdminTable<T>({
             aria-label={s.label}
             value={params.get(s.param) ?? ''}
             onChange={(e) => update({ [s.param]: e.target.value, page: '' })}
-            className={cn(SELECT_CLASS, 'bg-card')}
+            className={cn(
+              SELECT_CLASS,
+              'bg-card max-w-full truncate sm:max-w-[220px]',
+              s.className,
+            )}
           >
             <option value="">{s.label}</option>
             {s.options.map((o) => (
