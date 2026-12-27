@@ -8,7 +8,12 @@ import { ApiClientError, apiClient } from '@/lib/api-client';
 import { resetAuthSessionForTests, setAuthenticatedSession } from '@/lib/auth-session';
 import type { AuthenticatedRole, AuthUser } from '@/lib/auth-types';
 import { queryClient } from '@/lib/query-client';
-import { fillDailyBuckets } from '@/components/admin/ReportCharts';
+import {
+  fillDailyBuckets,
+  occupancyByDay,
+  occupancyByWeekSlot,
+  revenueSlices,
+} from '@/components/admin/ReportCharts';
 import { Component as ReportsPage } from './ReportsPage';
 
 const CINEMA_ID = '22222222-2222-4222-8222-222222222222';
@@ -144,6 +149,7 @@ describe('ReportsPage (S3-18)', () => {
     expect(screen.getByText('95.000 ₫')).toBeTruthy();
     expect(screen.getByText('12,5%', { selector: 'p' })).toBeTruthy();
     expect(screen.getByText('Con Mắt Thứ Ba')).toBeTruthy();
+    expect(screen.getByText('Thứ 4 · Tối 12,5%')).toBeTruthy();
     expect(await screen.findByText('+50%')).toBeTruthy();
     expect(screen.getByText('+2,5 điểm %')).toBeTruthy();
     expect(get).toHaveBeenCalledWith('/reports/revenue?from=2026-12-01&to=2026-12-31&groupBy=day');
@@ -159,6 +165,60 @@ describe('ReportsPage (S3-18)', () => {
       ['2026-12-17', 0],
     ]);
     expect(filled[0]?.label).toBe('15/12/2026');
+  });
+
+  it('keeps the top revenue slices and folds the rest into "Khác"', () => {
+    const b = revenue.buckets[0]!;
+    const buckets = [100, 0, 300, 200].map((v, i) => ({
+      ...b,
+      label: `P${i}`,
+      totalRevenueVnd: v,
+    }));
+    expect(revenueSlices(buckets, 2).map((s) => [s.name, s.value])).toEqual([
+      ['P2', 300],
+      ['P3', 200],
+      ['Khác', 100],
+    ]);
+  });
+
+  it('groups occupancy by weekday × time slot and by day, weighted by seats', () => {
+    const base = occupancy.items[0]!;
+    const items = [
+      base, // Wed 19:00 VN, 12/96
+      {
+        ...base,
+        showtimeId: 'b',
+        startsAt: '2026-12-16T13:00:00.000Z',
+        soldSeats: 4,
+        totalSeats: 4,
+      },
+      // Sat 00:30 VN belongs to Friday night's programme
+      {
+        ...base,
+        showtimeId: 'c',
+        movieId: 'm2',
+        movieTitle: 'Phim B',
+        startsAt: '2026-12-18T17:30:00.000Z',
+      },
+    ];
+
+    const grid = occupancyByWeekSlot(items);
+    expect(grid[2]![2]).toMatchObject({
+      slot: 'evening',
+      showtimes: 2,
+      soldSeats: 16,
+      totalSeats: 100,
+    });
+    expect(grid[2]![2]!.rate).toBe(16);
+    expect(grid[4]![3]).toMatchObject({ slot: 'late_night', showtimes: 1 });
+    expect(grid[5]!.every((c) => c.showtimes === 0)).toBe(true);
+
+    expect(occupancyByDay(items, '2026-12-16', '2026-12-19')).toEqual([
+      { key: '2026-12-16', showtimes: 2, rate: 16 },
+      { key: '2026-12-17', showtimes: 0, rate: null },
+      { key: '2026-12-18', showtimes: 1, rate: 12.5 },
+      { key: '2026-12-19', showtimes: 0, rate: null },
+    ]);
   });
 
   it('pins a manager to their own cinema even when the URL names another one', async () => {
