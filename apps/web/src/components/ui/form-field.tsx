@@ -11,6 +11,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 
+// shortcut: still used by UserFormDialog (#69) until it moves to react-hook-form; drop it then.
+export type FieldErrors<T> = Partial<Record<keyof T, string>>;
+
 /** Props every presentational form takes; fed by `useFormMutation` (react-hook-form + zod). */
 export interface FormProps<T extends FieldValues> {
   form: UseFormReturn<T, unknown, T>;
