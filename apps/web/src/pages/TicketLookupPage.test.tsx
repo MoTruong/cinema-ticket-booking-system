@@ -81,7 +81,9 @@ describe('TicketLookupPage [S3-20]', () => {
     expect(await screen.findByText('Zootopia 2')).toBeTruthy();
     expect(screen.getByText('gu***@example.com')).toBeTruthy();
     expect(screen.queryByRole('img', { name: /Mã QR vé/i })).toBeNull();
-    expect(screen.getByTestId('search').textContent).toBe('?code=CNM-8X4K2P9Q');
+    await waitFor(() =>
+      expect(screen.getByTestId('search').textContent).toBe('?code=CNM-8X4K2P9Q'),
+    );
     expect(post).toHaveBeenCalledTimes(1);
     expect(post).toHaveBeenCalledWith(
       '/bookings/lookup',

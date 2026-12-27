@@ -1,3 +1,4 @@
+import { zodResolver } from '@hookform/resolvers/zod';
 import {
   Armchair,
   CalendarDays,
@@ -11,7 +12,9 @@ import {
   Ticket,
 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
+import { useForm } from 'react-hook-form';
 import { Link, useSearchParams } from 'react-router';
+import { z } from 'zod';
 import { TicketQrCode } from '@/components/booking/TicketQrCode';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
@@ -45,6 +48,30 @@ const BOOKING_CODE_PATTERN = /^CNM-[A-Z0-9]{8}$/;
 export function normalizeBookingCode(raw: string): string {
   return raw.trim().toUpperCase();
 }
+
+const lookupSchema = z.object({
+  bookingCode: z
+    .string()
+    .transform((v) => normalizeBookingCode(v))
+    .refine((v) => v.length > 0, 'Vui lòng nhập mã đặt chỗ.')
+    .refine(
+      (v) => BOOKING_CODE_PATTERN.test(v),
+      'Mã đặt chỗ phải có dạng CNM- kèm 8 ký tự (VD: CNM-8X4K2P9Q).',
+    ),
+});
+
+type LookupFormValues = z.infer<typeof lookupSchema>;
+
+const cancelSchema = z.object({
+  guestManageToken: z
+    .string()
+    .trim()
+    .min(16, 'Vui lòng nhập mã quản lý hủy vé hợp lệ từ email (tối thiểu 16 ký tự).')
+    .max(256, 'Mã quản lý hủy vé tối đa 256 ký tự.'),
+  reason: z.string().trim().max(255, 'Lý do hủy tối đa 255 ký tự.').optional(),
+});
+
+type CancelFormValues = z.infer<typeof cancelSchema>;
 
 function mapCancelErrorMessage(err: unknown): string {
   if (err instanceof ApiClientError) {
@@ -99,16 +126,29 @@ const DT = 'text-muted-foreground mb-1 flex items-center gap-1.5 text-xs';
 export function TicketLookupView(props: TicketLookupViewProps) {
   const { booking } = props;
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [inputCode, setInputCode] = useState(props.defaultBookingCode ?? '');
-  const [guestTokenInput, setGuestTokenInput] = useState(props.defaultGuestToken ?? '');
+
+  const lookupForm = useForm<LookupFormValues>({
+    resolver: zodResolver(lookupSchema),
+    defaultValues: { bookingCode: props.defaultBookingCode ?? '' },
+  });
+
+  const cancelForm = useForm<CancelFormValues>({
+    resolver: zodResolver(cancelSchema),
+    defaultValues: { guestManageToken: props.defaultGuestToken ?? '', reason: '' },
+  });
+
+  const { reset: resetLookup } = lookupForm;
+  const { reset: resetCancel } = cancelForm;
 
   useEffect(() => {
-    setInputCode(props.defaultBookingCode ?? '');
-  }, [props.defaultBookingCode]);
+    resetLookup({ bookingCode: props.defaultBookingCode ?? '' });
+  }, [props.defaultBookingCode, resetLookup]);
 
   useEffect(() => {
-    setGuestTokenInput(props.defaultGuestToken ?? '');
-  }, [props.defaultGuestToken]);
+    if (confirmOpen) {
+      resetCancel({ guestManageToken: props.defaultGuestToken ?? '', reason: '' });
+    }
+  }, [props.defaultGuestToken, confirmOpen, resetCancel]);
 
   // the API enforces the time-based policy; the UI only hides the button for non-confirmed bookings
   const canCancel = booking?.status === 'confirmed';
@@ -118,7 +158,11 @@ export function TicketLookupView(props: TicketLookupViewProps) {
       : [];
 
   const inputId = useId();
-  const describedBy = props.codeError ? `${inputId}-error` : `${inputId}-hint`;
+  const displayedCodeError = lookupForm.formState.errors.bookingCode?.message ?? props.codeError;
+  const displayedTokenError =
+    cancelForm.formState.errors.guestManageToken?.message ?? props.tokenError;
+  const displayedReasonError = cancelForm.formState.errors.reason?.message;
+  const describedBy = displayedCodeError ? `${inputId}-error` : `${inputId}-hint`;
 
   return (
     <section className="mx-auto max-w-4xl space-y-8">
@@ -133,10 +177,7 @@ export function TicketLookupView(props: TicketLookupViewProps) {
 
           <form
             noValidate
-            onSubmit={(e) => {
-              e.preventDefault();
-              props.onLookup(inputCode);
-            }}
+            onSubmit={lookupForm.handleSubmit((values) => props.onLookup(values.bookingCode))}
             className="space-y-2 text-left"
           >
             <label htmlFor={inputId} className="sr-only">
@@ -150,19 +191,17 @@ export function TicketLookupView(props: TicketLookupViewProps) {
                 />
                 <input
                   id={inputId}
-                  name="bookingCode"
                   required
                   maxLength={16}
                   autoComplete="off"
                   autoCapitalize="characters"
                   spellCheck={false}
                   inputMode="text"
-                  value={inputCode}
-                  onChange={(e) => setInputCode(e.target.value)}
                   placeholder="VD: CNM-8X4K2P9Q"
-                  aria-invalid={props.codeError ? true : undefined}
+                  aria-invalid={displayedCodeError ? true : undefined}
                   aria-describedby={describedBy}
                   className="h-12 w-full rounded-xl bg-transparent pr-3 pl-11 font-mono text-lg tracking-widest text-gray-900 uppercase placeholder:font-sans placeholder:text-base placeholder:tracking-normal placeholder:text-gray-400 placeholder:normal-case focus-visible:ring-2 focus-visible:ring-purple-300 focus-visible:outline-none"
+                  {...lookupForm.register('bookingCode')}
                 />
               </div>
               <SubmitButton
@@ -172,12 +211,12 @@ export function TicketLookupView(props: TicketLookupViewProps) {
                 Tra cứu
               </SubmitButton>
             </div>
-            {props.codeError ? (
+            {displayedCodeError ? (
               <p
                 id={`${inputId}-error`}
                 className="inline-block rounded-md bg-white px-2 py-0.5 text-xs font-medium text-red-600"
               >
-                {props.codeError}
+                {displayedCodeError}
               </p>
             ) : (
               <p id={`${inputId}-hint`} className="px-2 text-xs text-purple-100">
@@ -384,29 +423,28 @@ export function TicketLookupView(props: TicketLookupViewProps) {
         >
           <form
             noValidate
-            onSubmit={(e) => {
-              e.preventDefault();
-              const fd = new FormData(e.currentTarget);
-              props.onCancel(
-                String(fd.get('reason') ?? '').trim() || undefined,
-                guestTokenInput.trim() || undefined,
-              );
-            }}
+            onSubmit={cancelForm.handleSubmit((values) =>
+              props.onCancel(values.reason || undefined, values.guestManageToken),
+            )}
           >
             <fieldset disabled={props.isCancelling} className="space-y-4">
               <FormError>{props.cancelError}</FormError>
               <TextField
                 label="Mã quản lý hủy vé (từ email)"
-                name="guestManageToken"
                 required
                 maxLength={256}
-                value={guestTokenInput}
-                onChange={(e) => setGuestTokenInput(e.target.value)}
-                error={props.tokenError}
+                error={displayedTokenError}
                 placeholder="VD: gst_..."
                 hint="Bắt buộc để xác thực quyền hủy vé khách vãng lai."
+                {...cancelForm.register('guestManageToken')}
               />
-              <TextField label="Lý do hủy" name="reason" maxLength={255} hint="Không bắt buộc." />
+              <TextField
+                label="Lý do hủy"
+                maxLength={255}
+                error={displayedReasonError}
+                hint="Không bắt buộc."
+                {...cancelForm.register('reason')}
+              />
               <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                 <Button type="button" variant="outline" onClick={() => setConfirmOpen(false)}>
                   Giữ vé
