@@ -48,6 +48,12 @@ export function SeatImage({
   );
 }
 
+const UNAVAILABLE_TITLE: Record<SeatStatus, string> = {
+  available: '',
+  held: 'Ghế đang được khách khác giữ',
+  sold: 'Ghế đã bán',
+};
+
 export function SeatButton({
   id,
   type,
@@ -65,8 +71,9 @@ export function SeatButton({
       type="button"
       data-seat-id={id}
       tabIndex={tabIndex}
-      // aria-disabled instead of disabled so sold/held seats stay reachable by arrow keys
-      onClick={isUnavailable ? undefined : onToggle}
+      // aria-disabled instead of disabled so sold/held seats stay reachable and can explain themselves on click
+      onClick={onToggle}
+      title={isUnavailable ? UNAVAILABLE_TITLE[status] : undefined}
       aria-disabled={isUnavailable || undefined}
       aria-pressed={isUnavailable ? undefined : isSelected}
       aria-label={label}
