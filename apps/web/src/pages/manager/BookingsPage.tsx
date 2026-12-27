@@ -14,7 +14,7 @@ import { useCinemasQuery } from '@/hooks/use-catalog';
 import { useOpsContext } from '@/hooks/use-ops';
 import { useOpsBookingDetailQuery, useOpsBookingsQuery } from '@/hooks/use-ops-bookings';
 import { useOpsShowtimesQuery } from '@/hooks/use-showtime-ops';
-import { formatVnd, formatVnShowtime } from '@/lib/format';
+import { formatVnd, formatVnDate, formatVnShowtime, formatVnTime } from '@/lib/format';
 import { BOOKING_STATUS_LABELS, SEAT_TYPE_LABELS } from '@/pages/account/booking-shared';
 
 const BOOKING_STATUS_TONES: Record<BookingStatus, StatusTone> = {
@@ -294,7 +294,7 @@ export function Component() {
   const showtimeOptions = useMemo(
     () =>
       (showtimesQuery.data?.data ?? []).map((st) => ({
-        label: `${st.movieTitle} · ${st.screenName} · ${formatVnShowtime(st.startsAt)}`,
+        label: `${st.movieTitle} · ${formatVnTime(st.startsAt)} ${formatVnDate(st.startsAt)}`,
         value: st.id,
       })),
     [showtimesQuery.data],
@@ -307,6 +307,7 @@ export function Component() {
         label: 'Tất cả cụm rạp',
         param: 'cinemaId',
         options: (cinemasQuery.data ?? []).map((c) => ({ label: c.name, value: c.id })),
+        className: 'w-full sm:w-44',
       });
     }
     items.push(
@@ -314,11 +315,13 @@ export function Component() {
         label: 'Tất cả suất chiếu',
         param: 'showtimeId',
         options: showtimeOptions,
+        className: 'w-full sm:w-60',
       },
       {
         label: 'Trạng thái',
         param: 'status',
         options: BOOKING_STATUSES.map((s) => ({ label: BOOKING_STATUS_LABELS[s], value: s })),
+        className: 'w-full sm:w-36',
       },
     );
     return items;
