@@ -1,14 +1,15 @@
 import { ArrowLeft } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
+import { z } from 'zod';
 import { TicketQrCode } from '@/components/booking/TicketQrCode';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
-import { FormError, TextField } from '@/components/ui/form-field';
+import { FormError, TextField, type FormProps } from '@/components/ui/form-field';
 import { useCancelMyBookingMutation, useMyBookingDetailQuery } from '@/hooks/use-account';
 import { useMovieDetailQuery, useShowtimeDetailQuery } from '@/hooks/use-catalog';
-import { getApiErrorMessage } from '@/lib/form-errors';
+import { useFormMutation } from '@/hooks/use-form-mutation';
 import { formatVnd, formatVnShowtime } from '@/lib/format';
 import {
   BookingStatusBadge,
@@ -24,10 +25,13 @@ interface CustomerBookingDetailViewProps {
   isError?: boolean;
   onRetry?: () => void;
   /** Maps to CancelBookingRequest { reason? }. */
-  onCancel: (reason?: string) => void;
-  isCancelling?: boolean;
-  cancelError?: string;
+  cancelForm: FormProps<CancelValues>;
 }
+
+const cancelSchema = z.object({
+  reason: z.string().trim().max(255, 'Lý do hủy tối đa 255 ký tự'),
+});
+type CancelValues = z.infer<typeof cancelSchema>;
 
 function BackLink() {
   return (
@@ -46,10 +50,9 @@ export function CustomerBookingDetailView({
   isLoading,
   isError,
   onRetry,
-  onCancel,
-  isCancelling,
-  cancelError,
+  cancelForm,
 }: CustomerBookingDetailViewProps) {
+  const { form, onSubmit, isPending: isCancelling, formError: cancelError } = cancelForm;
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   if (isLoading) {
@@ -209,18 +212,18 @@ export function CustomerBookingDetailView({
           </>
         }
       >
-        <form
-          noValidate
-          onSubmit={(e) => {
-            e.preventDefault();
-            onCancel(String(new FormData(e.currentTarget).get('reason') ?? '').trim() || undefined);
-          }}
-        >
+        <form noValidate onSubmit={onSubmit}>
           <fieldset disabled={isCancelling} className="space-y-4">
             <FormError>{cancelError}</FormError>
-            <TextField label="Lý do hủy" name="reason" maxLength={255} hint="Không bắt buộc." />
+            <TextField
+              label="Lý do hủy"
+              maxLength={255}
+              hint="Không bắt buộc."
+              error={form.formState.errors.reason?.message}
+              {...form.register('reason')}
+            />
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <Button variant="outline" onClick={() => setConfirmOpen(false)}>
+              <Button type="button" variant="outline" onClick={() => setConfirmOpen(false)}>
                 Giữ vé
               </Button>
               <Button type="submit" variant="destructive" aria-busy={isCancelling}>
@@ -238,7 +241,12 @@ export function Component() {
   const { bookingCode = '' } = useParams();
   const detailQuery = useMyBookingDetailQuery(bookingCode);
   const cancelMutation = useCancelMyBookingMutation(bookingCode);
-  const [cancelError, setCancelError] = useState<string | undefined>();
+  const cancelForm = useFormMutation<CancelValues>({
+    schema: cancelSchema,
+    defaultValues: { reason: '' },
+    allowedFields: ['reason'],
+    mutateAsync: ({ reason }) => cancelMutation.mutateAsync(reason ? { reason } : undefined),
+  });
 
   const fallbackShowtimeId =
     detailQuery.data && !detailQuery.data.showtime ? detailQuery.data.showtimeId : '';
@@ -264,14 +272,7 @@ export function Component() {
       isLoading={detailQuery.isLoading}
       isError={detailQuery.isError}
       onRetry={() => void detailQuery.refetch()}
-      onCancel={(reason) => {
-        setCancelError(undefined);
-        cancelMutation
-          .mutateAsync(reason ? { reason } : undefined)
-          .catch((err) => setCancelError(getApiErrorMessage(err, 'Không thể hủy vé lúc này.')));
-      }}
-      isCancelling={cancelMutation.isPending}
-      cancelError={cancelError}
+      cancelForm={cancelForm}
     />
   );
 }
