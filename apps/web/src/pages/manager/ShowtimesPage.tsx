@@ -1,6 +1,14 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useEffect, useState } from 'react';
+import { useForm } from 'react-hook-form';
 import { useSearchParams } from 'react-router';
-import type { ScreenFormat, ShowtimeDetail, ShowtimeStatus } from '@ctbs/shared';
+import { z } from 'zod';
+import {
+  ScreenFormatSchema,
+  type ScreenFormat,
+  type ShowtimeDetail,
+  type ShowtimeStatus,
+} from '@ctbs/shared';
 import {
   AdminTable,
   readTableQuery,
@@ -55,6 +63,25 @@ function mapShowtimeErrorMessage(err: unknown): string {
   return getApiErrorMessage(err);
 }
 
+const createShowtimeSchema = z
+  .object({
+    cinemaId: z.string().min(1, 'Vui lòng chọn cụm rạp.'),
+    movieId: z.string().min(1, 'Vui lòng chọn phim.'),
+    screenId: z.string().min(1, 'Vui lòng chọn phòng chiếu.'),
+    format: ScreenFormatSchema,
+    startDate: z.string().min(1, 'Vui lòng chọn ngày bắt đầu.'),
+    startTime: z.string().min(1, 'Vui lòng chọn giờ bắt đầu.'),
+    endDate: z.string().min(1, 'Vui lòng chọn ngày kết thúc.'),
+    endTime: z.string().min(1, 'Vui lòng chọn giờ kết thúc.'),
+  })
+  .refine(
+    (v) =>
+      Date.parse(vnDateTimeToIso(v.endDate, v.endTime)) >
+      Date.parse(vnDateTimeToIso(v.startDate, v.startTime)),
+    { message: 'Giờ kết thúc phải sau giờ bắt đầu.', path: ['endTime'] },
+  );
+type CreateShowtimeValues = z.infer<typeof createShowtimeSchema>;
+
 interface CreateShowtimeDialogProps {
   open: boolean;
   onClose: () => void;
@@ -75,14 +102,21 @@ function CreateShowtimeDialog({
   const cinemas = cinemasQuery.data ?? [];
   const movies = moviesQuery.data?.items ?? [];
 
-  const [cinemaId, setCinemaId] = useState(lockedCinemaId ?? '');
-  const [movieId, setMovieId] = useState('');
-  const [screenId, setScreenId] = useState('');
-  const [format, setFormat] = useState<ScreenFormat>('2D');
-  const [startDate, setStartDate] = useState(() => vnDateKey(new Date()));
-  const [startTime, setStartTime] = useState('19:00');
-  const [endDate, setEndDate] = useState(() => vnDateKey(new Date()));
-  const [endTime, setEndTime] = useState('21:15');
+  const { register, handleSubmit, watch, setValue, formState } = useForm<CreateShowtimeValues>({
+    resolver: zodResolver(createShowtimeSchema),
+    defaultValues: {
+      cinemaId: lockedCinemaId ?? '',
+      movieId: '',
+      screenId: '',
+      format: '2D',
+      startDate: vnDateKey(new Date()),
+      startTime: '19:00',
+      endDate: vnDateKey(new Date()),
+      endTime: '21:15',
+    },
+  });
+  const { cinemaId, movieId, screenId, format, startDate, startTime } = watch();
+  const { errors } = formState;
   const [formError, setFormError] = useState('');
 
   const effectiveCinemaId = isAdmin ? cinemaId : (lockedCinemaId ?? '');
@@ -98,80 +132,66 @@ function CreateShowtimeDialog({
     if (!open) return;
     setFormError('');
     if (!isAdmin) {
-      setCinemaId(lockedCinemaId ?? '');
+      setValue('cinemaId', lockedCinemaId ?? '');
     } else if (!cinemaId && cinemas.length > 0) {
-      setCinemaId(cinemas[0]!.id);
+      setValue('cinemaId', cinemas[0]!.id);
     }
-  }, [open, isAdmin, lockedCinemaId, cinemaId, cinemas]);
+  }, [open, isAdmin, lockedCinemaId, cinemaId, cinemas, setValue]);
 
   // Default movie selection when loaded
   useEffect(() => {
     if (open && !movieId && movies.length > 0) {
-      setMovieId(movies[0]!.id);
+      setValue('movieId', movies[0]!.id);
     }
-  }, [open, movieId, movies]);
+  }, [open, movieId, movies, setValue]);
 
   // Sync screenId when cinema changes
   useEffect(() => {
     if (activeScreens.length === 0) {
-      setScreenId('');
+      setValue('screenId', '');
       return;
     }
     if (!activeScreens.some((s) => s.id === screenId)) {
       const first = activeScreens[0]!;
-      setScreenId(first.id);
+      setValue('screenId', first.id);
       if (first.supportedFormats.length > 0) {
-        setFormat(first.supportedFormats[0]!);
+        setValue('format', first.supportedFormats[0]!);
       }
     }
-  }, [activeScreens, screenId]);
+  }, [activeScreens, screenId, setValue]);
 
   // Ensure format is valid for selected screen
   useEffect(() => {
     if (selectedScreen && !selectedScreen.supportedFormats.includes(format)) {
-      setFormat(selectedScreen.supportedFormats[0] ?? '2D');
+      setValue('format', selectedScreen.supportedFormats[0] ?? '2D');
     }
-  }, [selectedScreen, format]);
+  }, [selectedScreen, format, setValue]);
 
   // Auto-calculate endsAt when movie, startDate, or startTime changes
   useEffect(() => {
     const movie = movies.find((m) => m.id === movieId);
     const totalMinutes = (movie?.durationMinutes ?? 120) + DEFAULT_BUFFER_MINUTES;
     const computed = addMinutesToVnDateTime(startDate, startTime, totalMinutes);
-    setEndDate(computed.endDate);
-    setEndTime(computed.endTime);
-  }, [movieId, startDate, startTime, movies]);
+    setValue('endDate', computed.endDate);
+    setValue('endTime', computed.endTime);
+  }, [movieId, startDate, startTime, movies, setValue]);
 
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
+  const submit = handleSubmit(async (values) => {
     setFormError('');
-
-    if (!effectiveCinemaId || !movieId || !screenId) {
-      setFormError('Vui lòng chọn đầy đủ cụm rạp, phim và phòng chiếu.');
-      return;
-    }
-
-    const startsAt = vnDateTimeToIso(startDate, startTime);
-    const endsAt = vnDateTimeToIso(endDate, endTime);
-    if (Date.parse(endsAt) <= Date.parse(startsAt)) {
-      setFormError('Giờ kết thúc phải sau giờ bắt đầu.');
-      return;
-    }
-
     try {
       await createMutation.mutateAsync({
         cinemaId: effectiveCinemaId,
-        movieId,
-        screenId,
-        format,
-        startsAt,
-        endsAt,
+        movieId: values.movieId,
+        screenId: values.screenId,
+        format: values.format,
+        startsAt: vnDateTimeToIso(values.startDate, values.startTime),
+        endsAt: vnDateTimeToIso(values.endDate, values.endTime),
       });
       onClose();
     } catch (err) {
       setFormError(mapShowtimeErrorMessage(err));
     }
-  }
+  });
 
   return (
     <Dialog
@@ -181,8 +201,13 @@ function CreateShowtimeDialog({
       description="Chọn phim, phòng chiếu, định dạng và khung giờ (giờ Việt Nam UTC+7)."
       className="max-w-lg"
     >
-      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
-        <FormError>{formError}</FormError>
+      <form noValidate onSubmit={(e) => void submit(e)} className="space-y-4">
+        <FormError>
+          {errors.cinemaId?.message ??
+            errors.movieId?.message ??
+            errors.screenId?.message ??
+            formError}
+        </FormError>
 
         <div className="space-y-1.5">
           <label htmlFor="st-cinema" className="text-sm font-medium">
@@ -194,8 +219,8 @@ function CreateShowtimeDialog({
             value={effectiveCinemaId}
             disabled={!isAdmin}
             onChange={(e) => {
-              setCinemaId(e.target.value);
-              setScreenId('');
+              setValue('cinemaId', e.target.value);
+              setValue('screenId', '');
             }}
           >
             {cinemas.map((c) => (
@@ -210,12 +235,7 @@ function CreateShowtimeDialog({
           <label htmlFor="st-movie" className="text-sm font-medium">
             Phim <span className="text-destructive">*</span>
           </label>
-          <select
-            id="st-movie"
-            className={SELECT_CLASS}
-            value={movieId}
-            onChange={(e) => setMovieId(e.target.value)}
-          >
+          <select id="st-movie" className={SELECT_CLASS} {...register('movieId')}>
             {movies.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.title} ({m.durationMinutes} phút)
@@ -234,7 +254,7 @@ function CreateShowtimeDialog({
               className={SELECT_CLASS}
               value={screenId}
               disabled={screensQuery.isPending || activeScreens.length === 0}
-              onChange={(e) => setScreenId(e.target.value)}
+              onChange={(e) => setValue('screenId', e.target.value)}
             >
               {activeScreens.length === 0 ? (
                 <option value="">Không có phòng khả dụng</option>
@@ -252,12 +272,7 @@ function CreateShowtimeDialog({
             <label htmlFor="st-format" className="text-sm font-medium">
               Định dạng <span className="text-destructive">*</span>
             </label>
-            <select
-              id="st-format"
-              className={SELECT_CLASS}
-              value={format}
-              onChange={(e) => setFormat(e.target.value as ScreenFormat)}
-            >
+            <select id="st-format" className={SELECT_CLASS} {...register('format')}>
               {availableFormats.map((f) => (
                 <option key={f} value={f}>
                   {f}
@@ -272,15 +287,15 @@ function CreateShowtimeDialog({
             label="Ngày bắt đầu"
             type="date"
             required
-            value={startDate}
-            onChange={(e) => setStartDate(e.target.value)}
+            error={errors.startDate?.message}
+            {...register('startDate')}
           />
           <TextField
             label="Giờ bắt đầu"
             type="time"
             required
-            value={startTime}
-            onChange={(e) => setStartTime(e.target.value)}
+            error={errors.startTime?.message}
+            {...register('startTime')}
           />
         </div>
 
@@ -289,15 +304,15 @@ function CreateShowtimeDialog({
             label="Ngày kết thúc"
             type="date"
             required
-            value={endDate}
-            onChange={(e) => setEndDate(e.target.value)}
+            error={errors.endDate?.message}
+            {...register('endDate')}
           />
           <TextField
             label="Giờ kết thúc"
             type="time"
             required
-            value={endTime}
-            onChange={(e) => setEndTime(e.target.value)}
+            error={errors.endTime?.message}
+            {...register('endTime')}
           />
         </div>
 
@@ -305,7 +320,7 @@ function CreateShowtimeDialog({
           <Button type="button" variant="outline" onClick={onClose}>
             Hủy
           </Button>
-          <SubmitButton isPending={createMutation.isPending}>Tạo suất nháp</SubmitButton>
+          <SubmitButton isPending={formState.isSubmitting}>Tạo suất nháp</SubmitButton>
         </div>
       </form>
     </Dialog>
