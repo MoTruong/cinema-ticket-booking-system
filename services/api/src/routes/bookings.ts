@@ -168,7 +168,7 @@ export function createBookingsRouter(
       const principal = req.auth!;
 
       let scopedCinemaId: string | null = null;
-      if (principal.role === 'staff' || principal.role === 'manager') {
+      if (principal.role === 'manager') {
         if (!principal.cinemaId) {
           throw new AuthError(
             403,

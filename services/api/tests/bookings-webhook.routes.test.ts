@@ -436,6 +436,64 @@ describe('Bookings & Payment Webhook Routes (Supertest)', () => {
       expect(res.status).toBe(404);
       expect(res.body.error.code).toBe('BOOKING_NOT_FOUND');
     });
+
+    it('restricts staff GET /api/v1/bookings and GET /api/v1/bookings/:bookingCode to own bookings only', async () => {
+      const authConfig = makeAuthConfig();
+      const staffUserId = '44444444-4444-4444-8444-444444444401';
+      const { token: staffToken } = await signAccessToken(
+        { userId: staffUserId, role: 'staff', cinemaId: CINEMA_HCM },
+        authConfig,
+      );
+      const staffOwnBooking = makeSampleBooking({
+        bookingCode: 'CNM-STAFF001',
+        userId: staffUserId,
+      });
+      const repo = makeStubRepo({
+        listBookings: vi.fn(async (input) =>
+          input.actorRole === 'staff' &&
+          input.actorUserId === staffUserId &&
+          input.scopedCinemaId === null
+            ? {
+                data: [staffOwnBooking],
+                pagination: { page: 1, pageSize: 20, totalItems: 1, totalPages: 1 },
+              }
+            : paginated,
+        ),
+        getBookingByCode: vi.fn(async (code, access) => {
+          if (code === staffOwnBooking.bookingCode && access.userId === staffUserId) {
+            return staffOwnBooking;
+          }
+          return null;
+        }),
+      });
+      const app = buildTestApp({ repo });
+
+      const listRes = await request(app)
+        .get(`/api/v1/bookings?cinemaId=${CINEMA_HCM}`)
+        .set('Authorization', `Bearer ${staffToken}`);
+      expect(listRes.status).toBe(200);
+      expect(listRes.body.data).toHaveLength(1);
+      expect(listRes.body.data[0].bookingCode).toBe('CNM-STAFF001');
+      expect(repo.listBookings).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actorRole: 'staff',
+          actorUserId: staffUserId,
+          scopedCinemaId: null,
+        }),
+      );
+
+      const otherRes = await request(app)
+        .get('/api/v1/bookings/CNM-8X4K2P9Q')
+        .set('Authorization', `Bearer ${staffToken}`);
+      expect(otherRes.status).toBe(404);
+      expect(otherRes.body.error.code).toBe('BOOKING_NOT_FOUND');
+
+      const ownRes = await request(app)
+        .get('/api/v1/bookings/CNM-STAFF001')
+        .set('Authorization', `Bearer ${staffToken}`);
+      expect(ownRes.status).toBe(200);
+      expect(ownRes.body.bookingCode).toBe('CNM-STAFF001');
+    });
   });
 
   describe('POST /api/v1/bookings/lookup & POST /api/v1/bookings/:bookingCode/cancel', () => {
@@ -957,11 +1015,49 @@ describe('Bookings & Payment Webhook Routes (Supertest)', () => {
         expect(lookupBadToken).toBeNull();
 
         const forbiddenNull = await repo.getBookingByCode('CNM-8X4K2P9Q', {
-          role: 'staff',
+          role: 'manager',
           userId: CUSTOMER_ID,
           cinemaId: null,
         });
         expect(forbiddenNull).toBeNull();
+      } finally {
+        await db.destroy();
+      }
+    });
+
+    it('filters staff queries strictly by user_id (never cinema_id) in Knex repository', async () => {
+      const staffUserId = '44444444-4444-4444-8444-444444444401';
+      const { db, queries } = makeMockKnex((sql) => {
+        if (sql.includes('count(*)') && sql.includes('from "bookings"')) {
+          return { rows: [{ count: '0' }] };
+        }
+        return { rows: [] };
+      });
+
+      try {
+        const repo = createKnexBookingsRepository(db);
+        const listResult = await repo.listBookings({
+          actorRole: 'staff',
+          actorUserId: staffUserId,
+          scopedCinemaId: CINEMA_HCM,
+          query: { page: 1, pageSize: 20, cinemaId: CINEMA_HCM },
+        });
+        expect(listResult.data).toHaveLength(0);
+
+        const detailResult = await repo.getBookingByCode('CNM-8X4K2P9Q', {
+          role: 'staff',
+          userId: staffUserId,
+          cinemaId: CINEMA_HCM,
+        });
+        expect(detailResult).toBeNull();
+
+        const listQueries = queries.filter((q) => q.text.includes('from "bookings"'));
+        expect(listQueries.length).toBeGreaterThanOrEqual(3);
+        for (const q of listQueries) {
+          expect(q.text).toContain('"user_id" =');
+          expect(q.text).not.toContain('"cinema_id" =');
+          expect(q.values).toContain(staffUserId);
+        }
       } finally {
         await db.destroy();
       }
