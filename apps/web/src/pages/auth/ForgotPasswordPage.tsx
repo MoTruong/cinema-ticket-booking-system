@@ -13,33 +13,28 @@ export interface ForgotPasswordValues {
 }
 
 export function ForgotPasswordForm({
+  form,
   onSubmit,
   isPending,
-  errors,
   formError,
 }: FormProps<ForgotPasswordValues>) {
+  const { register, formState } = form;
   return (
     <div className="space-y-5">
       <p className="text-muted-foreground text-center">
         Nhập email đã đăng ký, chúng tôi sẽ gửi liên kết đặt lại mật khẩu.
       </p>
-      <form
-        noValidate
-        onSubmit={(e) => {
-          e.preventDefault();
-          onSubmit({ email: String(new FormData(e.currentTarget).get('email') ?? '') });
-        }}
-      >
+      <form noValidate onSubmit={onSubmit}>
         <fieldset disabled={isPending} className="space-y-4">
           <FormError>{formError}</FormError>
           <TextField
             label="Email"
-            name="email"
             type="email"
             autoComplete="email"
             placeholder="Nhập email"
             required
-            error={errors?.email}
+            error={formState.errors.email?.message}
+            {...register('email')}
           />
           <SubmitButton isPending={isPending} className={AUTH_SUBMIT_CLASS}>
             Gửi liên kết
@@ -84,12 +79,5 @@ export function ForgotPasswordPanel() {
   });
 
   if (sentTo) return <ForgotPasswordSent email={sentTo} />;
-  return (
-    <ForgotPasswordForm
-      onSubmit={(values) => void form.submit(values)}
-      isPending={form.isPending}
-      errors={form.errors}
-      formError={form.formError}
-    />
-  );
+  return <ForgotPasswordForm {...form} />;
 }
