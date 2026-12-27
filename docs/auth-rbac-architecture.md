@@ -68,7 +68,7 @@ Theo ràng buộc SOA và bảo mật của dự án:
 - **Thuộc tính Cookie bắt buộc**:
   - `HttpOnly: true` — chặn hoàn toàn truy cập qua `document.cookie`.
   - `Secure: true` — **bắt buộc** khi `NODE_ENV=production` (cấu hình fail-fast nếu bị tắt ở production; môi trường dev/test HTTP cục bộ cấu hình qua `AUTH_COOKIE_SECURE`).
-  - `SameSite: 'strict'` — ngăn trình duyệt tự gửi cookie trong mọi cross-site request.
+  - `SameSite` (`AUTH_COOKIE_SAME_SITE`, mặc định `'strict'`): hỗ trợ `'strict' | 'lax' | 'none'`; cấu hình `'none'` bắt buộc đi kèm `AUTH_COOKIE_SECURE=true` (fail-fast nếu vi phạm). Khi triển khai cloud dùng Vercel Same-Site Proxy (Option A) giữ nguyên `'strict'` để chặn triệt để gửi cookie cross-site.
   - `Path: '/api/v1/auth'` — giới hạn cookie chỉ được gửi tới các endpoint auth (`/refresh`, `/logout`), không gửi kèm các API nghiệp vụ khác.
   - `Max-Age`: tương ứng `REFRESH_TOKEN_TTL_DAYS` (mặc định `7` ngày = `604.800.000 ms`).
 
@@ -153,7 +153,7 @@ Khớp với ràng buộc `chk_refresh_tokens_revoked_reason` trong migration `2
 | --- | --- | --- |
 | `guest` | Không có token | Xem phim/lịch chiếu, tìm kiếm, giữ ghế (`hold_token`), đặt vé không tài khoản, tra cứu & hủy vé bằng `booking_code` + `guest_manage_token`. |
 | `customer` | `null` | Mọi quyền của `guest` + quản lý hồ sơ cá nhân, đổi mật khẩu, xem lịch sử đặt vé của chính mình, hủy vé thuộc sở hữu của mình. |
-| `staff` | `UUID` (bắt buộc) | Soát vé (check-in QR) và xem danh sách khán giả của các suất chiếu thuộc đúng cụm rạp `req.auth.cinemaId`. |
+| `staff` | `UUID` (bắt buộc) | Soát vé (check-in QR) và xem danh sách khán giả các suất chiếu thuộc đúng cụm rạp `req.auth.cinemaId`. *(Quyết định A4 — Phương án 1 tại PR `#83` đang chờ merge: siết `GET /api/v1/bookings` để `staff` chỉ xem đơn của chính mình; trên `origin/main` `0923ed4` quyền đọc đơn của `staff` vẫn đang mở theo rạp.)* |
 | `manager` | `UUID` (bắt buộc) | Quyền của `staff` + CRUD/mở bán/cập nhật trạng thái suất chiếu, xem đơn đặt chỗ và báo cáo doanh thu/lấp đầy thuộc đúng cụm rạp `req.auth.cinemaId`. |
 | `admin` | `null` | Toàn quyền hệ thống trên mọi cụm rạp: quản lý `cinemas`, `screens`, `seats`, `genres`, `movies`, `pricing_rules`, `holidays`, `concession_items`, `showtimes`, `bookings`, `users` (khóa/mở khóa, gán role/cinema) và báo cáo toàn chuỗi. |
 
@@ -209,19 +209,22 @@ Mọi biến môi trường được kiểm chứng ngay khi khởi động dị
 | `AUTH_COOKIE_NAME` | Không | `ctbs_refresh_token` | Chuỗi khác rỗng, không chứa ký tự phân tách cookie. |
 | `AUTH_COOKIE_PATH` | Không | `/api/v1/auth` | Bắt đầu bằng `/`. |
 | `AUTH_COOKIE_SECURE` | Production: **Có** | `false` (chỉ dev/test) | Boolean (`true`/`false`); ở `NODE_ENV=production` bắt buộc `true`. |
+| `AUTH_COOKIE_SAME_SITE` | Không | `'strict'` | `'strict' \| 'lax' \| 'none'`; `'none'` bắt buộc kèm `AUTH_COOKIE_SECURE=true` (khuyến nghị `'strict'` với Vercel Same-Site Proxy). |
 | `CORS_ORIGIN` | Production: **Có** | `http://localhost:5173` | Danh sách URL hợp lệ phân cách bởi `,`; **cấm `*`**. |
 
 ---
 
 ## 7. Danh sách kiểm thử bảo mật bắt buộc
 
+Bảng chi tiết 9 nhóm bảo mật, đầu vào, kỳ vọng, kết quả thực tế và độ bao phủ hợp nhất được tổng hợp tại [`docs/security-testing-matrix.md`](security-testing-matrix.md) (`S3-33`).
+
 | Hạng mục kiểm thử | Kịch bản & Kết quả kỳ vọng | Nơi cài đặt |
 | --- | --- | --- |
-| Cấu hình Auth fail-fast | Thiếu `JWT_SECRET`, `JWT_SECRET < 32 bytes`, `JWT_ACCESS_TTL_SECONDS > 900`, `CORS_ORIGIN=*`, `AUTH_COOKIE_SECURE=false` ở production → ném lỗi ngay khi boot (không lộ giá trị secret). | `tests/auth-jwt.test.ts` |
-| Xác minh JWT (`HS256`, 15m) | Token hợp lệ trả đúng `AuthPrincipal` (`exp - iat <= 900`); token `alg: none`, `HS512`, sửa payload, sai chữ ký, sai `iss`/`aud`, hết hạn, hoặc sai cặp `role`/`cinemaId` → `401`. | `tests/auth-jwt.test.ts` |
-| Refresh Token Rotation & Reuse | Lưu SHA-256 hex; xoay vòng tạo token mới cùng `family_id` và đánh dấu token cũ `rotated`; phát hiện dùng lại token đã thu hồi → thu hồi cả `family_id` với `reuse_detected` và trả `401`. | `tests/auth-jwt.test.ts` |
-| Thuộc tính Cookie Refresh | Cookie luôn có `httpOnly: true`, `sameSite: 'strict'`, `path: '/api/v1/auth'`, `secure: true` (production). | `tests/auth-jwt.test.ts` |
-| Middleware `authenticate` & `authorize` | Thiếu/sai Bearer token → `401`; `customer` gọi route `['manager', 'admin']` → `403`; response thành công có `Cache-Control: no-store`. | `tests/auth-middlewares.test.ts` |
-| Middleware `scopeToCinema` | `manager`/`staff` rạp A thao tác rạp B (qua `params`, `query`, `body` hoặc `resolveCinemaId`) → `403`; route danh sách tự ép `req.scopedCinemaId = req.auth.cinemaId`; `admin` truy cập đa rạp thành công. | `tests/auth-middlewares.test.ts` |
-| Bảo vệ CSRF trên route cookie | `verifyCookieOrigin` từ chối request thiếu `Origin` hoặc `Origin` không nằm trong `CORS_ORIGIN` → `403`. | `tests/auth-middlewares.test.ts` |
-| Tích hợp DB & Anti-IDOR *(PR tiếp theo)* | Kiểm thử Supertest trên `cinema_api_test` cho `/auth/*`, `customer` xem đơn người khác → `404`, rate limit → `429`. | `tests/auth-integration.test.ts` *(sắp tới)* |
+| Cấu hình Auth fail-fast | Thiếu `JWT_SECRET`, `JWT_SECRET < 32 bytes`, `JWT_ACCESS_TTL_SECONDS > 900`, `CORS_ORIGIN=*`, `AUTH_COOKIE_SECURE=false` ở production, `SameSite=none` khi tắt `Secure` → ném lỗi ngay khi boot (không lộ secret). | `services/api/tests/auth-jwt.test.ts` |
+| Xác minh JWT (`HS256`, 15m) | Token hợp lệ trả đúng `AuthPrincipal` (`exp - iat <= 900`); token `alg: none`, `HS512`, sửa payload, sai chữ ký, sai `iss`/`aud`, hết hạn, hoặc sai cặp `role`/`cinemaId` → `401`. | `services/api/tests/auth-jwt.test.ts` |
+| Refresh Token Rotation & Reuse | Lưu SHA-256 hex; xoay vòng tạo token mới cùng `family_id` và đánh dấu token cũ `rotated`; phát hiện reuse → thu hồi cả `family_id` với `reuse_detected` và trả `401`; chạy thực tế với PostgreSQL row lock chống TOCTOU. | `services/api/tests/auth-jwt.test.ts`, `services/api/tests/auth.db.test.ts` |
+| Thuộc tính Cookie & In-memory SPA | Cookie có `httpOnly: true`, `sameSite`, `path: '/api/v1/auth'`, `secure: true` (prod); SPA lưu `accessToken` thuần trong RAM (`localStorage`/`sessionStorage` không chạm tới) và silent refresh single-flight. | `services/api/tests/auth-jwt.test.ts`, `apps/web/src/lib/auth-token-store.test.ts`, `apps/web/tests/auth-session.test.ts`, `apps/web/tests/api-client.test.ts` |
+| Middleware `authenticate` & `authorize` | Thiếu/sai Bearer token → `401`; `customer` gọi route `['manager', 'admin']` → `403`; response thành công có `Cache-Control: no-store`. | `services/api/tests/auth-middlewares.test.ts` |
+| Middleware `scopeToCinema` | `manager`/`staff` rạp A thao tác rạp B (qua `params`, `query`, `body` hoặc `resolveCinemaId`) → `403`; route danh sách tự ép `req.scopedCinemaId = req.auth.cinemaId`; `admin` truy cập đa rạp thành công. | `services/api/tests/auth-middlewares.test.ts` |
+| Bảo vệ CSRF trên route cookie | `verifyCookieOrigin` từ chối request thiếu `Origin` hoặc `Origin` không nằm trong `CORS_ORIGIN` → `403`. | `services/api/tests/auth-middlewares.test.ts`, `services/api/tests/auth-routes.test.ts` |
+| Tích hợp DB Auth, RBAC, IDOR, Check-in & Rate limit | Supertest trên `cinema_api_test` (PostgreSQL 17): đăng ký/xác thực/đăng nhập/đổi MK/khóa TK, `admin-users`, `customer` xem đơn người khác → `404` anti-IDOR, soát vé 1 lần (`200`/`409`/`422`/`403`), rate limit → `429`. | `services/api/tests/auth-routes.test.ts`, `auth.db.test.ts`, `admin-users.*.test.ts`, `bookings-webhook.*.test.ts`, `ticket-check-in.*.test.ts` |
