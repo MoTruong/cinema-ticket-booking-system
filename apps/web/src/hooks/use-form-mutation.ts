@@ -1,105 +1,46 @@
-import { useCallback, useState } from 'react';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useState, type BaseSyntheticEvent } from 'react';
+import { useForm, type DefaultValues, type FieldValues } from 'react-hook-form';
 import type { z } from 'zod';
-import type { FieldErrors } from '@/components/ui/form-field';
-import { ApiClientError } from '@/lib/api-client';
-import { getApiErrorMessage } from '@/lib/form-errors';
+import { applyApiFormErrors } from '@/lib/form-errors';
 
 /**
- * Extract FieldErrors<T> from an ApiClientError's details payload.
+ * react-hook-form + zodResolver wired to a TanStack Query mutation.
+ * Zod issues become field errors; ApiClientError details are mapped via `applyApiFormErrors`.
  */
-export function extractApiFieldErrors<T extends object>(
-  err: unknown,
-  allowedFields: readonly (keyof T & string)[],
-): { fieldErrors: FieldErrors<T>; formError: string } {
-  const formError = getApiErrorMessage(err);
-  const fieldErrors: FieldErrors<T> = {};
-  if (!(err instanceof ApiClientError) || !err.details) {
-    return { fieldErrors, formError };
-  }
-
-  const allowed = new Set<string>(allowedFields);
-  const assign = (field: string | undefined, msg: string | undefined) => {
-    if (field && msg && allowed.has(field) && !fieldErrors[field as keyof T]) {
-      fieldErrors[field as keyof T] = msg;
-    }
-  };
-
-  if (Array.isArray(err.details)) {
-    for (const item of err.details as Array<{
-      path?: string | string[];
-      field?: string;
-      message?: string;
-    }>) {
-      const raw =
-        item.field ??
-        (Array.isArray(item.path)
-          ? item.path[0]
-          : typeof item.path === 'string'
-            ? item.path
-            : undefined);
-      assign(raw, item.message);
-    }
-  } else if (typeof err.details === 'object') {
-    const rec = err.details as Record<string, unknown>;
-    const source =
-      rec.fieldErrors && typeof rec.fieldErrors === 'object'
-        ? (rec.fieldErrors as Record<string, unknown>)
-        : rec;
-    for (const [k, v] of Object.entries(source)) {
-      const first = Array.isArray(v) ? v[0] : v;
-      if (typeof first === 'string') assign(k, first);
-    }
-  }
-
-  return { fieldErrors, formError };
-}
-
-/**
- * Connects TV3's FormProps<T> components to Zod validation + TanStack Query mutations.
- * Maps both client-side Zod issues and server-side ApiClientError details to inline field errors.
- */
-export function useFormMutation<TValues extends object, TResult = unknown>(options: {
+export function useFormMutation<TValues extends FieldValues, TResult = unknown>(options: {
   schema: z.ZodType<TValues>;
+  defaultValues?: DefaultValues<TValues>;
+  /** Reactive values (e.g. data loaded after mount); fields the user has edited are kept on reset. */
+  values?: TValues;
   allowedFields: readonly (keyof TValues & string)[];
   mutateAsync: (values: TValues) => Promise<TResult>;
   onSuccess?: (result: TResult, values: TValues) => void;
 }) {
-  const [errors, setErrors] = useState<FieldErrors<TValues>>({});
+  const form = useForm<TValues, unknown, TValues>({
+    // Fields hold raw input; schemas may coerce/preprocess it, so the input type is not TValues.
+    resolver: zodResolver(options.schema as z.ZodType<TValues, TValues>),
+    defaultValues: options.defaultValues,
+    values: options.values,
+    // a background refetch must not wipe what the user is typing
+    resetOptions: { keepDirtyValues: true },
+  });
   const [formError, setFormError] = useState<string | undefined>();
-  const [isPending, setIsPending] = useState(false);
 
-  const submit = useCallback(
-    async (rawValues: TValues) => {
-      setErrors({});
-      setFormError(undefined);
+  const submit = form.handleSubmit(async (values) => {
+    setFormError(undefined);
+    try {
+      const result = await options.mutateAsync(values);
+      options.onSuccess?.(result, values);
+    } catch (err) {
+      setFormError(applyApiFormErrors(err, form.setError, options.allowedFields));
+    }
+  });
 
-      const parsed = options.schema.safeParse(rawValues);
-      if (!parsed.success) {
-        const nextErrors: FieldErrors<TValues> = {};
-        for (const issue of parsed.error.issues) {
-          const key = issue.path[0];
-          if (typeof key === 'string' && !nextErrors[key as keyof TValues]) {
-            nextErrors[key as keyof TValues] = issue.message;
-          }
-        }
-        setErrors(nextErrors);
-        return;
-      }
-
-      setIsPending(true);
-      try {
-        const result = await options.mutateAsync(parsed.data);
-        options.onSuccess?.(result, parsed.data);
-      } catch (err) {
-        const mapped = extractApiFieldErrors<TValues>(err, options.allowedFields);
-        setErrors(mapped.fieldErrors);
-        setFormError(mapped.formError);
-      } finally {
-        setIsPending(false);
-      }
-    },
-    [options],
-  );
-
-  return { submit, errors, formError, isPending };
+  return {
+    form,
+    onSubmit: (e?: BaseSyntheticEvent) => void submit(e),
+    formError,
+    isPending: form.formState.isSubmitting,
+  };
 }

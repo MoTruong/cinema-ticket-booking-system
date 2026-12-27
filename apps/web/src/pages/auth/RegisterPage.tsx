@@ -30,12 +30,8 @@ const GENDERS = [
   ['female', 'Nữ'],
 ] as const;
 
-export function RegisterForm({
-  onSubmit,
-  isPending,
-  errors,
-  formError,
-}: FormProps<RegisterValues>) {
+export function RegisterForm({ form, onSubmit, isPending, formError }: FormProps<RegisterValues>) {
+  const { register, formState } = form;
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const genderErrorId = useId();
   // local yyyy-mm-dd, so a birth date can't be in the future
@@ -43,102 +39,87 @@ export function RegisterForm({
 
   return (
     <div className="space-y-5">
-      <form
-        noValidate
-        onSubmit={(e) => {
-          e.preventDefault();
-          const fd = new FormData(e.currentTarget);
-          onSubmit({
-            fullName: String(fd.get('fullName') ?? ''),
-            email: String(fd.get('email') ?? ''),
-            phone: String(fd.get('phone') ?? ''),
-            gender: String(fd.get('gender') ?? '') as RegisterValues['gender'],
-            dateOfBirth: String(fd.get('dateOfBirth') ?? ''),
-            password: String(fd.get('password') ?? ''),
-            confirmPassword: String(fd.get('confirmPassword') ?? ''),
-          });
-        }}
-      >
+      <form noValidate onSubmit={onSubmit}>
         <fieldset disabled={isPending} className="space-y-4">
           <FormError>{formError}</FormError>
           <TextField
             label="Họ và tên"
-            name="fullName"
             autoComplete="name"
             placeholder="Nhập Họ và tên"
             required
-            error={errors?.fullName}
+            error={formState.errors.fullName?.message}
+            {...register('fullName')}
           />
           <TextField
             label="Email"
-            name="email"
             type="email"
             autoComplete="email"
             placeholder="Nhập Email"
             required
-            error={errors?.email}
+            error={formState.errors.email?.message}
+            {...register('email')}
           />
           <TextField
             label="Số điện thoại"
-            name="phone"
             type="tel"
             autoComplete="tel"
             inputMode="tel"
             placeholder="Nhập Số điện thoại"
             required
-            error={errors?.phone}
+            error={formState.errors.phone?.message}
+            {...register('phone')}
           />
 
-          <fieldset aria-describedby={errors?.gender ? genderErrorId : undefined}>
+          <fieldset aria-describedby={formState.errors.gender ? genderErrorId : undefined}>
             <legend className="sr-only">Giới tính</legend>
             <div className="flex gap-8">
               {GENDERS.map(([value, label]) => (
                 <label key={value} className="flex cursor-pointer items-center gap-2">
                   <input
                     type="radio"
-                    name="gender"
                     value={value}
                     required
-                    aria-invalid={errors?.gender ? true : undefined}
+                    aria-invalid={formState.errors.gender ? true : undefined}
+                    {...register('gender')}
                     className="accent-primary h-5 w-5"
                   />
                   {label}
                 </label>
               ))}
             </div>
-            {errors?.gender && (
+            {formState.errors.gender && (
               <p id={genderErrorId} className="text-destructive mt-1.5 text-xs font-medium">
-                {errors.gender}
+                {formState.errors.gender.message}
               </p>
             )}
           </fieldset>
 
           <TextField
             label="Ngày sinh"
-            name="dateOfBirth"
             type="date"
             autoComplete="bday"
             max={today}
             required
-            error={errors?.dateOfBirth}
+            error={formState.errors.dateOfBirth?.message}
+            {...register('dateOfBirth')}
           />
           <TextField
             label="Mật khẩu"
-            name="password"
             type="password"
             autoComplete="new-password"
             placeholder="Nhập Mật khẩu"
             required
-            error={errors?.password}
+            error={formState.errors.password?.message}
+            {...register('password')}
           />
           <TextField
             label="Nhập lại mật khẩu"
-            name="confirmPassword"
             type="password"
             autoComplete="new-password"
             placeholder="Nhập lại mật khẩu"
             required
-            error={errors?.confirmPassword}
+            error={formState.errors.confirmPassword?.message}
+            {...register('confirmPassword')}
           />
 
           <label className="flex cursor-pointer items-start gap-3 text-sm font-medium">
@@ -242,6 +223,7 @@ export function RegisterPanel() {
 
   const form = useFormMutation<RegisterValues>({
     schema: registerValuesSchema,
+    defaultValues: { gender: '' },
     allowedFields: ['fullName', 'email', 'phone', 'password'],
     mutateAsync: (values) =>
       registerMutation.mutateAsync({
@@ -254,12 +236,5 @@ export function RegisterPanel() {
   });
 
   if (registeredEmail) return <RegisterSuccess email={registeredEmail} />;
-  return (
-    <RegisterForm
-      onSubmit={(values) => void form.submit(values)}
-      isPending={form.isPending}
-      errors={form.errors}
-      formError={form.formError}
-    />
-  );
+  return <RegisterForm {...form} />;
 }

@@ -16,38 +16,29 @@ export interface LoginValues {
   password: string;
 }
 
-export function LoginForm({ onSubmit, isPending, errors, formError }: FormProps<LoginValues>) {
+export function LoginForm({ form, onSubmit, isPending, formError }: FormProps<LoginValues>) {
+  const { register, formState } = form;
   return (
     <div className="space-y-5">
-      <form
-        noValidate
-        onSubmit={(e) => {
-          e.preventDefault();
-          const fd = new FormData(e.currentTarget);
-          onSubmit({
-            identifier: String(fd.get('identifier') ?? ''),
-            password: String(fd.get('password') ?? ''),
-          });
-        }}
-      >
+      <form noValidate onSubmit={onSubmit}>
         <fieldset disabled={isPending} className="space-y-4">
           <FormError>{formError}</FormError>
           <TextField
             label="Email hoặc số điện thoại"
-            name="identifier"
             autoComplete="username"
             placeholder="Nhập email hoặc số điện thoại"
             required
-            error={errors?.identifier}
+            error={formState.errors.identifier?.message}
+            {...register('identifier')}
           />
           <TextField
             label="Mật khẩu"
-            name="password"
             type="password"
             autoComplete="current-password"
             placeholder="Nhập mật khẩu"
             required
-            error={errors?.password}
+            error={formState.errors.password?.message}
+            {...register('password')}
           />
           <SubmitButton isPending={isPending} className={AUTH_SUBMIT_CLASS}>
             Đăng nhập
@@ -110,12 +101,5 @@ export function LoginPanel() {
     },
   });
 
-  return (
-    <LoginForm
-      onSubmit={(values) => void form.submit(values)}
-      isPending={form.isPending}
-      errors={form.errors}
-      formError={form.formError}
-    />
-  );
+  return <LoginForm {...form} />;
 }
