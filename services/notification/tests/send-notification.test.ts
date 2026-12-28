@@ -450,4 +450,51 @@ describe('POST /api/v1/notifications/send', () => {
       .map((line) => JSON.parse(line) as { level?: number });
     expect(logEntries.some((entry) => (entry.level ?? 0) >= 50)).toBe(false);
   });
+
+  it('rejects oversized rendered email bodies with 400 VALIDATION_ERROR across non-ticket templates', async () => {
+    const { app, sendMail } = buildTestApp();
+    const token = await issueToken();
+
+    const cancelledRes = await request(app)
+      .post('/api/v1/notifications/send')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        type: 'booking_cancelled',
+        recipientEmail: 'guest@cinema.local',
+        recipientName: 'Guest',
+        bookingCode: 'CNM-BIGCAN01',
+        payload: {
+          movieTitle: 'Phim Hủy',
+          cancellationReason: '<'.repeat(17_000),
+        },
+      })
+      .expect(400);
+    expect(cancelledRes.body.error.code).toBe('VALIDATION_ERROR');
+
+    const longUrl = `https://example.com/action?token=${'a'.repeat(35_000)}`;
+    const verifyRes = await request(app)
+      .post('/api/v1/notifications/send')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        type: 'email_verification',
+        recipientEmail: 'user@cinema.local',
+        recipientName: 'User',
+        payload: { verificationUrl: longUrl },
+      })
+      .expect(400);
+    expect(verifyRes.body.error.code).toBe('VALIDATION_ERROR');
+
+    const resetRes = await request(app)
+      .post('/api/v1/notifications/send')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        type: 'password_reset',
+        recipientEmail: 'user@cinema.local',
+        recipientName: 'User',
+        payload: { resetUrl: longUrl },
+      })
+      .expect(400);
+    expect(resetRes.body.error.code).toBe('VALIDATION_ERROR');
+    expect(sendMail).not.toHaveBeenCalled();
+  });
 });
