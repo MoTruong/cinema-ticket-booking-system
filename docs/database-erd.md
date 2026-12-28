@@ -800,7 +800,7 @@ Cả hai bảng dùng chung cấu trúc bảo mật token băm 1 lần:
 
 ## 5. Kiểm chứng Chỉ mục & Hiệu năng Truy vấn (`S3-30`)
 
-Kết quả đo trực tiếp trên PostgreSQL `17.12` (CSDL thử `cinema_api_test` với dữ liệu seed chuẩn + 80 đơn đặt bổ sung, 202 vé ghế, 45 combo, 16 giữ ghế, chạy `ANALYZE`) và container `@ctbs/api` tại commit `0923ed4` cho thấy mọi truy vấn chính đều đạt mục tiêu đề ra và không tồn tại truy vấn N+1 trên toàn bộ đường đọc (`GET`). Chi tiết đầy đủ kế hoạch thực thi `EXPLAIN (ANALYZE, BUFFERS)` và số liệu 10 lần đo từng API xem tại [`docs/performance.md`](performance.md).
+Kết quả đo trực tiếp trên PostgreSQL `17.12` (CSDL thử `cinema_api_test` với dữ liệu seed chuẩn + 80 đơn đặt bổ sung, 202 vé ghế, 45 combo, 16 giữ ghế, chạy `ANALYZE`) và container `@ctbs/api` tại commit `1a30e99` cho thấy mọi truy vấn chính đều đạt mục tiêu đề ra và không tồn tại truy vấn N+1 trên toàn bộ đường đọc (`GET`). Chi tiết đầy đủ kế hoạch thực thi `EXPLAIN (ANALYZE, BUFFERS)` và số liệu 10 lần đo từng API xem tại [`docs/performance.md`](performance.md).
 
 | Nhóm truy vấn / API | Chỉ mục hỗ trợ chính | Số câu SQL / request | Trung vị (ms) | Lớn nhất (ms) | Mục tiêu |
 | --- | --- | ---: | ---: | ---: | --- |

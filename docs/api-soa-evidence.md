@@ -1,6 +1,6 @@
 # Bằng chứng Rà soát API, OpenAPI 3.1 & Kiến trúc SOA (`S3-27`)
 
-Tài liệu này tổng hợp kết quả đối chiếu mã nguồn thực tế, đặc tả **OpenAPI 3.1**, **README module**, **ERD**, luồng webhook thanh toán và 3 cơ chế xác thực liên dịch vụ (Server-to-Server) của hệ thống **Aura Cinema — Cinema Ticket Booking System** tại nhánh `docs/api-evidence` (đồng bộ với `main` tại commit `776e46e`, sau khi merge PR #52, #56, #57, #58, #59, #61, #62, #63, #70, #73).
+Tài liệu này tổng hợp kết quả đối chiếu mã nguồn thực tế, đặc tả **OpenAPI 3.1**, **README module**, **ERD**, luồng webhook thanh toán và 3 cơ chế xác thực liên dịch vụ (Server-to-Server) của hệ thống **Aura Cinema — Cinema Ticket Booking System** tại nhánh `docs/api-evidence` (đồng bộ với `main` tại commit `5888491`, sau khi merge PR #52, #56, #57, #58, #59, #61, #62, #63, #70, #73).
 
 > **Nguyên tắc trung thực**: Mọi đường dẫn chưa triển khai, đặc tả chưa đồng bộ hoặc PR chưa merge đều được đánh dấu rõ ràng ở bảng đối chiếu và mục [6. Hạng mục còn mở trước Mốc 3](#6-hạng-mục-còn-mở-trước-mốc-3). Toàn bộ ví dụ JSON đều dùng dữ liệu tổng hợp/đã che (`<REDACTED_*>`, UUID giả lập, `example.com`), **không chứa** secret, token thật hoặc PII thật.
 

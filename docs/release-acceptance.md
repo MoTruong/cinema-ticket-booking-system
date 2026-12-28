@@ -8,25 +8,25 @@
 | **Sprint** | Sprint 3 |
 | **Ngày kiểm tra** | 2026-12-27 |
 | **Nhánh kiểm tra** | `docs/release-check` (từ `origin/main`) |
-| **Commit SHA ứng viên (Release Candidate)** | `629f47c23555d868f7bd46b92b235a8dd5222f33` (`629f47c`) |
-| **Commit SHA CI mới nhất** | `629f47c23555d868f7bd46b92b235a8dd5222f33` (Run `#52065718955` — **PASS** 9/9 jobs) |
-| **Commit SHA Vercel Frontend đang chạy** | `84f52556e99b787955bb93e975c93fc4161756f3` (`84f5255`, Run `#52060317653` — **MISMATCH** với `main` `629f47c`) |
-| **Commit SHA Render Backend (API / Payment / Notification)** | Ghi nhận gần nhất trên GitHub Deployments API: `d26986c38dcd4d7ecb8ca4f37a9d939a720bc0ca` (`chore/cloud-preview`, `2026-12-26T09:51:22Z`). Trạng thái runtime hiện tại: **502 Bad Gateway (`x-render-routing: no-deploy`)** |
+| **Commit SHA ứng viên (Release Candidate)** | `a7aaf937792c9ec8be1d32a69c1d277a00175dd3` (`a7aaf93`) |
+| **Commit SHA CI mới nhất** | `a7aaf937792c9ec8be1d32a69c1d277a00175dd3` (Run `#52065718955` — **PASS** 9/9 jobs) |
+| **Commit SHA Vercel Frontend đang chạy** | `875c4b2ace24a50bd1f0a25bbac733b616f1d388` (`875c4b2`, Run `#52060317653` — **MISMATCH** với `main` `a7aaf93`) |
+| **Commit SHA Render Backend (API / Payment / Notification)** | Ghi nhận gần nhất trên GitHub Deployments API: `2ccbafd4f20a8e76dfd5fa144aed87caa9071411` (`chore/cloud-preview`, `2026-12-26T09:51:22Z`). Trạng thái runtime hiện tại: **502 Bad Gateway (`x-render-routing: no-deploy`)** |
 | **Người review** | TV1 (Trường) |
 
 ### Đối chiếu phiên bản CI vs Cloud
 
 | Thành phần | Commit SHA | Thời điểm triển khai gần nhất | Trạng thái đối chiếu |
 |---|---|---|---|
-| **Pull Request CI** | `629f47c23555d868f7bd46b92b235a8dd5222f33` | `2026-12-27T05:57:05Z` | **PASS** (9/9 jobs xanh) |
-| **Vercel Frontend (`ctbs-web`)** | `84f52556e99b787955bb93e975c93fc4161756f3` | `2026-12-27T05:03:32Z` | **MISMATCH** (cũ hơn `main` 3 merge commits; các lần deploy `2f5712a`, `e1cf158`, `629f47c` thất bại do `TEAM_ACCESS_REQUIRED`) |
-| **Render API (`ctbs-api-wqis`)** | `d26986c38dcd4d7ecb8ca4f37a9d939a720bc0ca` (gần nhất) | `2026-12-26T09:51:22Z` | **MISMATCH / DOWN** (`HTTP 502`, `x-render-routing: no-deploy`) |
-| **Render Payment (`ctbs-payment-wqis`)** | `d26986c38dcd4d7ecb8ca4f37a9d939a720bc0ca` (gần nhất) | `2026-12-26T09:51:22Z` | **MISMATCH / DOWN** (`HTTP 502`, `x-render-routing: no-deploy`) |
-| **Render Notification (`ctbs-notification-wqis`)** | `d26986c38dcd4d7ecb8ca4f37a9d939a720bc0ca` (gần nhất) | `2026-12-26T09:51:22Z` | **MISMATCH / DOWN** (`HTTP 502`, `x-render-routing: no-deploy`) |
+| **Pull Request CI** | `a7aaf937792c9ec8be1d32a69c1d277a00175dd3` | `2026-12-27T05:57:05Z` | **PASS** (9/9 jobs xanh) |
+| **Vercel Frontend (`ctbs-web`)** | `875c4b2ace24a50bd1f0a25bbac733b616f1d388` | `2026-12-27T05:03:32Z` | **MISMATCH** (cũ hơn `main` 3 merge commits; các lần deploy `263f275`, `4a2e7d6`, `a7aaf93` thất bại do `TEAM_ACCESS_REQUIRED`) |
+| **Render API (`ctbs-api-wqis`)** | `2ccbafd4f20a8e76dfd5fa144aed87caa9071411` (gần nhất) | `2026-12-26T09:51:22Z` | **MISMATCH / DOWN** (`HTTP 502`, `x-render-routing: no-deploy`) |
+| **Render Payment (`ctbs-payment-wqis`)** | `2ccbafd4f20a8e76dfd5fa144aed87caa9071411` (gần nhất) | `2026-12-26T09:51:22Z` | **MISMATCH / DOWN** (`HTTP 502`, `x-render-routing: no-deploy`) |
+| **Render Notification (`ctbs-notification-wqis`)** | `2ccbafd4f20a8e76dfd5fa144aed87caa9071411` (gần nhất) | `2026-12-26T09:51:22Z` | **MISMATCH / DOWN** (`HTTP 502`, `x-render-routing: no-deploy`) |
 
 **Đề xuất đồng bộ:**
 1. Team owner (`MoTruong`) deploy lại Vercel Production từ commit thuộc quyền sở hữu của owner (hoặc chạy `vercel deploy --prebuilt --prod` từ tài khoản owner).
-2. Kích hoạt Manual Deploy / Auto-Deploy nhánh `main` (`629f47c`) cho cả 3 Render services (`ctbs-api-wqis`, `ctbs-payment-wqis`, `ctbs-notification-wqis`) và kiểm tra biến môi trường/migration trên Render PostgreSQL.
+2. Kích hoạt Manual Deploy / Auto-Deploy nhánh `main` (`a7aaf93`) cho cả 3 Render services (`ctbs-api-wqis`, `ctbs-payment-wqis`, `ctbs-notification-wqis`) và kiểm tra biến môi trường/migration trên Render PostgreSQL.
 
 ---
 
@@ -108,20 +108,20 @@
 | ID | Vấn đề | Mức độ | Luồng ảnh hưởng | Trạng thái |
 |---|---|---|---|---|
 | **REL-01** | Toàn bộ 3 dịch vụ Render (`ctbs-api-wqis`, `ctbs-payment-wqis`, `ctbs-notification-wqis`) trả `502 Bad Gateway` với header `x-render-routing: no-deploy`. | **Blocker** | L1–L5 Cloud, 3 health checks, Swagger `/docs/`, Cloud Email | **Open** |
-| **REL-02** | Workflow `Deploy Web to Vercel` trên `main` thất bại tại các commit `2f5712a`, `e1cf158`, `629f47c` với lỗi `TEAM_ACCESS_REQUIRED` ("The commit author doesn't have access to this team"), khiến Vercel Production bị kẹt ở `84f5255`. | **Major** | Đồng bộ phiên bản Cloud Frontend | **Open** |
+| **REL-02** | Workflow `Deploy Web to Vercel` trên `main` thất bại tại các commit `263f275`, `4a2e7d6`, `a7aaf93` với lỗi `TEAM_ACCESS_REQUIRED` ("The commit author doesn't have access to this team"), khiến Vercel Production bị kẹt ở `875c4b2`. | **Major** | Đồng bộ phiên bản Cloud Frontend | **Open** |
 | **REL-03** | PR #77 (`L5 operations.spec.ts`) và PR S3-25 (`L1 admin-setup.spec.ts`) chưa được merge vào `main`, nên suite E2E trên `main` hiện mới chạy tự động L2, L3, L4 và `movie-search` (7 tests). | **Major** | L1, L5 tự động trên `main` | **Open** |
 
 ### Chi tiết REL-01
 - **Cách tái hiện:** Gọi `curl.exe -i https://ctbs-api-wqis.onrender.com/health` (tương tự cho `ctbs-payment-wqis`, `ctbs-notification-wqis`, `/docs/`).
 - **Kết quả mong đợi:** `HTTP 200` với JSON health `{ status: "ok" }`.
 - **Kết quả thực tế:** `HTTP 502 Bad Gateway`, header `x-render-routing: no-deploy`.
-- **Nguyên nhân:** Các dịch vụ Render hiện không có bản deploy active (chưa deploy từ `main` `629f47c` hoặc các preview deploy trước đó không còn hoạt động).
-- **Cách xử lý:** Chủ sở hữu Render (`MoTruong`) kích hoạt deploy nhánh `main` (`629f47c`) cho cả 3 services, xác minh migrations + `SEED_DEMO_DATA`, sau đó chạy lại kiểm tra health, Swagger và L1–L5 trên Cloud.
+- **Nguyên nhân:** Các dịch vụ Render hiện không có bản deploy active (chưa deploy từ `main` `a7aaf93` hoặc các preview deploy trước đó không còn hoạt động).
+- **Cách xử lý:** Chủ sở hữu Render (`MoTruong`) kích hoạt deploy nhánh `main` (`a7aaf93`) cho cả 3 services, xác minh migrations + `SEED_DEMO_DATA`, sau đó chạy lại kiểm tra health, Swagger và L1–L5 trên Cloud.
 
 ### Chi tiết REL-02
 - **Cách tái hiện:** Merge PR vào `main` bởi commit author khác `MoTruong` kích hoạt `.github/workflows/deploy-vercel.yml`.
 - **Kết quả mong đợi:** Workflow build và deploy lên Vercel Production thành công.
-- **Kết quả thực tế:** Run `52065718941` (`629f47c`) thất bại ở bước `vercel deploy --prebuilt --prod` với mã `TEAM_ACCESS_REQUIRED`.
+- **Kết quả thực tế:** Run `52065718941` (`a7aaf93`) thất bại ở bước `vercel deploy --prebuilt --prod` với mã `TEAM_ACCESS_REQUIRED`.
 - **Cách xử lý:** Thực hiện deploy từ commit của team owner (`MoTruong`) hoặc cấu hình lại bước deploy theo hướng dẫn Vercel Hobby team.
 
 ---
@@ -130,5 +130,5 @@
 
 **KẾT LUẬN: NOT ACCEPTED / BLOCKED (Chưa đạt điều kiện nghiệm thu Cloud)**
 
-- **Môi trường Local (Docker Compose từ `.env.example`) & GitHub Actions CI (`52065718955` trên `629f47c`):** Đạt yêu cầu (CI pass 9/9 jobs, Compose sạch 6/6 healthy + 3/3 init jobs exit 0, Playwright 7/7 pass, Mailpit hoạt động).
-- **Môi trường Cloud:** **BLOCKED** do **REL-01** (cả 3 Render backend services trả `502 Bad Gateway / no-deploy`), **REL-02** (Vercel Frontend lệch SHA `84f5255` vs `629f47c`), và **REL-03** (L1, L5 chưa merge vào `main`). Chỉ chuyển sang `ACCEPTED` sau khi khắc phục REL-01, REL-02, REL-03 và chạy nghiệm thu lại toàn bộ L1–L5 trên Cloud.
+- **Môi trường Local (Docker Compose từ `.env.example`) & GitHub Actions CI (`52065718955` trên `a7aaf93`):** Đạt yêu cầu (CI pass 9/9 jobs, Compose sạch 6/6 healthy + 3/3 init jobs exit 0, Playwright 7/7 pass, Mailpit hoạt động).
+- **Môi trường Cloud:** **BLOCKED** do **REL-01** (cả 3 Render backend services trả `502 Bad Gateway / no-deploy`), **REL-02** (Vercel Frontend lệch SHA `875c4b2` vs `a7aaf93`), và **REL-03** (L1, L5 chưa merge vào `main`). Chỉ chuyển sang `ACCEPTED` sau khi khắc phục REL-01, REL-02, REL-03 và chạy nghiệm thu lại toàn bộ L1–L5 trên Cloud.

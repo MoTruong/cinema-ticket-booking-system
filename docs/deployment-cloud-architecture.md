@@ -204,7 +204,7 @@ Xác minh trực tiếp trên môi trường cloud thật ngày **25/12/2026** (
 - [x] Kiểm tra console/network: **0 lỗi console, 0 lỗi CORS, 0 cảnh báo cookie, 0 mixed content**; cả 3 endpoint `/health` (`ctbs-api-wqis`, `ctbs-payment-wqis`, `ctbs-notification-wqis`) đều trả `HTTP 200`.
 
 > **Trạng thái kiểm thử Cloud thực tế (`S3-10`):** **PASS (7/7)**.
-> - **Sự cố thực tế phát hiện & đã xử lý:** `ctbs-notification-wqis` ban đầu crash khi khởi động do **Render Free Web Services chặn outbound SMTP `25`/`465`/`587`**. Đã bổ sung chế độ `EMAIL_TRANSPORT=mailtrap_sandbox` (HTTPS cổng `443`) trong `services/notification` (commit `e22976c`) — giữ nguyên `EMAIL_TRANSPORT=smtp` cho Docker Compose/Mailpit local.
+> - **Sự cố thực tế phát hiện & đã xử lý:** `ctbs-notification-wqis` ban đầu crash khi khởi động do **Render Free Web Services chặn outbound SMTP `25`/`465`/`587`**. Đã bổ sung chế độ `EMAIL_TRANSPORT=mailtrap_sandbox` (HTTPS cổng `443`) trong `services/notification` (commit `30456f0`) — giữ nguyên `EMAIL_TRANSPORT=smtp` cho Docker Compose/Mailpit local.
 > - **Ghi chú chuyển tiếp cho `S3-15`:** Trong email vé điện tử, trường giờ chiếu đang hiển thị chuỗi ISO UTC (`2026-12-26T03:00:00.000Z`) thay vì giờ Việt Nam (`26/12/2026 10:00`) — đúng phạm vi task `S3-15`.
 > - **Ghi chú dữ liệu demo:** Các suất `on_sale` seed trước ngày `21/12/2026` đã hết hạn nên đã chuyển 1 suất tương lai có sẵn (`26/12/2026 10:00` IMAX) từ `draft` → `on_sale` để kiểm thử thanh toán.
 > - **Sau khi merge PR #54:** Chuyển **Production Branch** trên Vercel về lại `main`.

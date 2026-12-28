@@ -135,7 +135,7 @@ Nhóm chốt triển khai **Vercel** cho Front-end SPA (`apps/web`) và **Render
 | **Notification (Render)**    | https://ctbs-notification-wqis.onrender.com          | Health check: `GET /health`                              |
 | **Swagger UI (OpenAPI 3.1)** | https://ctbs-api-wqis.onrender.com/docs/             | Tài liệu REST API tương tác                              |
 
-> **Trạng thái kiểm tra Cloud gần nhất (27/12/2026):** Vercel SPA đang phục vụ bản build từ commit `84f5255` (các commit mới hơn trên `main` gặp `TEAM_ACCESS_REQUIRED` trên Vercel Hobby); cả 3 dịch vụ Render đang trả `502 Bad Gateway` (`x-render-routing: no-deploy`) nên cần redeploy đồng bộ lên commit `629f47c`. Xem chi tiết tại [Biên bản nghiệm thu Sprint 3](./docs/release-acceptance.md).
+> **Trạng thái kiểm tra Cloud gần nhất (27/12/2026):** Vercel SPA đang phục vụ bản build từ commit `875c4b2` (các commit mới hơn trên `main` gặp `TEAM_ACCESS_REQUIRED` trên Vercel Hobby); cả 3 dịch vụ Render đang trả `502 Bad Gateway` (`x-render-routing: no-deploy`) nên cần redeploy đồng bộ lên commit `a7aaf93`. Xem chi tiết tại [Biên bản nghiệm thu Sprint 3](./docs/release-acceptance.md).
 
 ### Nhận email thử nghiệm trên Cloud & Local
 
