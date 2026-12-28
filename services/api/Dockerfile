@@ -37,6 +37,7 @@ COPY --from=builder /app/services/api/dist services/api/dist
 COPY services/api/knexfile.js services/api/knexfile.js
 COPY services/api/openapi.yaml services/api/openapi.yaml
 COPY services/api/src/db/migrations services/api/src/db/migrations
+COPY services/api/src/db/seed-ids.js services/api/src/db/seed-ids.js
 COPY services/api/src/db/seeds services/api/src/db/seeds
 RUN chown -R node:node /app
 
