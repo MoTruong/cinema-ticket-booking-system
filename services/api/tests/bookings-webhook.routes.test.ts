@@ -976,6 +976,102 @@ describe('Bookings & Payment Webhook Routes (Supertest)', () => {
       }
     });
 
+    it('createPendingBooking rejects authenticated users and guests exceeding active pending seat limit', async () => {
+      const makePendingCapMock = (pendingCount: number, holdUserId: string | null) =>
+        makeMockKnex((sql) => {
+          if (sql.includes('from "showtimes"')) {
+            return {
+              rows: [
+                {
+                  id: SHOWTIME_ID,
+                  cinema_id: CINEMA_HCM,
+                  format: '2D',
+                  starts_at: '2027-06-14T12:30:00.000Z',
+                  status: 'on_sale',
+                },
+              ],
+            };
+          }
+          if (sql.includes('from "seat_holds"')) {
+            return {
+              rows: [
+                {
+                  seat_id: SEAT_1,
+                  seat_code: 'A1',
+                  seat_type: 'standard',
+                  user_id: holdUserId,
+                  expires_at: '2027-06-14T12:10:00.000Z',
+                },
+              ],
+            };
+          }
+          if (sql.includes('count(*)') && sql.includes('from "booking_seats"')) {
+            return { rows: [{ count: String(pendingCount) }] };
+          }
+          return { rows: [] };
+        });
+
+      const userMock = makePendingCapMock(8, CUSTOMER_ID);
+      try {
+        const repo = createKnexBookingsRepository(userMock.db);
+        await expect(
+          repo.createPendingBooking({
+            showtimeId: SHOWTIME_ID,
+            holdToken: HOLD_TOKEN,
+            userId: CUSTOMER_ID,
+            customerName: 'Nguyen Van A',
+            customerEmail: 'customer@example.com',
+            customerPhone: '0901234567',
+            concessions: [],
+          }),
+        ).rejects.toMatchObject({
+          statusCode: 429,
+          code: 'SEAT_HOLD_LIMIT_EXCEEDED',
+        });
+
+        const capQuery = userMock.queries.find((q) =>
+          q.text.toLowerCase().includes('from "booking_seats"'),
+        );
+        expect(capQuery?.text.toLowerCase()).toContain('"b"."user_id" = $1');
+        expect(userMock.queries.some((q) => q.text.startsWith('insert into "bookings"'))).toBe(
+          false,
+        );
+      } finally {
+        await userMock.db.destroy();
+      }
+
+      const guestMock = makePendingCapMock(8, null);
+      try {
+        const repo = createKnexBookingsRepository(guestMock.db);
+        await expect(
+          repo.createPendingBooking({
+            showtimeId: SHOWTIME_ID,
+            holdToken: HOLD_TOKEN,
+            customerName: 'Guest Loop',
+            customerEmail: 'Guest@Example.com',
+            customerPhone: '0901234567',
+            concessions: [],
+          }),
+        ).rejects.toMatchObject({
+          statusCode: 429,
+          code: 'SEAT_HOLD_LIMIT_EXCEEDED',
+        });
+
+        const capQuery = guestMock.queries.find((q) =>
+          q.text.toLowerCase().includes('from "booking_seats"'),
+        );
+        const capSql = capQuery?.text.toLowerCase() ?? '';
+        expect(capSql).toContain('"b"."user_id" is null');
+        expect(capSql).toContain('lower(b.customer_email) = lower($4)');
+        expect(capSql).toContain('"b"."customer_phone" = $5');
+        expect(guestMock.queries.some((q) => q.text.startsWith('insert into "bookings"'))).toBe(
+          false,
+        );
+      } finally {
+        await guestMock.db.destroy();
+      }
+    });
+
     it('listBookings, getBookingByCode, lookupPublicBooking, attachPaymentSession, and markBookingPaymentInitFailed query cleanly', async () => {
       const { db, queries } = makeMockKnex((sql) => {
         if (sql.includes('count(*)') && sql.includes('from "bookings"')) {
