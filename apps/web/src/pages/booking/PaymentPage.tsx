@@ -288,7 +288,7 @@ export function Component() {
   const [params] = useSearchParams();
   const demo = params.get('demo'); // 'fail' | 'timeout' to review the error states
   const { user } = useAuth();
-  const { state } = useBooking();
+  const { state, dispatch } = useBooking();
   const [failed, setFailed] = useState(false);
   const [isPending, setIsPending] = useState(false);
   const locationState = location.state as {
@@ -297,8 +297,12 @@ export function Component() {
     paymentCheckoutToken?: string | null;
     guestManageToken?: string | null;
   } | null;
-  const bookingCode = locationState?.bookingCode;
-  const guestManageToken = locationState?.guestManageToken ?? null;
+  const bookingCode = locationState?.bookingCode ?? state.pendingBooking?.bookingCode;
+  const paymentUrl = locationState?.paymentUrl ?? state.pendingBooking?.paymentUrl;
+  const paymentCheckoutToken =
+    locationState?.paymentCheckoutToken ?? state.pendingBooking?.paymentCheckoutToken;
+  const guestManageToken =
+    locationState?.guestManageToken ?? state.pendingBooking?.guestManageToken ?? null;
   const showtimeQuery = useShowtimeDetailQuery(showtimeId);
   const showtime = showtimeQuery.data;
   const movieQuery = useMovieDetailQuery(showtime?.movieId ?? '');
@@ -311,7 +315,7 @@ export function Component() {
     }
     if (!showtime || !bookingCode) return;
 
-    if (!locationState?.paymentUrl || !locationState?.paymentCheckoutToken) {
+    if (!paymentUrl || !paymentCheckoutToken) {
       setFailed(true);
       return;
     }
@@ -320,8 +324,8 @@ export function Component() {
     setFailed(false);
     try {
       const checkoutRes = await bookingApi.completePaymentCheckout(
-        locationState.paymentUrl,
-        locationState.paymentCheckoutToken,
+        paymentUrl,
+        paymentCheckoutToken,
         'SUCCESS',
       );
       if (checkoutRes.status !== 'SUCCESS') {
@@ -349,11 +353,12 @@ export function Component() {
 
       setIsPending(false);
       const tokenQuery = guestManageToken ? `?token=${encodeURIComponent(guestManageToken)}` : '';
-      // leaving the booking route unmounts BookingProvider, which clears the cart; no RESET needed
+      const guestEmail = state.guestContact?.email;
+      dispatch({ type: 'RESET_BOOKING' });
       navigate(`/bookings/result/${bookingCode}${tokenQuery}`, {
         state: {
           booking: confirmedBooking,
-          email: state.guestContact?.email,
+          email: guestEmail,
           showtimeId,
           guestManageToken,
         },
@@ -377,7 +382,10 @@ export function Component() {
       isPending={isPending}
       onPay={() => void handlePay()}
       onRetry={() => setFailed(false)}
-      onCancel={() => navigate(`/movies/${showtime.movieId}`)}
+      onCancel={() => {
+        dispatch({ type: 'RESET_BOOKING' });
+        navigate(`/movies/${showtime.movieId}`);
+      }}
     />
   );
 }
