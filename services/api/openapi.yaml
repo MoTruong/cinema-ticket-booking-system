@@ -5038,7 +5038,7 @@ components:
         movieTitle:
           type: string
           minLength: 1
-          maxLength: 200
+          maxLength: 255
           example: Hanh Trinh Ngan Ha
         cinemaId:
           type: string
@@ -5446,7 +5446,7 @@ components:
         movieTitle:
           type: string
           minLength: 1
-          maxLength: 200
+          maxLength: 255
           example: Hanh Trinh Ngan Ha
         cinemaName:
           type: string

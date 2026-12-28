@@ -2550,7 +2550,7 @@
           "movieTitle": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 200,
+            "maxLength": 255,
             "example": "Hanh Trinh Ngan Ha"
           },
           "cinemaId": {
@@ -3005,7 +3005,7 @@
           "movieTitle": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 200,
+            "maxLength": 255,
             "example": "Hanh Trinh Ngan Ha"
           },
           "cinemaName": {
