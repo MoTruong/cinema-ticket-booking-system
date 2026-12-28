@@ -4,6 +4,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { BOOKING_QUERY_KEYS } from '@/hooks/use-booking';
+import { CATALOG_QUERY_KEYS } from '@/hooks/use-catalog';
 import { ApiClientError, apiClient } from '@/lib/api-client';
 import { Component as AdminCombosPage } from './AdminCombosPage';
 import { Component as AdminGenresPage } from './AdminGenresPage';
@@ -213,5 +215,110 @@ describe('Admin catalog pages & shared form', () => {
         }),
       ),
     );
+  });
+
+  it('invalidates cached public movie and concession queries after admin mutations', async () => {
+    const genreId = '11111111-1111-4111-8111-111111111111';
+    const movieId = '33333333-3333-4333-8333-333333333333';
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 60_000 } },
+    });
+    const moviesKey = CATALOG_QUERY_KEYS.movies({ limit: 100 });
+    const movieDetailKey = CATALOG_QUERY_KEYS.movieDetail(movieId);
+    const concessionsKey = BOOKING_QUERY_KEYS.concessions();
+
+    client.setQueryData(moviesKey, { items: [], total: 0 });
+    client.setQueryData(movieDetailKey, { id: movieId, title: 'Dune 2' });
+    client.setQueryData(concessionsKey, []);
+
+    vi.spyOn(apiClient, 'get').mockImplementation(async (path) => {
+      if (path === '/genres')
+        return { data: [{ id: genreId, name: 'Sci-Fi', slug: 'sci-fi' }] } as never;
+      if (path.startsWith('/movies')) {
+        return {
+          data: [
+            {
+              id: movieId,
+              title: 'Dune 2',
+              slug: 'dune-2',
+              synopsis: null,
+              durationMinutes: 166,
+              releaseDate: '2026-12-25',
+              endDate: null,
+              ageRating: 'T13',
+              language: 'English',
+              subtitle: 'Vietnamese',
+              director: null,
+              castMembers: null,
+              posterUrl: null,
+              trailerUrl: null,
+              status: 'now_showing',
+              genres: [{ id: genreId, name: 'Sci-Fi', slug: 'sci-fi' }],
+              createdAt: '2026-12-20T00:00:00.000Z',
+              updatedAt: '2026-12-20T00:00:00.000Z',
+            },
+          ],
+          pagination: { page: 1, pageSize: 5, totalItems: 1, totalPages: 1 },
+        } as never;
+      }
+      if (path.startsWith('/cinemas')) {
+        return { data: [], pagination: { totalItems: 0 } } as never;
+      }
+      if (path.startsWith('/concessions')) return { data: [] } as never;
+      throw new Error(`Unexpected GET ${path}`);
+    });
+    vi.spyOn(apiClient, 'patch').mockResolvedValue({
+      id: movieId,
+      title: 'Dune: Part Two',
+    } as never);
+    vi.spyOn(apiClient, 'post').mockResolvedValue({ id: 'created-combo' } as never);
+
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <AdminMoviesPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText('Dune 2')).toBeTruthy();
+    expect(client.getQueryState(moviesKey)?.isInvalidated).toBe(false);
+    expect(client.getQueryState(movieDetailKey)?.isInvalidated).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sửa' }));
+    const movieDialog = within(screen.getByRole('dialog'));
+    fireEvent.change(movieDialog.getByLabelText(/Tên phim/i), {
+      target: { value: 'Dune: Part Two' },
+    });
+    fireEvent.click(movieDialog.getByRole('button', { name: 'Lưu thay đổi' }));
+
+    await waitFor(() => {
+      expect(client.getQueryState(moviesKey)?.isInvalidated).toBe(true);
+      expect(client.getQueryState(movieDetailKey)?.isInvalidated).toBe(true);
+    });
+
+    cleanup();
+
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <AdminCombosPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Thêm combo' }));
+    expect(client.getQueryState(concessionsKey)?.isInvalidated).toBe(false);
+
+    const comboDialog = within(screen.getByRole('dialog'));
+    fireEvent.change(comboDialog.getByLabelText(/Tên combo/i), {
+      target: { value: 'Combo L1' },
+    });
+    fireEvent.change(comboDialog.getByLabelText(/Giá bán/i), { target: { value: '99000' } });
+    fireEvent.click(comboDialog.getByRole('button', { name: 'Tạo combo' }));
+
+    await waitFor(() => {
+      expect(client.getQueryState(concessionsKey)?.isInvalidated).toBe(true);
+    });
   });
 });
