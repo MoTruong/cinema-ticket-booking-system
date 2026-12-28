@@ -216,10 +216,24 @@ components:
         currency:
           type: string
           const: VND
+        provider:
+          type: string
+          enum: [mock_gateway, mock_vnpay, mock_momo, mock_card]
+          default: mock_gateway
     PaymentSession:
       type: object
       required:
-        [paymentId, bookingId, bookingCode, amount, currency, status, expiresAt, completedAt]
+        [
+          paymentId,
+          bookingId,
+          bookingCode,
+          amount,
+          currency,
+          provider,
+          status,
+          expiresAt,
+          completedAt,
+        ]
       properties:
         paymentId:
           type: string
@@ -234,6 +248,9 @@ components:
         currency:
           type: string
           const: VND
+        provider:
+          type: string
+          enum: [mock_gateway, mock_vnpay, mock_momo, mock_card]
         status:
           type: string
           enum: [PENDING, SUCCESS, FAILED, CANCELLED, EXPIRED]

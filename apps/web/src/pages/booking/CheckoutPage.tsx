@@ -10,7 +10,7 @@ import { useAuth } from '@/contexts/auth-context';
 import { useBooking } from '@/contexts/booking-context';
 import type { GuestContact } from '@/contexts/booking-reducer';
 import type { CatalogMovie, CatalogShowtime } from '@/data/catalog.mock';
-import { useConcessionsQuery, useCreateBookingMutation } from '@/hooks/use-booking';
+import { useConcessionsQuery } from '@/hooks/use-booking';
 import { useMovieDetailQuery, useShowtimeDetailQuery } from '@/hooks/use-catalog';
 import { useFormMutation } from '@/hooks/use-form-mutation';
 import { formatVnd, formatVnShowtime } from '@/lib/format';
@@ -301,14 +301,11 @@ const guestContactSchema = z.object({
     .regex(/^(0|\+84)[0-9]{8,10}$/, 'Số điện thoại Việt Nam không hợp lệ'),
 });
 
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 export function Component() {
   const { showtimeId = '' } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
   const { state, dispatch } = useBooking();
-  const createBookingMutation = useCreateBookingMutation();
 
   const showtimeQuery = useShowtimeDetailQuery(showtimeId);
   const showtime = showtimeQuery.data;
@@ -333,40 +330,15 @@ export function Component() {
         }
       : null);
 
-  const form = useFormMutation<
-    GuestContact,
-    Awaited<ReturnType<typeof createBookingMutation.mutateAsync>>
-  >({
+  const form = useFormMutation<GuestContact, void>({
     schema: guestContactSchema,
     defaultValues: defaultContact ?? undefined,
     allowedFields: ['fullName', 'email', 'phone'],
     mutateAsync: async (contact) => {
       dispatch({ type: 'SET_GUEST_CONTACT', contact });
-      const concessions = Object.values(state.selectedCombos)
-        .filter((c) => c.quantity > 0 && UUID_REGEX.test(c.comboId))
-        .map((c) => ({ concessionItemId: c.comboId, quantity: c.quantity }));
-
-      return createBookingMutation.mutateAsync({
-        showtimeId,
-        holdToken: state.holdId ?? '',
-        customerName: contact.fullName,
-        customerEmail: contact.email,
-        customerPhone: contact.phone,
-        concessions: concessions.length > 0 ? concessions : undefined,
-        paymentProvider: 'mock_gateway',
-      });
     },
-    onSuccess: (res) => {
-      const pendingBooking = {
-        bookingCode: res.bookingCode,
-        paymentUrl: res.paymentUrl ?? null,
-        paymentCheckoutToken: res.paymentCheckoutToken ?? null,
-        guestManageToken: res.guestManageToken ?? null,
-      };
-      dispatch({ type: 'SET_PENDING_BOOKING', pendingBooking });
-      navigate('../payment', {
-        state: pendingBooking,
-      });
+    onSuccess: () => {
+      navigate('../payment');
     },
   });
 

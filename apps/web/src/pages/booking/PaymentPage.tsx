@@ -1,12 +1,14 @@
 import { CircleX, Clock, Copy, TimerOff } from 'lucide-react';
 import { useState } from 'react';
-import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { TWO_COLUMN } from '@/components/booking/layout';
 import { useAuth } from '@/contexts/auth-context';
 import { clearPersistedBookingState, useBooking } from '@/contexts/booking-context';
+import { useCreateBookingMutation, useReleaseHoldMutation } from '@/hooks/use-booking';
 import { useMovieDetailQuery, useShowtimeDetailQuery } from '@/hooks/use-catalog';
+import { ApiClientError } from '@/lib/api-client';
 import { authApi } from '@/lib/auth-api';
-import { bookingApi } from '@/lib/booking-api';
+import { bookingApi, type CreateBookingPayload } from '@/lib/booking-api';
 import { catalogApi } from '@/lib/catalog-api';
 import { formatVnd } from '@/lib/format';
 import { summarizeOrder } from '@/lib/order-summary';
@@ -20,6 +22,22 @@ import {
 } from '@/pages/account/booking-shared';
 
 type Method = 'card' | 'bank' | 'qr';
+type PaymentProvider = NonNullable<CreateBookingPayload['paymentProvider']>;
+
+const METHOD_TO_PROVIDER: Record<Method, PaymentProvider> = {
+  card: 'mock_card',
+  bank: 'mock_vnpay',
+  qr: 'mock_gateway',
+};
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+interface PendingPaymentSession {
+  bookingCode: string;
+  paymentUrl: string;
+  paymentCheckoutToken: string;
+  guestManageToken: string | null;
+}
 
 const METHODS: { id: Method; title: string; desc: string; icon: string; cta: string }[] = [
   {
@@ -49,7 +67,7 @@ const PRIMARY_BUTTON =
   'bg-brand hover:bg-brand-dark flex w-full items-center justify-center gap-2 rounded-xl py-3.5 text-sm font-semibold text-white transition-colors disabled:cursor-not-allowed disabled:opacity-60';
 
 export interface PaymentViewProps {
-  bookingCode: string;
+  bookingCode?: string | null;
   summary: ReturnType<typeof summarizeOrder>;
   holdExpiresAt: string;
   failed: boolean;
@@ -87,8 +105,9 @@ export function PaymentView({
               <TimerOff className="mb-3 h-12 w-12 text-red-600" aria-hidden />
               <h2 className="text-lg font-bold text-gray-900">Hết thời gian giữ ghế</h2>
               <p className="mt-1 mb-6 max-w-sm text-sm text-gray-500">
-                Đơn hàng {bookingCode} đã bị hủy và ghế đã được trả lại. Vui lòng chọn lại ghế để
-                tiếp tục đặt vé.
+                {bookingCode
+                  ? `Đơn hàng ${bookingCode} đã bị hủy và ghế đã được trả lại. Vui lòng chọn lại ghế để tiếp tục đặt vé.`
+                  : 'Phiên giữ ghế đã hết hạn và ghế đã được trả lại. Vui lòng chọn lại ghế để tiếp tục đặt vé.'}
               </p>
               <Link to="../seats" className={cn(PRIMARY_BUTTON, 'max-w-xs')}>
                 Chọn lại ghế
@@ -108,7 +127,8 @@ export function PaymentView({
               <button
                 type="button"
                 onClick={onCancel}
-                className="mt-3 text-sm text-gray-500 hover:text-gray-700"
+                disabled={isPending}
+                className="mt-3 text-sm text-gray-500 hover:text-gray-700 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 Hủy giao dịch
               </button>
@@ -164,7 +184,8 @@ export function PaymentView({
               <button
                 type="button"
                 onClick={onCancel}
-                className="mt-3 w-full text-sm text-gray-500 hover:text-gray-700"
+                disabled={isPending}
+                className="mt-3 w-full text-sm text-gray-500 hover:text-gray-700 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 Hủy giao dịch
               </button>
@@ -197,17 +218,21 @@ export function PaymentView({
             <p className="mt-0.5 font-bold text-gray-900">AURA CINEMA</p>
 
             <p className="mt-4 text-sm text-gray-500">Mã đơn hàng</p>
-            <div className="mt-0.5 flex items-center gap-2">
-              <span className="text-gray-900 tabular-nums">{bookingCode}</span>
-              <button
-                type="button"
-                aria-label="Sao chép mã đơn hàng"
-                onClick={() => navigator.clipboard?.writeText(bookingCode)}
-                className="text-gray-500 hover:text-purple-700"
-              >
-                <Copy className="h-4 w-4" aria-hidden />
-              </button>
-            </div>
+            {bookingCode ? (
+              <div className="mt-0.5 flex items-center gap-2">
+                <span className="text-gray-900 tabular-nums">{bookingCode}</span>
+                <button
+                  type="button"
+                  aria-label="Sao chép mã đơn hàng"
+                  onClick={() => navigator.clipboard?.writeText(bookingCode)}
+                  className="text-gray-500 hover:text-purple-700"
+                >
+                  <Copy className="h-4 w-4" aria-hidden />
+                </button>
+              </div>
+            ) : (
+              <p className="mt-0.5 text-sm text-gray-500">Được tạo khi xác nhận thanh toán</p>
+            )}
 
             <div className="my-5 border-t border-gray-200" />
 
@@ -284,59 +309,89 @@ async function pollConfirmedBooking(
 export function Component() {
   const { showtimeId = '' } = useParams();
   const navigate = useNavigate();
-  const location = useLocation();
   const [params] = useSearchParams();
   const demo = params.get('demo'); // 'fail' | 'timeout' to review the error states
   const { user } = useAuth();
-  const { state } = useBooking();
+  const { state, dispatch } = useBooking();
+  const createBookingMutation = useCreateBookingMutation();
+  const releaseHoldMutation = useReleaseHoldMutation(showtimeId);
   const [failed, setFailed] = useState(false);
   const [isPending, setIsPending] = useState(false);
-  const locationState = location.state as {
-    bookingCode?: string;
-    paymentUrl?: string | null;
-    paymentCheckoutToken?: string | null;
-    guestManageToken?: string | null;
-  } | null;
-  const bookingCode = locationState?.bookingCode ?? state.pendingBooking?.bookingCode;
-  const paymentUrl = locationState?.paymentUrl ?? state.pendingBooking?.paymentUrl;
-  const paymentCheckoutToken =
-    locationState?.paymentCheckoutToken ?? state.pendingBooking?.paymentCheckoutToken;
-  const guestManageToken =
-    locationState?.guestManageToken ?? state.pendingBooking?.guestManageToken ?? null;
+  const [expiredByServer, setExpiredByServer] = useState(false);
+  const persistedPending = state.pendingBooking;
+  const pendingSession: PendingPaymentSession | null =
+    persistedPending &&
+    persistedPending.bookingCode &&
+    persistedPending.paymentUrl &&
+    persistedPending.paymentCheckoutToken
+      ? {
+          bookingCode: persistedPending.bookingCode,
+          paymentUrl: persistedPending.paymentUrl,
+          paymentCheckoutToken: persistedPending.paymentCheckoutToken,
+          guestManageToken: persistedPending.guestManageToken ?? null,
+        }
+      : null;
   const showtimeQuery = useShowtimeDetailQuery(showtimeId);
   const showtime = showtimeQuery.data;
   const movieQuery = useMovieDetailQuery(showtime?.movieId ?? '');
   const summary = summarizeOrder(state);
 
-  const handlePay = async () => {
+  const handlePay = async (method: Method) => {
+    if (isPending) return;
     if (demo === 'fail') {
       setFailed(true);
       return;
     }
-    if (!showtime || !bookingCode) return;
-
-    if (!paymentUrl || !paymentCheckoutToken) {
-      setFailed(true);
-      return;
-    }
+    if (!showtime || !state.guestContact || (!state.holdId && !pendingSession)) return;
 
     setIsPending(true);
     setFailed(false);
     try {
+      let session = pendingSession;
+      if (!session) {
+        if (!state.holdId) return;
+        const concessions = Object.values(state.selectedCombos)
+          .filter((c) => c.quantity > 0 && UUID_REGEX.test(c.comboId))
+          .map((c) => ({ concessionItemId: c.comboId, quantity: c.quantity }));
+
+        const res = await createBookingMutation.mutateAsync({
+          showtimeId,
+          holdToken: state.holdId,
+          customerName: state.guestContact.fullName,
+          customerEmail: state.guestContact.email,
+          customerPhone: state.guestContact.phone,
+          concessions: concessions.length > 0 ? concessions : undefined,
+          paymentProvider: METHOD_TO_PROVIDER[method],
+        });
+
+        if (!res.bookingCode || !res.paymentUrl || !res.paymentCheckoutToken) {
+          setFailed(true);
+          return;
+        }
+
+        session = {
+          bookingCode: res.bookingCode,
+          paymentUrl: res.paymentUrl,
+          paymentCheckoutToken: res.paymentCheckoutToken,
+          guestManageToken: res.guestManageToken ?? null,
+        };
+        dispatch({ type: 'SET_PENDING_BOOKING', pendingBooking: session });
+      }
+
       const checkoutRes = await bookingApi.completePaymentCheckout(
-        paymentUrl,
-        paymentCheckoutToken,
+        session.paymentUrl,
+        session.paymentCheckoutToken,
         'SUCCESS',
       );
       if (checkoutRes.status !== 'SUCCESS') {
+        dispatch({ type: 'SET_PENDING_BOOKING', pendingBooking: null });
         setFailed(true);
-        setIsPending(false);
         return;
       }
 
-      const confirmedBooking = await pollConfirmedBooking(bookingCode, {
+      const confirmedBooking = await pollConfirmedBooking(session.bookingCode, {
         isAuthenticated: Boolean(user),
-        guestManageToken,
+        guestManageToken: session.guestManageToken,
         showtimeMeta: {
           movieTitle: movieQuery.data?.title,
           cinemaName: showtime.cinemaName,
@@ -347,45 +402,70 @@ export function Component() {
 
       if (!confirmedBooking) {
         setFailed(true);
-        setIsPending(false);
         return;
       }
 
-      setIsPending(false);
-      const tokenQuery = guestManageToken ? `?token=${encodeURIComponent(guestManageToken)}` : '';
+      const tokenQuery = session.guestManageToken
+        ? `?token=${encodeURIComponent(session.guestManageToken)}`
+        : '';
       clearPersistedBookingState(showtimeId);
       // leaving the booking route unmounts BookingProvider, which clears the cart; no RESET needed
-      navigate(`/bookings/result/${bookingCode}${tokenQuery}`, {
+      navigate(`/bookings/result/${session.bookingCode}${tokenQuery}`, {
         state: {
           booking: confirmedBooking,
-          email: state.guestContact?.email,
+          email: state.guestContact.email,
           showtimeId,
-          guestManageToken,
+          guestManageToken: session.guestManageToken,
         },
       });
-    } catch {
-      setFailed(true);
+    } catch (err) {
+      if (err instanceof ApiClientError && err.code === 'SEAT_HOLD_EXPIRED') {
+        setExpiredByServer(true);
+      } else {
+        setFailed(true);
+      }
+    } finally {
       setIsPending(false);
     }
   };
 
-  if (!bookingCode) return <Navigate to="../checkout" replace />;
+  const handleCancel = async () => {
+    if (isPending || !showtime) return;
+    setIsPending(true);
+    try {
+      if (pendingSession) {
+        await bookingApi
+          .completePaymentCheckout(
+            pendingSession.paymentUrl,
+            pendingSession.paymentCheckoutToken,
+            'CANCELLED',
+          )
+          .catch(() => undefined);
+      } else if (state.holdId) {
+        await releaseHoldMutation.mutateAsync(state.holdId).catch(() => undefined);
+      }
+    } finally {
+      setIsPending(false);
+      clearPersistedBookingState(showtimeId);
+      navigate(`/movies/${showtime.movieId}`);
+    }
+  };
+
+  if (!state.guestContact || (!state.holdId && !pendingSession))
+    return <Navigate to="../checkout" replace />;
   if (!showtime || !state.holdExpiresAt) return null;
 
   return (
     <PaymentView
-      bookingCode={bookingCode}
+      bookingCode={pendingSession?.bookingCode ?? null}
       summary={summary}
       holdExpiresAt={state.holdExpiresAt}
       failed={failed}
-      timedOut={demo === 'timeout'}
+      timedOut={demo === 'timeout' || expiredByServer}
       isPending={isPending}
-      onPay={() => void handlePay()}
+      onPay={(method) => void handlePay(method)}
       onRetry={() => setFailed(false)}
-      onCancel={() => {
-        clearPersistedBookingState(showtimeId);
-        navigate(`/movies/${showtime.movieId}`);
-      }}
+      onCancel={() => void handleCancel()}
     />
   );
 }

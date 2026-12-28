@@ -316,6 +316,28 @@ describe('Bookings & Payment Webhook Routes (Supertest)', () => {
       );
     });
 
+    it('forwards paymentProvider to paymentClient.createSession', async () => {
+      const repo = makeStubRepo();
+      const paymentClient = makeStubPaymentClient();
+      const app = buildTestApp({ repo, paymentClient });
+
+      const res = await request(app).post('/api/v1/bookings').send({
+        showtimeId: SHOWTIME_ID,
+        holdToken: HOLD_TOKEN,
+        customerName: 'Guest User',
+        customerEmail: 'guest@example.com',
+        customerPhone: '0901234567',
+        paymentProvider: 'mock_card',
+      });
+
+      expect(res.status).toBe(201);
+      expect(paymentClient.createSession).toHaveBeenCalledWith(
+        expect.objectContaining({
+          paymentProvider: 'mock_card',
+        }),
+      );
+    });
+
     it('creates a customer booking when authenticated and sets guestManageToken to null', async () => {
       const authConfig = makeAuthConfig();
       const { token } = await signAccessToken(

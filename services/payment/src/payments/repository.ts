@@ -17,7 +17,9 @@ export const hashCheckoutToken = (token: string): string =>
 
 const requestFingerprint = (input: CreatePaymentInput): string =>
   createHash('sha256')
-    .update(`${input.bookingId}\n${input.bookingCode}\n${input.amount}\n${input.currency}`)
+    .update(
+      `${input.bookingId}\n${input.bookingCode}\n${input.amount}\n${input.currency}\n${input.provider ?? 'mock_gateway'}`,
+    )
     .digest('hex');
 
 export type CreatePaymentResult =
@@ -69,6 +71,7 @@ export class PaymentRepository {
       const paymentId = randomUUID();
       const checkoutToken = this.tokenFor(paymentId, idempotencyKey);
       const expiresAt = new Date(Date.now() + ttlSeconds * 1000);
+      const provider = input.provider ?? 'mock_gateway';
       const [payment] = await trx<PaymentRow>('payment_transactions')
         .insert({
           id: paymentId,
@@ -77,6 +80,7 @@ export class PaymentRepository {
           idempotency_key: idempotencyKey,
           amount_vnd: input.amount,
           currency: input.currency,
+          provider,
           status: 'pending',
           request_fingerprint: fingerprint,
           expires_at: expiresAt,
@@ -204,7 +208,7 @@ export class PaymentRepository {
           bookingCode: updated.booking_code,
           amountVnd: updated.amount_vnd,
           currency: 'VND',
-          provider: 'mock_gateway',
+          provider: updated.provider,
           status: desired,
           occurredAt: completedAt.toISOString(),
           failureReason: updated.failure_reason,

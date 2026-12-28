@@ -227,6 +227,53 @@ describe('payment-client S2S HTTP client', () => {
     });
   });
 
+  it('createHttpPaymentClient includes provider when paymentProvider is specified', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => {
+      return new Response(
+        JSON.stringify({
+          paymentId: PAYMENT_ID,
+          bookingId: BOOKING_ID,
+          bookingCode: 'CNM-8X4K2P9Q',
+          amount: 150000,
+          currency: 'VND',
+          provider: 'mock_card',
+          status: 'PENDING',
+          expiresAt: '2026-12-20T10:15:00.000Z',
+          completedAt: null,
+          checkoutToken: 'tok_0123456789abcdef0123456789abcdef',
+        }),
+        { status: 201, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+
+    const client = createHttpPaymentClient(
+      {
+        baseUrl: 'http://payment:3001',
+        publicBaseUrl: 'http://localhost:3001',
+        internalApiKey: 'internal-api-key-1234',
+        timeoutMs: 3000,
+      },
+      fetchMock,
+    );
+
+    await client.createSession({
+      bookingId: BOOKING_ID,
+      bookingCode: 'CNM-8X4K2P9Q',
+      amountVnd: 150000,
+      idempotencyKey: `booking-${BOOKING_ID}`,
+      paymentProvider: 'mock_card',
+    });
+
+    const [, init] = fetchMock.mock.calls[0]!;
+    expect(JSON.parse(String(init?.body))).toEqual({
+      bookingId: BOOKING_ID,
+      bookingCode: 'CNM-8X4K2P9Q',
+      amount: 150000,
+      currency: 'VND',
+      provider: 'mock_card',
+    });
+  });
+
   it('createHttpPaymentClient maps timeouts to 504 and non-2xx/invalid responses to 502', async () => {
     const timeoutError = new DOMException('Timed out', 'TimeoutError');
     const timeoutClient = createHttpPaymentClient(

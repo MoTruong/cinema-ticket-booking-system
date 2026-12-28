@@ -1,3 +1,4 @@
+import type { PaymentProvider } from '@ctbs/shared';
 import { z } from 'zod';
 import { parsePositiveInt, requireEnv, type EnvMap } from '../db/config.js';
 import { AppError } from './errors.js';
@@ -19,6 +20,7 @@ export interface CreatePaymentSessionInput {
   bookingCode: string;
   amountVnd: number;
   idempotencyKey: string;
+  paymentProvider?: PaymentProvider;
   requestId?: string;
 }
 
@@ -123,6 +125,7 @@ export function createHttpPaymentClient(
             bookingCode: input.bookingCode,
             amount: input.amountVnd,
             currency: 'VND',
+            ...(input.paymentProvider !== undefined ? { provider: input.paymentProvider } : {}),
           }),
           redirect: 'error',
           signal: AbortSignal.timeout(config.timeoutMs),
