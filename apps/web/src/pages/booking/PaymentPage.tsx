@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { TWO_COLUMN } from '@/components/booking/layout';
 import { useAuth } from '@/contexts/auth-context';
-import { useBooking } from '@/contexts/booking-context';
+import { clearPersistedBookingState, useBooking } from '@/contexts/booking-context';
 import { useCreateBookingMutation, useReleaseHoldMutation } from '@/hooks/use-booking';
 import { useMovieDetailQuery, useShowtimeDetailQuery } from '@/hooks/use-catalog';
 import { ApiClientError } from '@/lib/api-client';
@@ -312,13 +312,25 @@ export function Component() {
   const [params] = useSearchParams();
   const demo = params.get('demo'); // 'fail' | 'timeout' to review the error states
   const { user } = useAuth();
-  const { state } = useBooking();
+  const { state, dispatch } = useBooking();
   const createBookingMutation = useCreateBookingMutation();
   const releaseHoldMutation = useReleaseHoldMutation(showtimeId);
   const [failed, setFailed] = useState(false);
   const [isPending, setIsPending] = useState(false);
   const [expiredByServer, setExpiredByServer] = useState(false);
-  const [pendingSession, setPendingSession] = useState<PendingPaymentSession | null>(null);
+  const persistedPending = state.pendingBooking;
+  const pendingSession: PendingPaymentSession | null =
+    persistedPending &&
+    persistedPending.bookingCode &&
+    persistedPending.paymentUrl &&
+    persistedPending.paymentCheckoutToken
+      ? {
+          bookingCode: persistedPending.bookingCode,
+          paymentUrl: persistedPending.paymentUrl,
+          paymentCheckoutToken: persistedPending.paymentCheckoutToken,
+          guestManageToken: persistedPending.guestManageToken ?? null,
+        }
+      : null;
   const showtimeQuery = useShowtimeDetailQuery(showtimeId);
   const showtime = showtimeQuery.data;
   const movieQuery = useMovieDetailQuery(showtime?.movieId ?? '');
@@ -330,13 +342,14 @@ export function Component() {
       setFailed(true);
       return;
     }
-    if (!showtime || !state.guestContact || !state.holdId) return;
+    if (!showtime || !state.guestContact || (!state.holdId && !pendingSession)) return;
 
     setIsPending(true);
     setFailed(false);
     try {
       let session = pendingSession;
       if (!session) {
+        if (!state.holdId) return;
         const concessions = Object.values(state.selectedCombos)
           .filter((c) => c.quantity > 0 && UUID_REGEX.test(c.comboId))
           .map((c) => ({ concessionItemId: c.comboId, quantity: c.quantity }));
@@ -362,7 +375,7 @@ export function Component() {
           paymentCheckoutToken: res.paymentCheckoutToken,
           guestManageToken: res.guestManageToken ?? null,
         };
-        setPendingSession(session);
+        dispatch({ type: 'SET_PENDING_BOOKING', pendingBooking: session });
       }
 
       const checkoutRes = await bookingApi.completePaymentCheckout(
@@ -371,7 +384,7 @@ export function Component() {
         'SUCCESS',
       );
       if (checkoutRes.status !== 'SUCCESS') {
-        setPendingSession(null);
+        dispatch({ type: 'SET_PENDING_BOOKING', pendingBooking: null });
         setFailed(true);
         return;
       }
@@ -395,6 +408,7 @@ export function Component() {
       const tokenQuery = session.guestManageToken
         ? `?token=${encodeURIComponent(session.guestManageToken)}`
         : '';
+      clearPersistedBookingState(showtimeId);
       // leaving the booking route unmounts BookingProvider, which clears the cart; no RESET needed
       navigate(`/bookings/result/${session.bookingCode}${tokenQuery}`, {
         state: {
@@ -432,11 +446,13 @@ export function Component() {
       }
     } finally {
       setIsPending(false);
+      clearPersistedBookingState(showtimeId);
       navigate(`/movies/${showtime.movieId}`);
     }
   };
 
-  if (!state.guestContact || !state.holdId) return <Navigate to="../checkout" replace />;
+  if (!state.guestContact || (!state.holdId && !pendingSession))
+    return <Navigate to="../checkout" replace />;
   if (!showtime || !state.holdExpiresAt) return null;
 
   return (

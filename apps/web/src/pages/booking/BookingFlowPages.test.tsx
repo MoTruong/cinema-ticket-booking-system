@@ -138,6 +138,7 @@ function renderBookingFlow(
 
 describe('Booking flow (Checkout -> Payment)', () => {
   beforeEach(() => {
+    window.sessionStorage.clear();
     vi.spyOn(catalogApi, 'getShowtimeDetail').mockResolvedValue(MOCK_SHOWTIME as never);
     vi.spyOn(catalogApi, 'getMovieDetail').mockResolvedValue(MOCK_MOVIE as never);
     vi.spyOn(bookingApi, 'getConcessions').mockResolvedValue([
@@ -147,6 +148,7 @@ describe('Booking flow (Checkout -> Payment)', () => {
 
   afterEach(() => {
     cleanup();
+    window.sessionStorage.clear();
     vi.restoreAllMocks();
   });
 
@@ -321,6 +323,7 @@ describe('Booking flow (Checkout -> Payment)', () => {
     });
     expect(createBookingSpy).toHaveBeenCalledTimes(1);
     expect(checkoutSpy).toHaveBeenCalledTimes(2);
+    expect(window.sessionStorage.getItem(`ctbs.booking:${SHOWTIME_ID}`)).toBeNull();
   });
 
   it('cancels the pending payment session when cancelling from the failure state', async () => {
@@ -360,5 +363,6 @@ describe('Booking flow (Checkout -> Payment)', () => {
       'chk_cancel_token_1234',
       'CANCELLED',
     );
+    expect(window.sessionStorage.getItem(`ctbs.booking:${SHOWTIME_ID}`)).toBeNull();
   });
 });

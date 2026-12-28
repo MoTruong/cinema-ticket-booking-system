@@ -137,6 +137,18 @@ describe('bookingReducer', () => {
     );
   });
 
+  it('SET_PENDING_BOOKING stores pending checkout info', () => {
+    const pendingBooking = {
+      bookingCode: 'CNM-TEST123',
+      paymentUrl: 'https://pay.local/checkout',
+      paymentCheckoutToken: 'tok-123',
+      guestManageToken: 'guest-tok',
+    };
+    expect(
+      bookingReducer(started, { type: 'SET_PENDING_BOOKING', pendingBooking }).pendingBooking,
+    ).toEqual(pendingBooking);
+  });
+
   it('RESET_BOOKING clears everything', () => {
     const state = bookingReducer(started, { type: 'TOGGLE_SEAT', seat: seat(1) });
     expect(bookingReducer(state, { type: 'RESET_BOOKING' })).toEqual(initialBookingState);

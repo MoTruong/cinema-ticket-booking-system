@@ -2,7 +2,6 @@ import { createBrowserRouter, Navigate, type RouteObject } from 'react-router';
 import { AUTH_VIEWS, AuthRedirect } from '@/components/auth/AuthModal';
 import { MainLayout, type FullBleedHandle } from '@/layouts/MainLayout';
 import { RootLayout } from '@/layouts/RootLayout';
-import { createPlaceholderComponent } from '@/pages/PlaceholderPage';
 import { RouteErrorPage } from '@/pages/RouteErrorPage';
 import { guestOnlyLoader, requireAuthLoader, rootAuthLoader } from '@/routes/loaders';
 
@@ -119,12 +118,7 @@ export const routes: RouteObject[] = [
           },
           {
             path: 'bookings',
-            lazy: async () => ({
-              Component: createPlaceholderComponent(
-                'Quản lý đặt chỗ (Manager)',
-                'Màn hình quản lý đặt chỗ cụm rạp (Sprint 3).',
-              ),
-            }),
+            lazy: () => import('@/pages/manager/BookingsPage'),
           },
           { path: 'reports', lazy: () => import('@/pages/manager/ReportsPage') },
         ],
@@ -160,12 +154,7 @@ export const routes: RouteObject[] = [
           },
           {
             path: 'bookings',
-            lazy: async () => ({
-              Component: createPlaceholderComponent(
-                'Quản lý đặt chỗ (Admin)',
-                'Quản lý đặt chỗ toàn hệ thống (Sprint 3).',
-              ),
-            }),
+            lazy: () => import('@/pages/manager/BookingsPage'),
           },
           {
             path: 'users',
