@@ -1,3 +1,5 @@
+import type { PaymentProvider } from '@ctbs/shared';
+
 export type PaymentStatus = 'PENDING' | 'SUCCESS' | 'FAILED' | 'CANCELLED' | 'EXPIRED';
 export type StoredPaymentStatus = 'pending' | 'succeeded' | 'failed' | 'cancelled' | 'expired';
 
@@ -8,6 +10,7 @@ export interface PaymentRow {
   idempotency_key: string;
   amount_vnd: number;
   currency: string;
+  provider: PaymentProvider;
   status: StoredPaymentStatus;
   failure_reason: string | null;
   checkout_token_hash: string | null;
@@ -38,6 +41,7 @@ export function toPaymentDto(row: PaymentRow) {
     bookingCode: row.booking_code,
     amount: row.amount_vnd,
     currency: row.currency,
+    provider: row.provider,
     status: toPublicStatus(row.status),
     expiresAt: new Date(row.expires_at).toISOString(),
     completedAt: row.completed_at ? new Date(row.completed_at).toISOString() : null,
