@@ -23,7 +23,9 @@ const MOVIE_LINKS: FooterLink[] = [
   { to: '/tickets/lookup', label: 'Tra cứu vé' },
 ];
 
-const LINK_CLASS = 'transition-colors hover:text-white hover:underline';
+// white ring: the default browser focus outline is hard to see on the purple background
+const FOCUS_CLASS = 'focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none';
+const LINK_CLASS = `rounded-sm transition-colors hover:text-white hover:underline ${FOCUS_CLASS}`;
 
 function FooterColumn({ title, links }: { title: string; links: FooterLink[] }) {
   return (
@@ -62,7 +64,7 @@ export function SiteFooter() {
       <div className="mx-auto w-full px-4 py-10 md:max-w-[90%] md:px-6 md:py-14">
         <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,3fr)]">
           <div>
-            <Link to="/" className="inline-block">
+            <Link to="/" className={`inline-block rounded-md ${FOCUS_CLASS}`}>
               {/* the logo is purple on transparent; render it white on the purple footer */}
               <img
                 src="/logo.webp"
@@ -79,14 +81,14 @@ export function SiteFooter() {
             <div className="mt-6 flex flex-wrap gap-3">
               <Link
                 to="/showtimes"
-                className="text-brand-dark inline-flex items-center gap-2 rounded-xl bg-white px-5 py-2.5 text-sm font-bold transition-colors hover:bg-purple-100"
+                className={`text-brand-dark inline-flex items-center gap-2 rounded-xl bg-white px-5 py-2.5 text-sm font-bold transition-colors hover:bg-purple-100 focus-visible:ring-offset-2 focus-visible:ring-offset-brand-dark ${FOCUS_CLASS}`}
               >
                 <Ticket className="h-4 w-4" aria-hidden />
                 Đặt vé
               </Link>
               <Link
                 to="/tickets/lookup"
-                className="inline-flex items-center gap-2 rounded-xl border border-white/60 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-white/10"
+                className={`inline-flex items-center gap-2 rounded-xl border border-white/60 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-white/10 ${FOCUS_CLASS}`}
               >
                 <Search className="h-4 w-4" aria-hidden />
                 Tra cứu vé
@@ -113,6 +115,9 @@ export function SiteFooter() {
             chọn phim phù hợp với độ tuổi.
           </p>
           <p>Poster, hình ảnh và trailer phim thuộc bản quyền của các nhà phát hành.</p>
+          <p>
+            Cần hỗ trợ? Liên hệ quầy vé tại cụm rạp Aura Cinema gần nhất, kèm mã đặt vé (nếu có).
+          </p>
           <p className="pt-2 text-sm text-purple-100">
             © {new Date().getFullYear()} Aura Cinema. Bảo lưu mọi quyền.
           </p>
