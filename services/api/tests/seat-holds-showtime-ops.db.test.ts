@@ -378,8 +378,15 @@ describe.skipIf(!hasTestDatabase)(
       );
       expect(seatA3Map.status).toBe('available');
 
-      // Release all holds via DELETE
-      const delRes = await request(app).delete(`/api/v1/seat-holds/${holdToken}`);
+      // Unauthenticated DELETE cannot release another customer's owned hold
+      const unauthDelRes = await request(app).delete(`/api/v1/seat-holds/${holdToken}`);
+      expect(unauthDelRes.status).toBe(409);
+      expect(unauthDelRes.body.error.code).toBe('SEAT_HOLD_OWNERSHIP_MISMATCH');
+
+      // Release all holds via DELETE as the owning customer
+      const delRes = await request(app)
+        .delete(`/api/v1/seat-holds/${holdToken}`)
+        .set('Authorization', `Bearer ${customerToken}`);
       expect(delRes.status).toBe(200);
 
       const afterDelMap = await request(app).get(`/api/v1/showtimes/${TEST_IDS.showtime}/seats`);
@@ -586,7 +593,9 @@ describe.skipIf(!hasTestDatabase)(
         expect(crossShowtimeRes.status).toBe(429);
         expect(crossShowtimeRes.body.error.code).toBe('SEAT_HOLD_LIMIT_EXCEEDED');
       } finally {
-        await request(app).delete(`/api/v1/seat-holds/${sharedHoldToken}`);
+        await request(app)
+          .delete(`/api/v1/seat-holds/${sharedHoldToken}`)
+          .set('Authorization', `Bearer ${customerToken}`);
       }
     });
 
@@ -1024,7 +1033,9 @@ describe.skipIf(!hasTestDatabase)(
         expect(activeBooking?.status).toBe('pending_payment');
         expect(activeSeat?.status).toBe('pending_payment');
 
-        await request(app).delete(`/api/v1/seat-holds/${holdRes.body.holdToken}`);
+        await request(app)
+          .delete(`/api/v1/seat-holds/${holdRes.body.holdToken}`)
+          .set('Authorization', `Bearer ${customerToken}`);
       } finally {
         await db('seat_holds')
           .where('showtime_id', TEST_IDS.showtime)

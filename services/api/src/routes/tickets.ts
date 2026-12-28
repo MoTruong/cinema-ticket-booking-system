@@ -5,7 +5,7 @@ import type { BookingPolicyConfig } from '../config/env.js';
 import { AppError } from '../lib/errors.js';
 import { createRouteRateLimiter } from '../lib/security.js';
 import { parseWithSchema } from '../lib/validation.js';
-import { createAuthenticateMiddleware } from '../middlewares/authenticate.js';
+import { createRequireAuthMiddleware } from '../middlewares/authenticate.js';
 import { authorize } from '../middlewares/authorize.js';
 import { scopeToCinema } from '../middlewares/scope-to-cinema.js';
 import { DEFAULT_BOOKING_POLICY, type BookingsRepository } from '../repositories/bookings.js';
@@ -13,15 +13,6 @@ import { DEFAULT_BOOKING_POLICY, type BookingsRepository } from '../repositories
 export interface TicketsRouterOptions {
   authConfig?: AuthConfig;
   bookingPolicy?: Partial<BookingPolicyConfig>;
-}
-
-function createRequireAuthMiddleware(authConfig?: AuthConfig): RequestHandler {
-  if (authConfig) {
-    return createAuthenticateMiddleware(authConfig);
-  }
-  return (_req, _res, next) => {
-    next(new AppError(500, 'AUTH_NOT_CONFIGURED', 'Authentication configuration is missing'));
-  };
 }
 
 /**

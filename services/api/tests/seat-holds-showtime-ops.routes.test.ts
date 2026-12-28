@@ -318,17 +318,35 @@ describe('Seat Map, Atomic Seat Holds & Showtime Ops Routes (Supertest)', () => 
       expect(limitedRes.body.error.code).toBe('RATE_LIMIT_EXCEEDED');
     });
 
-    it('releases held seats on DELETE /api/v1/seat-holds/:holdToken and validates holdToken UUID', async () => {
+    it('releases held seats on DELETE /api/v1/seat-holds/:holdToken, forwards optional userId, and enforces rate limit', async () => {
       const repo = makeStubRepo();
-      const app = buildTestApp(repo);
+      const authConfig = makeAuthConfig();
+      const app = buildTestApp(repo, { holdRateLimitMax: 2 });
 
       const badRes = await request(app).delete('/api/v1/seat-holds/not-a-uuid');
       expect(badRes.status).toBe(400);
 
-      const okRes = await request(app).delete(`/api/v1/seat-holds/${HOLD_TOKEN}`);
+      const { token } = await signAccessToken(
+        {
+          userId: '33333333-3333-4333-8333-333333333304',
+          role: 'customer',
+          cinemaId: null,
+        },
+        authConfig,
+      );
+      const okRes = await request(app)
+        .delete(`/api/v1/seat-holds/${HOLD_TOKEN}`)
+        .set('Authorization', `Bearer ${token}`);
       expect(okRes.status).toBe(200);
       expect(okRes.body).toEqual({ message: 'Held seats released' });
-      expect(repo.releaseSeatHolds).toHaveBeenCalledWith(HOLD_TOKEN);
+      expect(repo.releaseSeatHolds).toHaveBeenCalledWith(
+        HOLD_TOKEN,
+        '33333333-3333-4333-8333-333333333304',
+      );
+
+      const limitedRes = await request(app).delete(`/api/v1/seat-holds/${HOLD_TOKEN}`);
+      expect(limitedRes.status).toBe(429);
+      expect(limitedRes.body.error.code).toBe('RATE_LIMIT_EXCEEDED');
     });
   });
 
@@ -1184,6 +1202,101 @@ describe('Seat Map, Atomic Seat Holds & Showtime Ops Routes (Supertest)', () => 
         expect(sqlLower).toContain('inner join "bookings" as "b"');
         expect(sqlLower).toContain('"b"."payment_expires_at" is null');
         expect(sqlLower).toContain('"b"."payment_expires_at" >');
+      } finally {
+        await db.destroy();
+      }
+    });
+
+    it('enforces hold ownership on holdSeats and releaseSeatHolds when hold.user_id is set', async () => {
+      const ownerId = '33333333-3333-4333-8333-333333333304';
+      const otherUserId = '33333333-3333-4333-8333-333333333399';
+      let heldUserId: string | null = ownerId;
+      const db = knex({
+        client: 'pg',
+        connection: { connectionString: 'postgres://mock:mock@127.0.0.1:5432/mock' },
+        pool: { min: 0, max: 1 },
+      });
+
+      const client = db.client as unknown as {
+        acquireConnection: () => Promise<{
+          query: (
+            cfg: { text: string; values?: unknown[] },
+            cb: (
+              err: Error | null,
+              res?: { command: string; rows: unknown[]; rowCount: number },
+            ) => void,
+          ) => void;
+        }>;
+        releaseConnection: () => Promise<void>;
+      };
+
+      client.acquireConnection = async () => ({
+        query(cfg, cb) {
+          const sql = cfg.text.trim().toLowerCase();
+          if (sql === 'begin' || sql === 'commit' || sql === 'rollback') {
+            cb(null, { command: sql.toUpperCase(), rows: [], rowCount: 0 });
+            return;
+          }
+          if (sql.includes('from "showtimes"')) {
+            cb(null, {
+              command: 'SELECT',
+              rows: [
+                {
+                  id: SHOWTIME_ID,
+                  cinema_id: CINEMA_HCM,
+                  screen_id: SCREEN_HCM,
+                  format: '2D',
+                  starts_at: '2099-01-01T12:00:00.000Z',
+                  ends_at: '2099-01-01T14:00:00.000Z',
+                  status: 'on_sale',
+                },
+              ],
+              rowCount: 1,
+            });
+            return;
+          }
+          if (sql.includes('select "user_id" from "seat_holds"')) {
+            cb(null, {
+              command: 'SELECT',
+              rows: heldUserId ? [{ user_id: heldUserId }] : [],
+              rowCount: heldUserId ? 1 : 0,
+            });
+            return;
+          }
+          if (sql.startsWith('delete from "seat_holds"')) {
+            cb(null, { command: 'DELETE', rows: [], rowCount: 1 });
+            return;
+          }
+          cb(null, { command: 'SELECT', rows: [], rowCount: 0 });
+        },
+      });
+      client.releaseConnection = async () => {};
+
+      try {
+        const repo = createKnexSeatHoldsShowtimesRepository(db);
+        await expect(
+          repo.holdSeats({
+            showtimeId: SHOWTIME_ID,
+            seatIds: [SEAT_1],
+            holdToken: HOLD_TOKEN,
+            userId: otherUserId,
+          }),
+        ).rejects.toMatchObject({ statusCode: 409, code: 'SEAT_HOLD_OWNERSHIP_MISMATCH' });
+
+        await expect(repo.releaseSeatHolds(HOLD_TOKEN, otherUserId)).rejects.toMatchObject({
+          statusCode: 409,
+          code: 'SEAT_HOLD_OWNERSHIP_MISMATCH',
+        });
+
+        await expect(repo.releaseSeatHolds(HOLD_TOKEN, undefined)).rejects.toMatchObject({
+          statusCode: 409,
+          code: 'SEAT_HOLD_OWNERSHIP_MISMATCH',
+        });
+
+        await expect(repo.releaseSeatHolds(HOLD_TOKEN, ownerId)).resolves.toBe(1);
+
+        heldUserId = null;
+        await expect(repo.releaseSeatHolds(HOLD_TOKEN, undefined)).resolves.toBe(1);
       } finally {
         await db.destroy();
       }

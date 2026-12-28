@@ -13,7 +13,9 @@ import { createLogger } from '../src/lib/logger.js';
 import type { NotificationClient } from '../src/lib/notification-client.js';
 import type { PaymentClient } from '../src/lib/payment-client.js';
 import { signPaymentWebhook } from '../src/lib/payment-webhook.js';
+import { retryDueTicketNotifications } from '../src/repositories/bookings.js';
 import { expireOverduePendingBookings } from '../src/repositories/booking-expiration.js';
+import { createKnexSeatHoldsShowtimesRepository } from '../src/repositories/seat-holds-showtimes.js';
 
 const hasTestDatabase = Boolean(process.env.API_TEST_DATABASE_URL?.trim());
 
@@ -44,20 +46,22 @@ function sendSignedPaymentWebhook(
     bookingId: string;
     bookingCode: string;
     amountVnd: number;
+    eventType?: 'payment.succeeded' | 'payment.failed' | 'payment.cancelled' | 'payment.refunded';
+    status?: 'succeeded' | 'failed' | 'cancelled' | 'refunded';
   },
 ) {
   const timestamp = Math.floor(Date.now() / 1000);
   const rawBody = Buffer.from(
     JSON.stringify({
       eventId: params.eventId,
-      eventType: 'payment.succeeded',
+      eventType: params.eventType ?? 'payment.succeeded',
       transactionId: params.transactionId,
       bookingId: params.bookingId,
       bookingCode: params.bookingCode,
       amountVnd: params.amountVnd,
       currency: 'VND',
       provider: 'mock_gateway',
-      status: 'succeeded',
+      status: params.status ?? 'succeeded',
       occurredAt: new Date().toISOString(),
       failureReason: null,
     }),
@@ -210,9 +214,16 @@ describe.skipIf(!hasTestDatabase)(
         createSession: vi.fn(async () => ({
           paymentId: TEST_IDS.paymentId,
           status: 'PENDING',
-          expiresAt: '2027-07-15T12:10:00.000Z',
+          // Intentionally later than the 10-minute hold to prove attachPaymentSession clamps TTL.
+          expiresAt: '2027-07-15T12:30:00.000Z',
           checkoutToken: 'chk_0123456789abcdef0123456789abcdef',
           paymentUrl: `http://localhost:3001/payments/sessions/${TEST_IDS.paymentId}/checkout`,
+        })),
+        refundSession: vi.fn(async () => ({
+          paymentId: TEST_IDS.paymentId,
+          status: 'REFUNDED' as const,
+          refundedAt: '2027-07-10T10:05:00.000Z',
+          webhookDelivered: true,
         })),
       };
 
@@ -248,6 +259,11 @@ describe.skipIf(!hasTestDatabase)(
         authConfig,
         logger: createLogger({ level: 'info', destination: logDestination }),
         database: db,
+        seatHoldsShowtimesRepo: createKnexSeatHoldsShowtimesRepository(
+          db,
+          undefined,
+          () => currentBookingClock,
+        ),
         bookingClock: () => currentBookingClock,
         bookingPolicy: {
           createRateLimitMax: 100,
@@ -804,7 +820,9 @@ describe.skipIf(!hasTestDatabase)(
 
         await db('bookings')
           .where('id', booking1.id)
-          .update({ payment_expires_at: new Date(Date.now() - 60_000).toISOString() });
+          .update({
+            payment_expires_at: new Date(currentBookingClock.getTime() - 60_000).toISOString(),
+          });
 
         const lookup1 = await request(app)
           .post('/api/v1/bookings/lookup')
@@ -838,9 +856,12 @@ describe.skipIf(!hasTestDatabase)(
 
         await db('bookings')
           .where('id', booking2.id)
-          .update({ payment_expires_at: new Date(Date.now() - 60_000).toISOString() });
+          .update({
+            payment_expires_at: new Date(currentBookingClock.getTime() - 60_000).toISOString(),
+          });
 
         const sweepResult = await expireOverduePendingBookings(db, {
+          now: currentBookingClock,
           showtimeId: TEST_IDS.showtime,
         });
         expect(sweepResult.expiredBookings).toBeGreaterThanOrEqual(1);
@@ -963,7 +984,9 @@ describe.skipIf(!hasTestDatabase)(
         // Once the pending booking expires, the user can hold the seat again
         await db('bookings')
           .where('id', userBooking.body.booking.id)
-          .update({ payment_expires_at: new Date(Date.now() - 60_000).toISOString() });
+          .update({
+            payment_expires_at: new Date(currentBookingClock.getTime() - 60_000).toISOString(),
+          });
 
         const allowedUserHold = await request(app)
           .post('/api/v1/seat-holds')
@@ -1011,6 +1034,119 @@ describe.skipIf(!hasTestDatabase)(
         if (createdBookingIds.length > 0) {
           await db('booking_seats').whereIn('booking_id', createdBookingIds).del();
           await db('bookings').whereIn('id', createdBookingIds).del();
+        }
+      }
+    });
+
+    it('clamps payment_expires_at to hold expiry, blocks checked-in refund webhook, and recovers failed ticket emails via outbox', async () => {
+      currentBookingClock = new Date('2027-07-10T10:00:00.000Z');
+      const seatF1 = seatIdsByCode.get('F1')!;
+      const whConfirmId = 'cccccccc-cccc-4ccc-8ccc-cccccccccc91';
+      const whRefundId = 'cccccccc-cccc-4ccc-8ccc-cccccccccc92';
+      let bookingId: string | null = null;
+
+      await db('processed_webhook_events').whereIn('event_id', [whConfirmId, whRefundId]).del();
+      await db('seat_holds')
+        .where('showtime_id', TEST_IDS.showtime)
+        .andWhere('seat_id', seatF1)
+        .del();
+      await db('booking_seats')
+        .where('showtime_id', TEST_IDS.showtime)
+        .andWhere('seat_id', seatF1)
+        .del();
+
+      try {
+        const holdRes = await request(app)
+          .post('/api/v1/seat-holds')
+          .set('Authorization', `Bearer ${customerToken}`)
+          .send({ showtimeId: TEST_IDS.showtime, seatIds: [seatF1] });
+        expect(holdRes.status).toBe(200);
+        const holdExpiresMs = Date.parse(holdRes.body.expiresAt);
+
+        const createRes = await request(app)
+          .post('/api/v1/bookings')
+          .set('Authorization', `Bearer ${customerToken}`)
+          .send({
+            showtimeId: TEST_IDS.showtime,
+            holdToken: holdRes.body.holdToken,
+            customerName: 'Outbox And Clamp User',
+            customerEmail: 'outbox@example.com',
+            customerPhone: '0903030303',
+          });
+        expect(createRes.status).toBe(201);
+        bookingId = createRes.body.booking.id as string;
+
+        // Stub paymentClient returned 2027-07-15T12:30:00.000Z, must be clamped to hold expiry.
+        const attachedExpiresMs = Date.parse(createRes.body.booking.paymentExpiresAt);
+        expect(attachedExpiresMs).toBeLessThanOrEqual(holdExpiresMs);
+
+        // Simulate Notification failure during payment.succeeded webhook.
+        const origSend = notificationClient.sendNotification;
+        notificationClient.sendNotification = vi.fn(async () => {
+          throw new Error('SMTP temporarily down');
+        });
+        try {
+          const confirmWh = await sendSignedPaymentWebhook(app, {
+            eventId: whConfirmId,
+            transactionId: TEST_IDS.paymentId,
+            bookingId,
+            bookingCode: createRes.body.booking.bookingCode,
+            amountVnd: createRes.body.booking.totalAmountVnd,
+          });
+          expect(confirmWh.status).toBe(200);
+        } finally {
+          notificationClient.sendNotification = origSend;
+        }
+
+        const outboxRow = await db('booking_notification_outbox')
+          .where('booking_id', bookingId)
+          .first();
+        expect(outboxRow).toMatchObject({
+          status: 'pending',
+          attempts: 1,
+          last_error: 'SMTP temporarily down',
+        });
+
+        // Advance clock past 30s backoff and retry via outbox worker.
+        const retrySummary = await retryDueTicketNotifications(db, {
+          sendNotification: (payload, opts) =>
+            notificationClient.sendNotification(payload as SendNotificationRequest, opts),
+          now: new Date(currentBookingClock.getTime() + 60_000),
+        });
+        expect(retrySummary.sent).toBeGreaterThanOrEqual(1);
+        const sentOutboxRow = await db('booking_notification_outbox')
+          .where('booking_id', bookingId)
+          .first();
+        expect(sentOutboxRow?.status).toBe('sent');
+        expect(sentOutboxRow?.sent_at).not.toBeNull();
+
+        // Mark seat checked in and verify payment.refunded webhook does not overwrite status.
+        await db('booking_seats').where('booking_id', bookingId).update({
+          checked_in_at: currentBookingClock.toISOString(),
+          checked_in_by: SEED_IDS.users.staffLangDaiHoc,
+        });
+
+        const refundWh = await sendSignedPaymentWebhook(app, {
+          eventId: whRefundId,
+          eventType: 'payment.refunded',
+          status: 'refunded',
+          transactionId: TEST_IDS.paymentId,
+          bookingId,
+          bookingCode: createRes.body.booking.bookingCode,
+          amountVnd: createRes.body.booking.totalAmountVnd,
+        });
+        expect(refundWh.status).toBe(200);
+        const afterRefund = await db<{ status: string }>('bookings')
+          .select('status')
+          .where('id', bookingId)
+          .first();
+        expect(afterRefund?.status).toBe('confirmed');
+      } finally {
+        await db('processed_webhook_events').whereIn('event_id', [whConfirmId, whRefundId]).del();
+        if (bookingId) {
+          await db('booking_notification_outbox').where('booking_id', bookingId).del();
+          await db('booking_seats').where('booking_id', bookingId).del();
+          await db('bookings').where('id', bookingId).del();
         }
       }
     });

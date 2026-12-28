@@ -20,7 +20,12 @@ import { AppError } from '../lib/errors.js';
 import { validateSeatSelection, type SeatLayoutNode } from '../lib/orphan-seat.js';
 import { resolveShowtimeSeatPricesVnd } from '../lib/pricing-resolver.js';
 import { assertValidShowtimeStatusTransition } from '../lib/showtime-status.js';
-import { buildPaginationMeta, escapeLikePattern, toIsoDateTime } from '../lib/sql.js';
+import {
+  buildPaginationMeta,
+  escapeLikePattern,
+  toIsoDateTime,
+  toNullableIsoDateTime,
+} from '../lib/sql.js';
 import { getVnDateParts } from '../lib/time-slot.js';
 import { expireOverduePendingBookings } from './booking-expiration.js';
 import { loadActivePricingContext } from './pricing-context.js';
@@ -60,7 +65,7 @@ export interface SeatHoldsShowtimesRepository {
     input: ListShowtimeAttendeesInput,
   ): Promise<ShowtimeAttendeesResponse | null>;
   holdSeats(input: HoldSeatsInput): Promise<HoldSeatsResponse>;
-  releaseSeatHolds(holdToken: string): Promise<number>;
+  releaseSeatHolds(holdToken: string, userId?: string): Promise<number>;
   getShowtimeCinemaId(showtimeId: string): Promise<string | null>;
   createShowtime(input: CreateShowtimeInput): Promise<Showtime>;
   updateShowtimeStatus(showtimeId: string, status: ShowtimeStatus): Promise<Showtime>;
@@ -142,13 +147,6 @@ interface ShowtimeAttendeeRow {
   checked_in_by: string | null;
   checked_in_by_name: string | null;
   booking_confirmed_at: Date | string | null;
-}
-
-function toNullableIsoDateTime(value: Date | string | null | undefined): string | null {
-  if (value === null || value === undefined) {
-    return null;
-  }
-  return toIsoDateTime(value);
 }
 
 function mapShowtimeAttendeeRow(row: ShowtimeAttendeeRow): ShowtimeAttendeeItem {
@@ -270,6 +268,7 @@ async function queryScreenSeatsWithOccupancy(
 export function createKnexSeatHoldsShowtimesRepository(
   db: Knex,
   policy: SeatHoldPolicyConfig = DEFAULT_SEAT_HOLD_POLICY,
+  now: () => Date = () => new Date(),
 ): SeatHoldsShowtimesRepository {
   return {
     async getShowtimeSeatMap(showtimeId, holdToken) {
@@ -292,8 +291,8 @@ export function createKnexSeatHoldsShowtimesRepository(
         return null;
       }
 
-      const now = new Date();
-      const nowIso = now.toISOString();
+      const currentNow = now();
+      const nowIso = currentNow.toISOString();
       const vnDate = getVnDateParts(header.starts_at).date;
 
       const [seatRows, { pricingRules, holidayDates }] = await Promise.all([
@@ -462,8 +461,8 @@ export function createKnexSeatHoldsShowtimesRepository(
       const normalizedIp = normalizeClientIp(input.ipAddress);
 
       return db.transaction(async (trx) => {
-        const now = new Date();
-        const nowIso = now.toISOString();
+        const currentNow = now();
+        const nowIso = currentNow.toISOString();
 
         // Lock showtime row so concurrent holds serialize orphan-seat & status checks cleanly.
         const showtime = await trx<ShowtimeRow>('showtimes')
@@ -478,17 +477,38 @@ export function createKnexSeatHoldsShowtimesRepository(
         if (showtime.status !== 'on_sale') {
           throw new AppError(409, 'SHOWTIME_NOT_ON_SALE', 'Showtime is not currently on sale');
         }
-        if (new Date(showtime.starts_at).getTime() <= now.getTime()) {
+        if (new Date(showtime.starts_at).getTime() <= currentNow.getTime()) {
           throw new AppError(409, 'SHOWTIME_ALREADY_STARTED', 'Showtime has already started');
         }
 
         await expireOverduePendingBookings(trx, {
-          now,
+          now: currentNow,
           showtimeId: input.showtimeId,
           skipLocked: false,
         });
 
         const holdToken = input.holdToken ?? randomUUID();
+
+        if (input.holdToken) {
+          const existingOwnedHold = await trx<{ user_id: string | null }>('seat_holds')
+            .select('user_id')
+            .where('showtime_id', input.showtimeId)
+            .andWhere('hold_token', input.holdToken)
+            .andWhere('expires_at', '>', nowIso)
+            .whereNotNull('user_id')
+            .first();
+          if (
+            existingOwnedHold &&
+            existingOwnedHold.user_id !== null &&
+            existingOwnedHold.user_id !== input.userId
+          ) {
+            throw new AppError(
+              409,
+              'SEAT_HOLD_OWNERSHIP_MISMATCH',
+              'Seat hold belongs to another account',
+            );
+          }
+        }
         const seatRows = await queryScreenSeatsWithOccupancy(
           trx,
           input.showtimeId,
@@ -617,7 +637,7 @@ export function createKnexSeatHoldsShowtimesRepository(
 
         const expiresAt = existingSessionHold
           ? new Date(existingSessionHold.expires_at)
-          : new Date(now.getTime() + policy.holdTtlSeconds * 1000);
+          : new Date(currentNow.getTime() + policy.holdTtlSeconds * 1000);
         const expiresAtIso = expiresAt.toISOString();
 
         const sortedSeatIds = [...input.seatIds].sort();
@@ -697,8 +717,30 @@ export function createKnexSeatHoldsShowtimesRepository(
       });
     },
 
-    async releaseSeatHolds(holdToken) {
-      return db('seat_holds').where('hold_token', holdToken).del();
+    async releaseSeatHolds(holdToken, userId) {
+      const nowIso = now().toISOString();
+      return db.transaction(async (trx): Promise<number> => {
+        const existingOwnedHold = await trx<{ user_id: string | null }>('seat_holds')
+          .select('user_id')
+          .where('hold_token', holdToken)
+          .andWhere('expires_at', '>', nowIso)
+          .whereNotNull('user_id')
+          .first();
+        if (
+          existingOwnedHold &&
+          existingOwnedHold.user_id !== null &&
+          existingOwnedHold.user_id !== userId
+        ) {
+          throw new AppError(
+            409,
+            'SEAT_HOLD_OWNERSHIP_MISMATCH',
+            'Seat hold belongs to another account',
+          );
+        }
+
+        const deleted = await trx('seat_holds').where('hold_token', holdToken).del();
+        return deleted;
+      });
     },
 
     async getShowtimeCinemaId(showtimeId) {

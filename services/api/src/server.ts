@@ -13,6 +13,7 @@ import {
 } from './lib/notification-client.js';
 import { createHttpPaymentClient, loadPaymentClientConfig } from './lib/payment-client.js';
 import { loadPaymentWebhookConfig } from './lib/payment-webhook.js';
+import { startTicketNotificationRetrySweeper } from './lib/ticket-notification-retry-sweeper.js';
 
 export interface StartedApiServer {
   server: Server;
@@ -67,6 +68,11 @@ export async function startServer(
       logger,
       intervalMs: bookingPolicy.expirationSweepIntervalMs,
     });
+    const ticketNotificationRetrySweeper = startTicketNotificationRetrySweeper({
+      database,
+      notificationClient,
+      logger,
+    });
 
     let closed = false;
     const close = async (): Promise<void> => {
@@ -75,7 +81,7 @@ export async function startServer(
       }
       closed = true;
       try {
-        await expirationSweeper.stop();
+        await Promise.all([expirationSweeper.stop(), ticketNotificationRetrySweeper.stop()]);
         await new Promise<void>((resolve, reject) => {
           server.close((err) => {
             if (err) {

@@ -10,7 +10,7 @@ import { Router, type Request, type RequestHandler } from 'express';
 import type { AuthConfig } from '../auth/config.js';
 import { AppError } from '../lib/errors.js';
 import { parseWithSchema } from '../lib/validation.js';
-import { createAuthenticateMiddleware } from '../middlewares/authenticate.js';
+import { createRequireAuthMiddleware } from '../middlewares/authenticate.js';
 import { authorize } from '../middlewares/authorize.js';
 import { scopeToCinema } from '../middlewares/scope-to-cinema.js';
 import type { SeatHoldsShowtimesRepository } from '../repositories/seat-holds-showtimes.js';
@@ -26,15 +26,6 @@ const ShowtimeIdParamsSchema = z.object({
 const SeatMapQuerySchema = z.object({
   holdToken: UuidSchema.optional(),
 });
-
-function createRequireAuthMiddleware(authConfig?: AuthConfig): RequestHandler {
-  if (authConfig) {
-    return createAuthenticateMiddleware(authConfig);
-  }
-  return (_req, _res, next) => {
-    next(new AppError(500, 'AUTH_NOT_CONFIGURED', 'Authentication configuration is missing'));
-  };
-}
 
 /**
  * Create the /api/v1/showtimes router for real-time seat maps, showtime scheduling,
