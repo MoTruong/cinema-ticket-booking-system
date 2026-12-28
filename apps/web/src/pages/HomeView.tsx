@@ -1,5 +1,12 @@
 import { CalendarDays, ChevronLeft, ChevronRight, Ticket } from 'lucide-react';
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+} from 'react';
 import { Link } from 'react-router';
 import { AgeRatingBadge, MoviePoster } from '@/components/movie/MovieCard';
 import type { CatalogMovie } from '@/data/catalog.mock';
@@ -74,17 +81,35 @@ function FeaturedCarousel({ movies, loading }: { movies: CatalogMovie[]; loading
   const [focusPaused, setFocusPaused] = useState(false);
   const reducedMotion = usePrefersReducedMotion();
   const paused = hoverPaused || focusPaused || reducedMotion;
-  const active = count > 0 ? index % count : 0;
+  // index runs -1..count: -1 and count are clones of the last/first slide, so the track keeps
+  // sliding the same way at the ends, then snaps (no transition) to the real slide.
+  const active = count > 0 ? ((index % count) + count) % count : 0;
+  const loop = count > 1;
+  const [animate, setAnimate] = useState(true);
+  const trackRef = useRef<HTMLDivElement>(null);
 
   // keyed on `active` so a manual click restarts the countdown
   useEffect(() => {
     if (paused || count < 2) return;
-    const timer = setTimeout(() => setIndex((active + 1) % count), AUTOPLAY_MS);
+    const timer = setTimeout(() => setIndex((i) => Math.min(count, i + 1)), AUTOPLAY_MS);
     return () => clearTimeout(timer);
   }, [active, paused, count]);
 
+  // after the transition-less snap, force a reflow so turning the transition back on doesn't animate it
+  useLayoutEffect(() => {
+    if (animate) return;
+    trackRef.current?.getBoundingClientRect();
+    setAnimate(true);
+  }, [animate]);
+
   if (count === 0) return loading ? <FeaturedCarouselSkeleton /> : null;
-  const go = (step: number) => setIndex((active + step + count) % count);
+  // reduced motion has no transition (so no transitionend to snap on): wrap directly
+  const go = (step: number) =>
+    setIndex((i) =>
+      reducedMotion ? (i + step + count) % count : Math.min(count, Math.max(-1, i + step)),
+    );
+  const track = loop ? [slides[count - 1]!, ...slides, slides[0]!] : slides;
+  const position = index + (loop ? 1 : 0);
 
   return (
     <section
@@ -100,17 +125,29 @@ function FeaturedCarousel({ movies, loading }: { movies: CatalogMovie[]; loading
       }}
     >
       <div
-        className="flex transition-transform duration-700 ease-out motion-reduce:transition-none"
-        style={{ transform: `translateX(-${active * 100}%)` }}
+        ref={trackRef}
+        className={cn(
+          'flex',
+          animate && 'transition-transform duration-700 ease-out motion-reduce:transition-none',
+        )}
+        style={{ transform: `translateX(-${position * 100}%)` }}
+        onTransitionEnd={(e) => {
+          // links inside the slides have their own colour transitions that bubble up here
+          if (e.target !== e.currentTarget) return;
+          if (index === count || index === -1) {
+            setAnimate(false);
+            setIndex(active);
+          }
+        }}
       >
-        {slides.map((movie, i) => (
+        {track.map((movie, t) => (
           <div
-            key={movie.id}
+            key={`${t}-${movie.id}`}
             role="group"
             aria-roledescription="slide"
-            aria-label={`${i + 1} / ${count}: ${movie.title}`}
-            aria-hidden={i !== active}
-            inert={i !== active}
+            aria-label={`${((loop ? t - 1 + count : t) % count) + 1} / ${count}: ${movie.title}`}
+            aria-hidden={t !== position}
+            inert={t !== position}
             className="relative w-full shrink-0"
           >
             {movie.posterUrl && (
