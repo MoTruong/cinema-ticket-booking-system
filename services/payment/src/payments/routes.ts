@@ -9,6 +9,7 @@ import {
   checkoutSchema,
   createPaymentSchema,
   IDEMPOTENCY_KEY_PATTERN,
+  refundPaymentSchema,
 } from './schemas.js';
 import { toPaymentDto } from './types.js';
 
@@ -176,6 +177,67 @@ export function createPaymentRouter(options: PaymentRoutesOptions): Router {
       let webhookDelivered: boolean | undefined;
       if (result.kind === 'updated') {
         webhookDelivered = await options.dispatcher.dispatch(result.deliveryId, String(req.id));
+      }
+      res.json({
+        ...toPaymentDto(result.payment),
+        ...(webhookDelivered !== undefined ? { webhookDelivered } : {}),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post('/sessions/:id/refund', requireApiKey, async (req, res, next) => {
+    try {
+      const id = paymentIdSchema.safeParse(req.params.id);
+      const body = refundPaymentSchema.safeParse(req.body ?? {});
+      const idempotencyKey = singleHeader(req, 'idempotency-key');
+      if (
+        !id.success ||
+        !body.success ||
+        !idempotencyKey ||
+        !IDEMPOTENCY_KEY_PATTERN.test(idempotencyKey)
+      ) {
+        validationError(res);
+        return;
+      }
+      const result = await options.repository.refund(
+        id.data,
+        idempotencyKey,
+        String(req.id),
+        options.webhookUrl,
+        body.data.reason,
+      );
+      if (result.kind === 'not_found') {
+        res
+          .status(404)
+          .json({ error: { code: 'PAYMENT_NOT_FOUND', message: 'Payment not found' } });
+        return;
+      }
+      if (result.kind === 'idempotency_conflict') {
+        res.status(409).json({
+          error: { code: 'IDEMPOTENCY_CONFLICT', message: 'Idempotency key already used' },
+        });
+        return;
+      }
+      if (result.kind === 'invalid_state') {
+        res.status(409).json({
+          error: {
+            code: 'INVALID_PAYMENT_STATE',
+            message: 'Only succeeded payments can be refunded',
+          },
+          payment: toPaymentDto(result.payment),
+        });
+        return;
+      }
+      let webhookDelivered: boolean | undefined;
+      if (result.kind === 'refunded') {
+        webhookDelivered = await options.dispatcher.dispatch(result.deliveryId, String(req.id));
+      } else if (result.kind === 'existing' && result.pendingDeliveryId) {
+        webhookDelivered = await options.dispatcher.dispatch(
+          result.pendingDeliveryId,
+          String(req.id),
+        );
       }
       res.json({
         ...toPaymentDto(result.payment),

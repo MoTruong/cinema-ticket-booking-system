@@ -251,4 +251,69 @@ describe('payment lifecycle with PostgreSQL', () => {
       beforeDefault + 890_000,
     );
   });
+
+  it('refunds a succeeded payment, emits payment.refunded webhook idempotently, and blocks non-succeeded refunds', async () => {
+    const pendingRes = await createPayment('integration-refund-pending');
+    await request(app)
+      .post(`/payments/sessions/${pendingRes.body.paymentId}/refund`)
+      .set('X-API-Key', internalApiKey)
+      .set('Idempotency-Key', 'refund-pending-key')
+      .send({})
+      .expect(409);
+
+    const created = await createPayment('integration-refund-ok');
+    await request(app)
+      .post(`/payments/sessions/${created.body.paymentId}/checkout`)
+      .set('Authorization', `Bearer ${created.body.checkoutToken}`)
+      .send({ outcome: 'SUCCESS' })
+      .expect(200);
+
+    webhookFetch.mockClear();
+
+    const refundRes = await request(app)
+      .post(`/payments/sessions/${created.body.paymentId}/refund`)
+      .set('X-API-Key', internalApiKey)
+      .set('Idempotency-Key', 'refund-ok-key-001')
+      .set('X-Request-ID', 'refund-int-trace')
+      .send({ reason: 'Customer requested cancellation' })
+      .expect(200);
+
+    expect(refundRes.body).toMatchObject({
+      paymentId: created.body.paymentId,
+      status: 'REFUNDED',
+      webhookDelivered: true,
+    });
+    expect(refundRes.body.refundedAt).toBeTypeOf('string');
+    expect(webhookFetch).toHaveBeenCalledTimes(1);
+
+    const deliveries = await database('webhook_deliveries').where({
+      transaction_id: created.body.paymentId,
+      event_type: 'payment.refunded',
+    });
+    expect(deliveries).toHaveLength(1);
+    expect(deliveries[0].status).toBe('delivered');
+
+    const retryRes = await request(app)
+      .post(`/payments/sessions/${created.body.paymentId}/refund`)
+      .set('X-API-Key', internalApiKey)
+      .set('Idempotency-Key', 'refund-ok-key-001')
+      .send({ reason: 'Customer requested cancellation' })
+      .expect(200);
+    expect(retryRes.body.status).toBe('REFUNDED');
+    expect(webhookFetch).toHaveBeenCalledTimes(1);
+
+    await request(app)
+      .post(`/payments/sessions/${created.body.paymentId}/refund`)
+      .set('X-API-Key', internalApiKey)
+      .set('Idempotency-Key', 'refund-ok-key-001')
+      .send({ reason: 'Different reason' })
+      .expect(409);
+
+    await request(app)
+      .post(`/payments/sessions/${created.body.paymentId}/refund`)
+      .set('X-API-Key', internalApiKey)
+      .set('Idempotency-Key', 'refund-ok-key-002')
+      .send({})
+      .expect(409);
+  });
 });

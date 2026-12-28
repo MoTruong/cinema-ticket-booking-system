@@ -11,6 +11,7 @@ const outcomeStatus: Record<CheckoutOutcome, 'succeeded' | 'failed' | 'cancelled
 };
 
 export const DEFAULT_EXPIRED_PAYMENT_SWEEP_BATCH_SIZE = 100;
+export const INITIAL_WEBHOOK_RETRY_GRACE_MS = 10_000;
 
 export const hashCheckoutToken = (token: string): string =>
   createHash('sha256').update(token, 'utf8').digest('hex');
@@ -20,6 +21,11 @@ const requestFingerprint = (input: CreatePaymentInput): string =>
     .update(
       `${input.bookingId}\n${input.bookingCode}\n${input.amount}\n${input.currency}\n${input.provider ?? 'mock_gateway'}${input.expiresAt !== undefined ? `\n${new Date(input.expiresAt).toISOString()}` : ''}`,
     )
+    .digest('hex');
+
+const refundRequestFingerprint = (paymentId: string, reason?: string): string =>
+  createHash('sha256')
+    .update(`${paymentId}\n${reason ?? ''}`, 'utf8')
     .digest('hex');
 
 export type CreatePaymentResult =
@@ -36,6 +42,13 @@ export type CheckoutResult =
   | { kind: 'booking_already_paid'; payment: PaymentRow }
   | { kind: 'not_found' };
 
+export type RefundResult =
+  | { kind: 'refunded'; payment: PaymentRow; deliveryId: string }
+  | { kind: 'existing'; payment: PaymentRow; pendingDeliveryId?: string }
+  | { kind: 'invalid_state'; payment: PaymentRow }
+  | { kind: 'idempotency_conflict' }
+  | { kind: 'not_found' };
+
 export class PaymentRepository {
   constructor(
     private readonly db: Knex,
@@ -46,6 +59,19 @@ export class PaymentRepository {
     return createHmac('sha256', this.checkoutSecret)
       .update(`checkout:v1:${paymentId}.${idempotencyKey}`, 'utf8')
       .digest('base64url');
+  }
+
+  private async findPendingDeliveryId(
+    trx: Knex.Transaction,
+    transactionId: string,
+    eventType: PaymentWebhookPayload['eventType'],
+  ): Promise<string | undefined> {
+    const undelivered = await trx('webhook_deliveries')
+      .where({ transaction_id: transactionId, event_type: eventType })
+      .whereNot({ status: 'delivered' })
+      .orderBy('created_at', 'desc')
+      .first<{ id: string }>();
+    return undelivered?.id;
   }
 
   async create(
@@ -248,6 +274,110 @@ export class PaymentRepository {
       ) {
         const payment = await this.db<PaymentRow>('payment_transactions').where({ id }).first();
         if (payment) return { kind: 'booking_already_paid', payment };
+      }
+      throw error;
+    }
+  }
+
+  async refund(
+    id: string,
+    idempotencyKey: string,
+    requestId: string,
+    targetUrl: string,
+    reason?: string,
+  ): Promise<RefundResult> {
+    const fingerprint = refundRequestFingerprint(id, reason);
+    try {
+      return await this.db.transaction(async (trx) => {
+        const payment = await trx<PaymentRow>('payment_transactions')
+          .where({ id })
+          .forUpdate()
+          .first();
+        if (!payment) return { kind: 'not_found' };
+
+        if (payment.status === 'pending' && new Date(payment.expires_at).getTime() <= Date.now()) {
+          const now = new Date();
+          const [expired] = await trx<PaymentRow>('payment_transactions')
+            .where({ id, status: 'pending' })
+            .update({ status: 'expired', completed_at: now, updated_at: now })
+            .returning('*');
+          return {
+            kind: 'invalid_state',
+            payment: expired ?? { ...payment, status: 'expired', completed_at: now },
+          };
+        }
+
+        if (payment.status === 'refunded') {
+          if (payment.refund_idempotency_key === idempotencyKey) {
+            if (payment.refund_request_fingerprint === fingerprint) {
+              const pendingDeliveryId = await this.findPendingDeliveryId(
+                trx,
+                payment.id,
+                'payment.refunded',
+              );
+              return pendingDeliveryId
+                ? { kind: 'existing', payment, pendingDeliveryId }
+                : { kind: 'existing', payment };
+            }
+            return { kind: 'idempotency_conflict' };
+          }
+          return { kind: 'invalid_state', payment };
+        }
+
+        if (payment.status !== 'succeeded') {
+          return { kind: 'invalid_state', payment };
+        }
+
+        const refundedAt = new Date();
+        const [updated] = await trx<PaymentRow>('payment_transactions')
+          .where({ id, status: 'succeeded' })
+          .update({
+            status: 'refunded',
+            refunded_at: refundedAt,
+            refund_idempotency_key: idempotencyKey,
+            refund_request_fingerprint: fingerprint,
+            refund_reason: reason ?? null,
+            updated_at: refundedAt,
+            request_id: requestId,
+          })
+          .returning('*');
+        if (!updated) throw new Error('Atomic refund transition failed');
+
+        const eventId = randomUUID();
+        const payload = {
+          eventId,
+          eventType: 'payment.refunded',
+          transactionId: updated.id,
+          bookingId: updated.booking_id,
+          bookingCode: updated.booking_code,
+          amountVnd: updated.amount_vnd,
+          currency: 'VND',
+          provider: updated.provider,
+          status: 'refunded',
+          occurredAt: refundedAt.toISOString(),
+          failureReason: updated.refund_reason ?? null,
+        } satisfies PaymentWebhookPayload;
+
+        const [delivery] = await trx('webhook_deliveries')
+          .insert({
+            event_id: eventId,
+            transaction_id: updated.id,
+            event_type: 'payment.refunded',
+            target_url: targetUrl,
+            payload,
+            status: 'pending',
+            next_retry_at: new Date(refundedAt.getTime() + INITIAL_WEBHOOK_RETRY_GRACE_MS),
+          })
+          .returning(['id']);
+        return { kind: 'refunded', payment: updated, deliveryId: delivery!.id as string };
+      });
+    } catch (error) {
+      const pgError = error as { code?: string; constraint?: string };
+      if (
+        pgError.code === '23505' &&
+        pgError.constraint === 'uq_payment_transactions_refund_idempotency_key'
+      ) {
+        return { kind: 'idempotency_conflict' };
       }
       throw error;
     }

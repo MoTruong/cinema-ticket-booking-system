@@ -24,5 +24,12 @@ export const checkoutSchema = z
   .object({ outcome: z.enum(['SUCCESS', 'FAILED', 'CANCELLED']) })
   .strict();
 
+export const refundPaymentSchema = z
+  .object({
+    reason: z.string().trim().min(1).max(255).optional(),
+  })
+  .strict();
+
 export type CreatePaymentInput = z.infer<typeof createPaymentSchema>;
 export type CheckoutOutcome = z.infer<typeof checkoutSchema>['outcome'];
+export type RefundPaymentInput = z.infer<typeof refundPaymentSchema>;
