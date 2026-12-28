@@ -9,6 +9,9 @@ export const SEED_IDS = Object.freeze({
     benThanh: '11111111-1111-4111-8111-111111111103',
     binhChanh: '11111111-1111-4111-8111-111111111104',
     tanBinh: '11111111-1111-4111-8111-111111111105',
+    quan7: '11111111-1111-4111-8111-111111111106',
+    goVap: '11111111-1111-4111-8111-111111111107',
+    binhThanh: '11111111-1111-4111-8111-111111111108',
   },
   screens: {
     langDaiHocRoom1: '22222222-2222-4222-8222-222222222201',
@@ -21,6 +24,16 @@ export const SEED_IDS = Object.freeze({
     binhChanhImax: '22222222-2222-4222-8222-222222222208',
     tanBinhRoom1: '22222222-2222-4222-8222-222222222209',
     tanBinhImax: '22222222-2222-4222-8222-222222222210',
+    tanPhuRoom2: '22222222-2222-4222-8222-222222222211',
+    benThanhRoom2: '22222222-2222-4222-8222-222222222212',
+    binhChanhRoom2: '22222222-2222-4222-8222-222222222213',
+    tanBinhRoom2: '22222222-2222-4222-8222-222222222214',
+    quan7Room1: '22222222-2222-4222-8222-222222222215',
+    quan7Imax: '22222222-2222-4222-8222-222222222216',
+    goVapRoom1: '22222222-2222-4222-8222-222222222217',
+    goVapImax: '22222222-2222-4222-8222-222222222218',
+    binhThanhRoom1: '22222222-2222-4222-8222-222222222219',
+    binhThanhImax: '22222222-2222-4222-8222-222222222220',
   },
   users: {
     admin: '33333333-3333-4333-8333-333333333301',
@@ -36,6 +49,22 @@ export const SEED_IDS = Object.freeze({
     managerTanBinh: '33333333-3333-4333-8333-333333333311',
     staffTanBinh: '33333333-3333-4333-8333-333333333312',
     customer2: '33333333-3333-4333-8333-333333333313',
+    managerQuan7: '33333333-3333-4333-8333-333333333314',
+    staffQuan7: '33333333-3333-4333-8333-333333333315',
+    managerGoVap: '33333333-3333-4333-8333-333333333316',
+    staffGoVap: '33333333-3333-4333-8333-333333333317',
+    managerBinhThanh: '33333333-3333-4333-8333-333333333318',
+    staffBinhThanh: '33333333-3333-4333-8333-333333333319',
+    customer3: '33333333-3333-4333-8333-333333333320',
+    customer4: '33333333-3333-4333-8333-333333333321',
+    customer5: '33333333-3333-4333-8333-333333333322',
+    customer6: '33333333-3333-4333-8333-333333333323',
+    customer7: '33333333-3333-4333-8333-333333333324',
+    customer8: '33333333-3333-4333-8333-333333333325',
+    customer9: '33333333-3333-4333-8333-333333333326',
+    customer10: '33333333-3333-4333-8333-333333333327',
+    customerUnverified: '33333333-3333-4333-8333-333333333328',
+    customerLocked: '33333333-3333-4333-8333-333333333329',
   },
   genres: {
     action: '44444444-4444-4444-8444-444444444401',
@@ -48,6 +77,10 @@ export const SEED_IDS = Object.freeze({
     mystery: '44444444-4444-4444-8444-444444444408',
     adventure: '44444444-4444-4444-8444-444444444409',
     family: '44444444-4444-4444-8444-444444444410',
+    psychological: '44444444-4444-4444-8444-444444444411',
+    thriller: '44444444-4444-4444-8444-444444444412',
+    music: '44444444-4444-4444-8444-444444444413',
+    documentary: '44444444-4444-4444-8444-444444444414',
   },
   movies: {
     traiGiamHanhPhuc: '55555555-5555-4555-8555-555555555501',
@@ -57,6 +90,20 @@ export const SEED_IDS = Object.freeze({
     batCaBaTay: '55555555-5555-4555-8555-555555555505',
     meoMayDiLac: '55555555-5555-4555-8555-555555555506',
     demTrangCuoi: '55555555-5555-4555-8555-555555555507',
+    bietDoiSamSet: '55555555-5555-4555-8555-555555555508',
+    thanhPhoTrongMua: '55555555-5555-4555-8555-555555555509',
+    vungDatRongMay: '55555555-5555-4555-8555-555555555510',
+    matMaBongToi: '55555555-5555-4555-8555-555555555511',
+    giaiDieuMuaHa: '55555555-5555-4555-8555-555555555512',
+    chuyenTauXuyenKhong: '55555555-5555-4555-8555-555555555513',
+    kyUcDaoHoangHon: '55555555-5555-4555-8555-555555555514',
+    bietThuSuongMu: '55555555-5555-4555-8555-555555555515',
+    sieuQuayPhoCo: '55555555-5555-4555-8555-555555555516',
+    chienBinhThep2099: '55555555-5555-4555-8555-555555555517',
+    biMatThungLungDo: '55555555-5555-4555-8555-555555555518',
+    vuDieuCuaGio: '55555555-5555-4555-8555-555555555519',
+    daiChienBienSau: '55555555-5555-4555-8555-555555555520',
+    nhatKyMuaThu: '55555555-5555-4555-8555-555555555521',
   },
   concessions: {
     comboSolo: '66666666-6666-4666-8666-666666666601',
@@ -69,6 +116,10 @@ export const SEED_IDS = Object.freeze({
     auraFriends: '66666666-6666-4666-8666-666666666608',
     friendsMix: '66666666-6666-4666-8666-666666666609',
     auraParty: '66666666-6666-4666-8666-666666666610',
+    comboGiaDinh: '66666666-6666-4666-8666-666666666611',
+    comboGaRan: '66666666-6666-4666-8666-666666666612',
+    comboTraDao: '66666666-6666-4666-8666-666666666613',
+    comboVipLounge: '66666666-6666-4666-8666-666666666614',
   },
   showtimes: {
     langDaiHocRoom1Slot1: '77777777-7777-4777-8777-777777777701',
@@ -105,3 +156,31 @@ export const SEED_IDS = Object.freeze({
     tanBinhImaxDay1LateNight: '77777777-7777-4777-8777-777777777732',
   },
 });
+
+/**
+ * Deterministic RFC-4122 v4 UUID for generated demo showtimes (seq >= 1).
+ * Kept outside SEED_IDS so SEED_IDS remains a flat string-only dictionary.
+ * @param {number} seq
+ * @returns {string}
+ */
+export function demoShowtimeId(seq) {
+  return `77777777-7777-4777-8777-777700${String(seq).padStart(6, '0')}`;
+}
+
+/**
+ * Deterministic RFC-4122 v4 UUID for generated demo bookings (seq >= 1).
+ * @param {number} seq
+ * @returns {string}
+ */
+export function demoBookingId(seq) {
+  return `99999999-9999-4999-8999-999900${String(seq).padStart(6, '0')}`;
+}
+
+/**
+ * Deterministic public booking code for demo bookings (seq >= 1).
+ * @param {number} seq
+ * @returns {string}
+ */
+export function demoBookingCode(seq) {
+  return `CNM-DM${String(seq).padStart(4, '0')}`;
+}

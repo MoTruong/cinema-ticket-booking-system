@@ -2,7 +2,7 @@
 
 ## Chức năng
 
-Quản lý kết nối Knex 3, migration khởi tạo 19 bảng lõi trên PostgreSQL 17 và bộ dữ liệu mẫu (seed) idempotent cho dịch vụ lõi (`services/api`): 5 cụm rạp AURA, 10 phòng chiếu (`2D`/`3D`/`IMAX`), 960 ghế (`standard`/`vip`/`couple`), tài khoản cho đủ 5 vai trò (`guest` + `customer`/`staff`/`manager`/`admin` trên cả 5 cụm rạp), 10 thể loại, 7 phim, 29 quy tắc giá + ngày lễ VN, 10 combo bắp nước và 32 suất chiếu `on_sale`.
+Quản lý kết nối Knex 3, migration khởi tạo 19 bảng lõi trên PostgreSQL 17 và bộ dữ liệu mẫu (seed) idempotent cho dịch vụ lõi (`services/api`): 8 cụm rạp AURA, 20 phòng chiếu (`2D`/`3D`/`IMAX`), 1.920 ghế (`standard`/`vip`/`couple`), 29 tài khoản cho đủ 5 vai trò (`guest` + `customer`/`staff`/`manager`/`admin` trên cả 8 cụm rạp, bao gồm cả 1 tài khoản chưa xác thực và 1 tài khoản bị khóa), 14 thể loại, 21 phim (`10 now_showing`, `7 coming_soon`, `4 ended` — đều có poster trong `/posters/`), 33 quy tắc giá + 18 ngày lễ VN, 14 combo bắp nước, ~195 suất chiếu (`on_sale`, `completed`, `draft`, `cancelled`) và 100 đơn đặt vé mẫu (`confirmed`, `cancelled`, `expired`, `refunded`).
 
 ## Bảng dữ liệu sở hữu (19 bảng)
 

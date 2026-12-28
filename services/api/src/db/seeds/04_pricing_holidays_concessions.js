@@ -1,8 +1,9 @@
 import { SEED_IDS } from '../seed-ids.js';
 
 /**
- * Build deterministic baseline pricing rules matrix (Option A) plus late-night 2D standard promos.
- * Global defaults (cinema_id = null) across format x seat_type x day_type.
+ * Build deterministic baseline pricing rules matrix (Option A), late-night 2D standard promos,
+ * and cinema-specific promos scoped ONLY to the 3 new cinemas (quan7, goVap, binhThanh)
+ * so existing integration tests on langDaiHoc & benThanh remain exact.
  * Note: `couple` price_vnd is priced PER SEAT SLOT (a couple pair = 2 adjacent seats sharing pair_group_code).
  */
 export function buildBaselinePricingRules() {
@@ -66,6 +67,63 @@ export function buildBaselinePricingRules() {
       effective_from: '2026-01-01',
       effective_to: null,
       priority: 25,
+      is_active: true,
+    },
+    // Cinema-specific promos scoped only to new demo cinemas
+    {
+      id: '88888888-8888-4888-8888-888888888830',
+      name: 'Ưu đãi Buổi Sáng AURA Quận 7 - 2D STANDARD',
+      cinema_id: SEED_IDS.cinemas.quan7,
+      format: '2D',
+      seat_type: 'standard',
+      day_type: 'weekday',
+      time_slot: 'morning',
+      price_vnd: 65000,
+      effective_from: '2026-01-01',
+      effective_to: null,
+      priority: 40,
+      is_active: true,
+    },
+    {
+      id: '88888888-8888-4888-8888-888888888831',
+      name: 'Ưu đãi Buổi Trưa AURA Gò Vấp - 2D STANDARD',
+      cinema_id: SEED_IDS.cinemas.goVap,
+      format: '2D',
+      seat_type: 'standard',
+      day_type: 'weekday',
+      time_slot: 'afternoon',
+      price_vnd: 70000,
+      effective_from: '2026-01-01',
+      effective_to: null,
+      priority: 40,
+      is_active: true,
+    },
+    {
+      id: '88888888-8888-4888-8888-888888888832',
+      name: 'Ưu đãi Buổi Sáng AURA Gò Vấp - 2D STANDARD',
+      cinema_id: SEED_IDS.cinemas.goVap,
+      format: '2D',
+      seat_type: 'standard',
+      day_type: 'weekday',
+      time_slot: 'morning',
+      price_vnd: 65000,
+      effective_from: '2026-01-01',
+      effective_to: null,
+      priority: 40,
+      is_active: true,
+    },
+    {
+      id: '88888888-8888-4888-8888-888888888833',
+      name: 'Ưu đãi Buổi Sáng AURA Bình Thạnh - 2D STANDARD',
+      cinema_id: SEED_IDS.cinemas.binhThanh,
+      format: '2D',
+      seat_type: 'standard',
+      day_type: 'weekday',
+      time_slot: 'morning',
+      price_vnd: 68000,
+      effective_from: '2026-01-01',
+      effective_to: null,
+      priority: 40,
       is_active: true,
     },
   );
@@ -164,6 +222,42 @@ export const DEMO_CONCESSIONS = [
     price_vnd: 460000,
     is_active: true,
   },
+  {
+    id: SEED_IDS.concessions.comboGiaDinh,
+    cinema_id: null,
+    name: 'Combo Gia Đình AURA',
+    description: '2 bắp lớn · 3 nước ngọt · 1 khoai tây chiên',
+    image_url: '/snacks/combo-gia-dinh.webp',
+    price_vnd: 265000,
+    is_active: true,
+  },
+  {
+    id: SEED_IDS.concessions.comboGaRan,
+    cinema_id: null,
+    name: 'Combo Gà Rán Giòn',
+    description: '1 phần gà rán giòn kèm sốt · 1 nước L',
+    image_url: '/snacks/combo-ga-ran.webp',
+    price_vnd: 79000,
+    is_active: true,
+  },
+  {
+    id: SEED_IDS.concessions.comboTraDao,
+    cinema_id: null,
+    name: 'Trà Đào Cam Sả & Bắp M',
+    description: '1 trà đào cam sả mát lạnh · 1 bắp ngọt M',
+    image_url: '/snacks/combo-tra-dao.webp',
+    price_vnd: 89000,
+    is_active: true,
+  },
+  {
+    id: SEED_IDS.concessions.comboVipLounge,
+    cinema_id: SEED_IDS.cinemas.quan7,
+    name: 'AURA VIP Lounge Box',
+    description: '1 bắp caramel gourmet · 2 nước trái cây · 1 nachos phô mai (riêng Quận 7)',
+    image_url: '/snacks/combo-vip-lounge.webp',
+    price_vnd: 295000,
+    is_active: true,
+  },
 ];
 
 /**
@@ -191,11 +285,19 @@ export async function seed(knex) {
   await knex('holidays')
     .insert([
       { holiday_date: '2026-01-01', name: 'Tết Dương lịch 2026' },
+      { holiday_date: '2026-02-17', name: 'Mùng 1 Tết Nguyên Đán 2026' },
+      { holiday_date: '2026-02-18', name: 'Mùng 2 Tết Nguyên Đán 2026' },
+      { holiday_date: '2026-02-19', name: 'Mùng 3 Tết Nguyên Đán 2026' },
+      { holiday_date: '2026-04-26', name: 'Giỗ Tổ Hùng Vương 2026' },
       { holiday_date: '2026-04-30', name: 'Ngày Giải phóng miền Nam 2026' },
       { holiday_date: '2026-05-01', name: 'Ngày Quốc tế Lao động 2026' },
       { holiday_date: '2026-09-02', name: 'Ngày Quốc khánh 2026' },
       { holiday_date: '2026-12-25', name: 'Lễ Giáng sinh 2026' },
       { holiday_date: '2027-01-01', name: 'Tết Dương lịch 2027' },
+      { holiday_date: '2027-02-06', name: 'Mùng 1 Tết Nguyên Đán 2027' },
+      { holiday_date: '2027-02-07', name: 'Mùng 2 Tết Nguyên Đán 2027' },
+      { holiday_date: '2027-02-08', name: 'Mùng 3 Tết Nguyên Đán 2027' },
+      { holiday_date: '2027-04-16', name: 'Giỗ Tổ Hùng Vương 2027' },
       { holiday_date: '2027-04-30', name: 'Ngày Giải phóng miền Nam 2027' },
       { holiday_date: '2027-05-01', name: 'Ngày Quốc tế Lao động 2027' },
       { holiday_date: '2027-09-02', name: 'Ngày Quốc khánh 2027' },

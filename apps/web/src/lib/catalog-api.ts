@@ -178,15 +178,15 @@ export function toCatalogMovie(raw: Record<string, unknown>): CatalogMovie {
 }
 
 export function toCatalogCinema(raw: Record<string, unknown>): CatalogCinema {
+  const slug = typeof raw.slug === 'string' && raw.slug.trim().length > 0 ? raw.slug.trim() : '';
+  const fallbackImage = slug ? `/theaters/${slug}.jpg` : '/theaters/lang-dai-hoc.jpg';
   return {
     id: String(raw.id ?? ''),
     name: String(raw.name ?? ''),
     address: String(raw.address ?? ''),
     city: String(raw.city ?? 'TP. Hồ Chí Minh'),
     imageUrl:
-      typeof raw.imageUrl === 'string' && raw.imageUrl.length > 0
-        ? raw.imageUrl
-        : '/theaters/lang-dai-hoc.jpg',
+      typeof raw.imageUrl === 'string' && raw.imageUrl.length > 0 ? raw.imageUrl : fallbackImage,
   };
 }
 

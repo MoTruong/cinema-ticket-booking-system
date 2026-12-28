@@ -49,19 +49,57 @@ export const AURA_CINEMAS = [
     phone: '02837241005',
     is_active: true,
   },
+  {
+    id: SEED_IDS.cinemas.quan7,
+    name: 'AURA Quận 7',
+    slug: 'quan-7',
+    address: '101 Tôn Dật Tiên, Phú Mỹ Hưng, Quận 7',
+    city: 'TP. Hồ Chí Minh',
+    phone: '02837241006',
+    is_active: true,
+  },
+  {
+    id: SEED_IDS.cinemas.goVap,
+    name: 'AURA Gò Vấp',
+    slug: 'go-vap',
+    address: '242 Nguyễn Văn Lượng, Gò Vấp',
+    city: 'TP. Hồ Chí Minh',
+    phone: '02837241007',
+    is_active: true,
+  },
+  {
+    id: SEED_IDS.cinemas.binhThanh,
+    name: 'AURA Bình Thạnh',
+    slug: 'binh-thanh',
+    address: '208 Nguyễn Hữu Cảnh, Bình Thạnh',
+    city: 'TP. Hồ Chí Minh',
+    phone: '02837241008',
+    is_active: true,
+  },
 ];
 
+// Keep AURA Làng Đại Học at 2 screens to match public-catalog integration tests.
 const SCREEN_BLUEPRINTS = [
   [SEED_IDS.screens.langDaiHocRoom1, SEED_IDS.cinemas.langDaiHoc, 'Phòng 01', ['2D', '3D']],
   [SEED_IDS.screens.langDaiHocImax, SEED_IDS.cinemas.langDaiHoc, 'Phòng IMAX', ['2D', 'IMAX']],
   [SEED_IDS.screens.tanPhuRoom1, SEED_IDS.cinemas.tanPhu, 'Phòng 01', ['2D', '3D']],
   [SEED_IDS.screens.tanPhuImax, SEED_IDS.cinemas.tanPhu, 'Phòng IMAX', ['2D', 'IMAX']],
+  [SEED_IDS.screens.tanPhuRoom2, SEED_IDS.cinemas.tanPhu, 'Phòng 02', ['2D', '3D']],
   [SEED_IDS.screens.benThanhRoom1, SEED_IDS.cinemas.benThanh, 'Phòng 01', ['2D', '3D']],
   [SEED_IDS.screens.benThanhImax, SEED_IDS.cinemas.benThanh, 'Phòng IMAX', ['2D', 'IMAX']],
+  [SEED_IDS.screens.benThanhRoom2, SEED_IDS.cinemas.benThanh, 'Phòng 02', ['2D', '3D']],
   [SEED_IDS.screens.binhChanhRoom1, SEED_IDS.cinemas.binhChanh, 'Phòng 01', ['2D', '3D']],
   [SEED_IDS.screens.binhChanhImax, SEED_IDS.cinemas.binhChanh, 'Phòng IMAX', ['2D', 'IMAX']],
+  [SEED_IDS.screens.binhChanhRoom2, SEED_IDS.cinemas.binhChanh, 'Phòng 02', ['2D']],
   [SEED_IDS.screens.tanBinhRoom1, SEED_IDS.cinemas.tanBinh, 'Phòng 01', ['2D', '3D']],
   [SEED_IDS.screens.tanBinhImax, SEED_IDS.cinemas.tanBinh, 'Phòng IMAX', ['2D', 'IMAX']],
+  [SEED_IDS.screens.tanBinhRoom2, SEED_IDS.cinemas.tanBinh, 'Phòng 02', ['2D', '3D']],
+  [SEED_IDS.screens.quan7Room1, SEED_IDS.cinemas.quan7, 'Phòng 01', ['2D', '3D']],
+  [SEED_IDS.screens.quan7Imax, SEED_IDS.cinemas.quan7, 'Phòng IMAX', ['2D', 'IMAX']],
+  [SEED_IDS.screens.goVapRoom1, SEED_IDS.cinemas.goVap, 'Phòng 01', ['2D', '3D']],
+  [SEED_IDS.screens.goVapImax, SEED_IDS.cinemas.goVap, 'Phòng IMAX', ['2D', 'IMAX']],
+  [SEED_IDS.screens.binhThanhRoom1, SEED_IDS.cinemas.binhThanh, 'Phòng 01', ['2D', '3D']],
+  [SEED_IDS.screens.binhThanhImax, SEED_IDS.cinemas.binhThanh, 'Phòng IMAX', ['2D', 'IMAX']],
 ];
 
 export const AURA_SCREENS = SCREEN_BLUEPRINTS.map(([id, cinema_id, name, supported_formats]) => ({
