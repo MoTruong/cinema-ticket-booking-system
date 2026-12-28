@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '@/contexts/auth-context';
@@ -30,13 +30,16 @@ function makeUser(role: AuthenticatedRole, cinemaId: string | null = null): Auth
 
 function renderAtPath(initialEntry: string) {
   const memoryRouter = createMemoryRouter(routes, { initialEntries: [initialEntry] });
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <RouterProvider router={memoryRouter} />
-      </AuthProvider>
-    </QueryClientProvider>,
-  );
+  return {
+    memoryRouter,
+    ...render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <RouterProvider router={memoryRouter} />
+        </AuthProvider>
+      </QueryClientProvider>,
+    ),
+  };
 }
 
 describe('Ops routing, layout, and role scope', () => {
@@ -180,6 +183,23 @@ describe('Ops routing, layout, and role scope', () => {
     renderAtPath('/staff/check-in');
     await waitFor(() => {
       expect(screen.getByTestId('ops-scope-badge').textContent).toBe('Cụm rạp: Aura Tân Phú');
+    });
+  });
+
+  it('redirects to login page after clicking Đăng xuất in OpsLayout', async () => {
+    HTMLDialogElement.prototype.showModal = vi.fn();
+    HTMLDialogElement.prototype.close = vi.fn();
+    const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValueOnce({} as never);
+    setAuthenticatedSession('tok-admin', makeUser('admin'));
+    const { memoryRouter } = renderAtPath('/admin');
+
+    const logoutBtn = await screen.findByRole('button', { name: 'Đăng xuất' });
+    fireEvent.click(logoutBtn);
+
+    await waitFor(() => {
+      expect(postSpy).toHaveBeenCalledWith('/auth/logout', undefined, { skipRefresh: true });
+      expect(memoryRouter.state.location.pathname).toBe('/');
+      expect(memoryRouter.state.location.search).toBe('?auth=login');
     });
   });
 });

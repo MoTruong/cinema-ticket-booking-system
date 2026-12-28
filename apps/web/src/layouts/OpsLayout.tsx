@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, NavLink, Outlet } from 'react-router';
+import { Link, NavLink, Outlet, useNavigate } from 'react-router';
 import { Menu, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useOpsContext } from '@/hooks/use-ops';
@@ -9,6 +9,7 @@ import { getDefaultHomeByRole } from '@/routes/loaders';
 /** Layout wrapper for Staff, Manager, and Admin operational routes. */
 export function Component() {
   const { user, role, scope, navGroups, logout } = useOpsContext();
+  const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const opsHome = getDefaultHomeByRole(role);
 
@@ -113,7 +114,9 @@ export function Component() {
                     variant="ghost"
                     size="sm"
                     className="w-full justify-start"
-                    onClick={() => void logout()}
+                    onClick={() =>
+                      void logout().finally(() => navigate('/login', { replace: true }))
+                    }
                   >
                     Đăng xuất
                   </Button>
