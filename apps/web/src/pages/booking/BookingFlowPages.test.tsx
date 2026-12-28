@@ -8,6 +8,7 @@ import { BookingProvider, useBooking } from '@/contexts/booking-context';
 import type { GuestContact } from '@/contexts/booking-reducer';
 import { bookingApi } from '@/lib/booking-api';
 import { catalogApi } from '@/lib/catalog-api';
+import { BookingResultView } from './BookingResultPage';
 import { Component as CheckoutPage } from './CheckoutPage';
 import { Component as PaymentPage } from './PaymentPage';
 
@@ -364,5 +365,50 @@ describe('Booking flow (Checkout -> Payment)', () => {
       'CANCELLED',
     );
     expect(window.sessionStorage.getItem(`ctbs.booking:${SHOWTIME_ID}`)).toBeNull();
+  });
+
+  it('renders refunded and cancelled headings without QR codes in BookingResultView', () => {
+    const baseBooking = {
+      id: 'bk-1',
+      bookingCode: 'CNM-REFUND1',
+      showtimeId: SHOWTIME_ID,
+      movieTitle: 'Hành Trình Ngân Hà',
+      cinemaName: 'AURA Làng Đại Học',
+      roomName: 'Phòng 01',
+      startsAt: '2026-12-30T12:30:00.000Z',
+      seats: [
+        {
+          seatCode: 'A1',
+          seatType: 'standard' as const,
+          unitPriceVnd: 75000,
+          ticketQrCode: 'TKT-SHOULD-BE-HIDDEN',
+        },
+      ],
+      concessions: [],
+      seatsTotalVnd: 75000,
+      concessionsTotalVnd: 0,
+      totalAmountVnd: 75000,
+      createdAt: '2026-12-28T10:00:00.000Z',
+      confirmedAt: '2026-12-28T10:01:00.000Z',
+    };
+
+    render(
+      <MemoryRouter>
+        <BookingResultView booking={{ ...baseBooking, status: 'refunded' }} movie={undefined} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('heading', { name: 'Đơn hàng đã hủy & hoàn tiền' })).toBeTruthy();
+    expect(screen.queryByText('Đang chờ thanh toán')).toBeNull();
+    expect(screen.queryByText('TKT-SHOULD-BE-HIDDEN')).toBeNull();
+
+    cleanup();
+
+    render(
+      <MemoryRouter>
+        <BookingResultView booking={{ ...baseBooking, status: 'cancelled' }} movie={undefined} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('heading', { name: 'Đơn hàng đã hủy' })).toBeTruthy();
+    expect(screen.queryByText('TKT-SHOULD-BE-HIDDEN')).toBeNull();
   });
 });
