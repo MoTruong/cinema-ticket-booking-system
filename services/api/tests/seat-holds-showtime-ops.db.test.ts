@@ -925,5 +925,114 @@ describe.skipIf(!hasTestDatabase)(
       expect(notFoundRes.status).toBe(404);
       expect(notFoundRes.body.error.code).toBe('SHOWTIME_NOT_FOUND');
     });
+
+    it('treats overdue pending_payment booking seats as available and expires them on holdSeats', async () => {
+      const expiredBookingId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb31';
+      const activeBookingId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb32';
+      const seatE1 = seatIdsByCode.get('E1')!;
+      const seatE2 = seatIdsByCode.get('E2')!;
+
+      await db('booking_seats').whereIn('booking_id', [expiredBookingId, activeBookingId]).del();
+      await db('bookings').whereIn('id', [expiredBookingId, activeBookingId]).del();
+
+      try {
+        await db('bookings').insert([
+          {
+            id: expiredBookingId,
+            booking_code: 'CNM-EXP001',
+            showtime_id: TEST_IDS.showtime,
+            cinema_id: SEED_IDS.cinemas.langDaiHoc,
+            user_id: null,
+            customer_name: 'Expired Guest',
+            customer_email: 'expired@example.com',
+            customer_phone: '0901111111',
+            status: 'pending_payment',
+            seats_total_vnd: 95000,
+            concessions_total_vnd: 0,
+            total_amount_vnd: 95000,
+            payment_expires_at: new Date(Date.now() - 60_000).toISOString(),
+          },
+          {
+            id: activeBookingId,
+            booking_code: 'CNM-ACT001',
+            showtime_id: TEST_IDS.showtime,
+            cinema_id: SEED_IDS.cinemas.langDaiHoc,
+            user_id: null,
+            customer_name: 'Active Guest',
+            customer_email: 'active@example.com',
+            customer_phone: '0902222222',
+            status: 'pending_payment',
+            seats_total_vnd: 95000,
+            concessions_total_vnd: 0,
+            total_amount_vnd: 95000,
+            payment_expires_at: new Date(Date.now() + 600_000).toISOString(),
+          },
+        ]);
+        await db('booking_seats').insert([
+          {
+            booking_id: expiredBookingId,
+            showtime_id: TEST_IDS.showtime,
+            seat_id: seatE1,
+            seat_code_snapshot: 'E1',
+            seat_type_snapshot: 'vip',
+            unit_price_vnd: 95000,
+            status: 'pending_payment',
+          },
+          {
+            booking_id: activeBookingId,
+            showtime_id: TEST_IDS.showtime,
+            seat_id: seatE2,
+            seat_code_snapshot: 'E2',
+            seat_type_snapshot: 'vip',
+            unit_price_vnd: 95000,
+            status: 'pending_payment',
+          },
+        ]);
+
+        const mapRes = await request(app).get(`/api/v1/showtimes/${TEST_IDS.showtime}/seats`);
+        expect(mapRes.status).toBe(200);
+        const mapE1 = mapRes.body.seats.find((s: { seatCode: string }) => s.seatCode === 'E1');
+        const mapE2 = mapRes.body.seats.find((s: { seatCode: string }) => s.seatCode === 'E2');
+        expect(mapE1.status).toBe('available');
+        expect(mapE2.status).toBe('held');
+
+        const holdRes = await request(app)
+          .post('/api/v1/seat-holds')
+          .set('Authorization', `Bearer ${customerToken}`)
+          .send({ showtimeId: TEST_IDS.showtime, seatIds: [seatE1] });
+        expect(holdRes.status).toBe(200);
+
+        const expiredBooking = await db<{ status: string }>('bookings')
+          .select('status')
+          .where('id', expiredBookingId)
+          .first();
+        const expiredSeat = await db<{ status: string }>('booking_seats')
+          .select('status')
+          .where('booking_id', expiredBookingId)
+          .first();
+        const activeBooking = await db<{ status: string }>('bookings')
+          .select('status')
+          .where('id', activeBookingId)
+          .first();
+        const activeSeat = await db<{ status: string }>('booking_seats')
+          .select('status')
+          .where('booking_id', activeBookingId)
+          .first();
+
+        expect(expiredBooking?.status).toBe('expired');
+        expect(expiredSeat?.status).toBe('expired');
+        expect(activeBooking?.status).toBe('pending_payment');
+        expect(activeSeat?.status).toBe('pending_payment');
+
+        await request(app).delete(`/api/v1/seat-holds/${holdRes.body.holdToken}`);
+      } finally {
+        await db('seat_holds')
+          .where('showtime_id', TEST_IDS.showtime)
+          .andWhere('seat_id', seatE1)
+          .del();
+        await db('booking_seats').whereIn('booking_id', [expiredBookingId, activeBookingId]).del();
+        await db('bookings').whereIn('id', [expiredBookingId, activeBookingId]).del();
+      }
+    });
   },
 );
