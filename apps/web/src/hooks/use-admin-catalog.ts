@@ -34,7 +34,6 @@ export function useCreateGenreMutation() {
     mutationFn: (payload: CreateGenreRequest) => adminCatalogApi.createGenre(payload),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: adminCatalogKeys.genres() });
-      void qc.invalidateQueries({ queryKey: ['catalog', 'genres'] });
     },
   });
 }
@@ -53,7 +52,7 @@ export function useCreateMovieMutation() {
     mutationFn: (payload: CreateMovieRequest) => adminCatalogApi.createMovie(payload),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: adminCatalogKeys.moviesPrefix() });
-      void qc.invalidateQueries({ queryKey: ['catalog', 'movies'] });
+      void qc.invalidateQueries({ queryKey: ['movies'] });
     },
   });
 }
@@ -65,8 +64,8 @@ export function useUpdateMovieMutation() {
       adminCatalogApi.updateMovie(movieId, payload),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: adminCatalogKeys.moviesPrefix() });
-      void qc.invalidateQueries({ queryKey: ['catalog', 'movies'] });
-      void qc.invalidateQueries({ queryKey: ['catalog', 'movie'] });
+      void qc.invalidateQueries({ queryKey: ['movies'] });
+      void qc.invalidateQueries({ queryKey: ['movie'] });
     },
   });
 }
@@ -84,7 +83,8 @@ export function useCreatePricingRuleMutation() {
     mutationFn: (payload: CreatePricingRuleRequest) => adminCatalogApi.createPricingRule(payload),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: adminCatalogKeys.pricingRulesPrefix() });
-      void qc.invalidateQueries({ queryKey: ['catalog'] });
+      void qc.invalidateQueries({ queryKey: ['showtimes'] });
+      void qc.invalidateQueries({ queryKey: ['showtime'] });
     },
   });
 }
@@ -102,7 +102,7 @@ export function useCreateConcessionMutation() {
     mutationFn: (payload: CreateConcessionItemRequest) => adminCatalogApi.createConcession(payload),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: adminCatalogKeys.concessionsPrefix() });
-      void qc.invalidateQueries({ queryKey: ['catalog', 'concessions'] });
+      void qc.invalidateQueries({ queryKey: ['concessions'] });
     },
   });
 }
