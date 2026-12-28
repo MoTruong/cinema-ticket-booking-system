@@ -10,6 +10,8 @@ const outcomeStatus: Record<CheckoutOutcome, 'succeeded' | 'failed' | 'cancelled
   CANCELLED: 'cancelled',
 };
 
+export const DEFAULT_EXPIRED_PAYMENT_SWEEP_BATCH_SIZE = 100;
+
 export const hashCheckoutToken = (token: string): string =>
   createHash('sha256').update(token, 'utf8').digest('hex');
 
@@ -116,6 +118,37 @@ export class PaymentRepository {
       }
       return payment;
     });
+  }
+
+  async expireOverduePending(options: { now?: Date; batchSize?: number } = {}): Promise<number> {
+    const nowIso = (options.now ?? new Date()).toISOString();
+    const batchSize = options.batchSize ?? DEFAULT_EXPIRED_PAYMENT_SWEEP_BATCH_SIZE;
+    const result = await this.db.raw<{ rows?: Array<{ expired_count?: number | string }> }>(
+      `
+        WITH overdue_payments AS (
+          SELECT id
+          FROM payment_transactions
+          WHERE status = 'pending'
+            AND expires_at <= ?
+          ORDER BY expires_at ASC, id ASC
+          LIMIT ?
+          FOR UPDATE SKIP LOCKED
+        ),
+        updated_payments AS (
+          UPDATE payment_transactions AS pt
+          SET status = 'expired',
+              completed_at = COALESCE(pt.completed_at, NOW()),
+              updated_at = NOW()
+          FROM overdue_payments AS op
+          WHERE pt.id = op.id
+            AND pt.status = 'pending'
+          RETURNING pt.id
+        )
+        SELECT COUNT(*)::int AS expired_count FROM updated_payments
+      `,
+      [nowIso, batchSize],
+    );
+    return Number(result.rows?.[0]?.expired_count ?? 0);
   }
 
   async checkout(

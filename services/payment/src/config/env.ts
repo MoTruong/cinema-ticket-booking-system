@@ -14,6 +14,8 @@ export type LogLevel = (typeof LOG_LEVEL_VALUES)[number];
 
 export type TrustProxySetting = boolean | number;
 
+export const DEFAULT_PAYMENT_EXPIRATION_SWEEP_INTERVAL_MS = 30_000;
+
 export interface PaymentEnv {
   nodeEnv: 'development' | 'test' | 'production';
   port: number;
@@ -26,6 +28,7 @@ export interface PaymentEnv {
   apiServiceUrl: string;
   webhookTimeoutMs: number;
   sessionTtlSeconds: number;
+  expirationSweepIntervalMs: number;
   checkoutOrigins: string[];
   checkoutRateLimit: number;
   trustProxy: TrustProxySetting;
@@ -106,6 +109,10 @@ const paymentEnvSchema = z
     ),
     PAYMENT_WEBHOOK_TIMEOUT_MS: positiveInteger(3000, 30_000),
     PAYMENT_SESSION_TTL_SECONDS: positiveInteger(900, 86_400),
+    PAYMENT_EXPIRATION_SWEEP_INTERVAL_MS: positiveInteger(
+      DEFAULT_PAYMENT_EXPIRATION_SWEEP_INTERVAL_MS,
+      3_600_000,
+    ),
     PAYMENT_CHECKOUT_ORIGINS: z.preprocess(
       emptyToUndefined,
       z.string().default('http://localhost:5173'),
@@ -174,6 +181,7 @@ export function parsePaymentEnv(env: Record<string, string | undefined> = proces
     apiServiceUrl: result.data.API_SERVICE_URL.replace(/\/$/, ''),
     webhookTimeoutMs: result.data.PAYMENT_WEBHOOK_TIMEOUT_MS,
     sessionTtlSeconds: result.data.PAYMENT_SESSION_TTL_SECONDS,
+    expirationSweepIntervalMs: result.data.PAYMENT_EXPIRATION_SWEEP_INTERVAL_MS,
     checkoutOrigins: result.data.PAYMENT_CHECKOUT_ORIGINS.split(',')
       .map((origin) => origin.trim())
       .filter(Boolean),

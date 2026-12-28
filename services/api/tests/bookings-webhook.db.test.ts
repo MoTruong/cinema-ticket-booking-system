@@ -13,6 +13,7 @@ import { createLogger } from '../src/lib/logger.js';
 import type { NotificationClient } from '../src/lib/notification-client.js';
 import type { PaymentClient } from '../src/lib/payment-client.js';
 import { signPaymentWebhook } from '../src/lib/payment-webhook.js';
+import { expireOverduePendingBookings } from '../src/repositories/booking-expiration.js';
 
 const hasTestDatabase = Boolean(process.env.API_TEST_DATABASE_URL?.trim());
 
@@ -770,6 +771,128 @@ describe.skipIf(!hasTestDatabase)(
       expect(lookupRes.body.showtime).toEqual(listedLdh.showtime);
       expect(lookupRes.body.canManage).toBe(false);
       expect(lookupRes.body.seats[0].ticketQrCode).toBeNull();
+    });
+
+    it('lazily and proactively expires abandoned pending_payment bookings, releases seats, and ignores late payment webhooks', async () => {
+      currentBookingClock = new Date('2027-07-10T10:00:00.000Z');
+      const seatD1 = seatIdsByCode.get('D1')!;
+      const seatD2 = seatIdsByCode.get('E1')!;
+      const lateWebhookEventId = 'cccccccc-cccc-4ccc-8ccc-cccccccccc99';
+
+      await db('processed_webhook_events').where('event_id', lateWebhookEventId).del();
+
+      try {
+        // 1. Lazy expiration on GET /bookings/:code and POST /bookings/lookup
+        const hold1 = await request(app)
+          .post('/api/v1/seat-holds')
+          .set('Authorization', `Bearer ${customerToken}`)
+          .send({ showtimeId: TEST_IDS.showtime, seatIds: [seatD1] });
+        expect(hold1.status).toBe(200);
+
+        const create1 = await request(app)
+          .post('/api/v1/bookings')
+          .set('Authorization', `Bearer ${customerToken}`)
+          .send({
+            showtimeId: TEST_IDS.showtime,
+            holdToken: hold1.body.holdToken,
+            customerName: 'Lazy Expire User',
+            customerEmail: 'lazy@example.com',
+            customerPhone: '0904444555',
+          });
+        expect(create1.status).toBe(201);
+        const booking1 = create1.body.booking;
+
+        await db('bookings')
+          .where('id', booking1.id)
+          .update({ payment_expires_at: new Date(Date.now() - 60_000).toISOString() });
+
+        const lookup1 = await request(app)
+          .post('/api/v1/bookings/lookup')
+          .send({ bookingCode: booking1.bookingCode });
+        expect(lookup1.status).toBe(200);
+        expect(lookup1.body.status).toBe('expired');
+        expect(lookup1.body.seats[0].status).toBe('expired');
+
+        const detail1 = await request(app)
+          .get(`/api/v1/bookings/${booking1.bookingCode}`)
+          .set('Authorization', `Bearer ${customerToken}`);
+        expect(detail1.status).toBe(200);
+        expect(detail1.body.status).toBe('expired');
+        expect(detail1.body.seats[0].status).toBe('expired');
+
+        // 2. Sweep expiration releases seat for another customer & late webhook is noop
+        const hold2 = await request(app)
+          .post('/api/v1/seat-holds')
+          .send({ showtimeId: TEST_IDS.showtime, seatIds: [seatD2] });
+        expect(hold2.status).toBe(200);
+
+        const create2 = await request(app).post('/api/v1/bookings').send({
+          showtimeId: TEST_IDS.showtime,
+          holdToken: hold2.body.holdToken,
+          customerName: 'Abandoned Guest',
+          customerEmail: 'abandoned@example.com',
+          customerPhone: '0906666777',
+        });
+        expect(create2.status).toBe(201);
+        const booking2 = create2.body.booking;
+
+        await db('bookings')
+          .where('id', booking2.id)
+          .update({ payment_expires_at: new Date(Date.now() - 60_000).toISOString() });
+
+        const sweepResult = await expireOverduePendingBookings(db, {
+          showtimeId: TEST_IDS.showtime,
+        });
+        expect(sweepResult.expiredBookings).toBeGreaterThanOrEqual(1);
+        expect(sweepResult.releasedSeats).toBeGreaterThanOrEqual(1);
+
+        const expired2 = await db<{ status: string }>('bookings')
+          .select('status')
+          .where('id', booking2.id)
+          .first();
+        expect(expired2?.status).toBe('expired');
+
+        // Seat D2 can be held and booked again without hitting uq_booking_seats_active
+        const reHold2 = await request(app)
+          .post('/api/v1/seat-holds')
+          .set('Authorization', `Bearer ${otherCustomerToken}`)
+          .send({ showtimeId: TEST_IDS.showtime, seatIds: [seatD2] });
+        expect(reHold2.status).toBe(200);
+
+        const reCreate2 = await request(app)
+          .post('/api/v1/bookings')
+          .set('Authorization', `Bearer ${otherCustomerToken}`)
+          .send({
+            showtimeId: TEST_IDS.showtime,
+            holdToken: reHold2.body.holdToken,
+            customerName: 'New Customer',
+            customerEmail: 'new@example.com',
+            customerPhone: '0908888999',
+          });
+        expect(reCreate2.status).toBe(201);
+        expect(reCreate2.body.booking.status).toBe('pending_payment');
+
+        // Late payment.succeeded webhook for expired booking2 must be a noop
+        const notifBefore = sentNotifications.length;
+        const lateWh = await sendSignedPaymentWebhook(app, {
+          eventId: lateWebhookEventId,
+          transactionId: TEST_IDS.paymentId,
+          bookingId: booking2.id,
+          bookingCode: booking2.bookingCode,
+          amountVnd: booking2.totalAmountVnd,
+        });
+        expect(lateWh.status).toBe(200);
+        expect(lateWh.body.status).toBe('processed');
+        expect(sentNotifications.length).toBe(notifBefore);
+
+        const afterLateWh = await db<{ status: string }>('bookings')
+          .select('status')
+          .where('id', booking2.id)
+          .first();
+        expect(afterLateWh?.status).toBe('expired');
+      } finally {
+        await db('processed_webhook_events').where('event_id', lateWebhookEventId).del();
+      }
     });
   },
 );

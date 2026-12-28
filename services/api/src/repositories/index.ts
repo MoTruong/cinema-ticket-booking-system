@@ -21,6 +21,12 @@ export function createKnexPublicCatalogRepositories(db: Knex): PublicCatalogRepo
 }
 
 export { createKnexAdminCatalogRepository, type AdminCatalogRepository } from './admin-catalog.js';
+export {
+  DEFAULT_EXPIRED_BOOKING_SWEEP_BATCH_SIZE,
+  expireOverduePendingBookings,
+  type ExpireOverduePendingBookingsOptions,
+  type ExpirePendingBookingsResult,
+} from './booking-expiration.js';
 export { createKnexCinemasRepository, type CinemasRepository } from './cinemas.js';
 export {
   createKnexMoviesRepository,
