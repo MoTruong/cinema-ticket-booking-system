@@ -1,3 +1,4 @@
+import { PaymentProviderSchema } from '@ctbs/shared';
 import { z } from 'zod';
 
 export const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9._:-]{8,128}$/;
@@ -14,6 +15,7 @@ export const createPaymentSchema = z
       .regex(/^[A-Z0-9-]{4,16}$/),
     amount: z.number().int().positive().max(2_000_000_000),
     currency: z.literal('VND'),
+    provider: PaymentProviderSchema.optional(),
   })
   .strict();
 

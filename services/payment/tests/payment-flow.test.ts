@@ -15,6 +15,7 @@ const payment: PaymentRow = {
   idempotency_key: 'create-payment-001',
   amount_vnd: 210000,
   currency: 'VND',
+  provider: 'mock_gateway',
   status: 'pending',
   failure_reason: null,
   checkout_token_hash: 'hash',
@@ -254,5 +255,35 @@ describe('payment HTTP lifecycle', () => {
     expect(response.status).toBe(200);
     expect(response.body.status).toBe('FAILED');
     expect(response.body.webhookDelivered).toBe(false);
+  });
+
+  it('forwards provider to repository.create and returns it in the DTO', async () => {
+    const createMock = vi.fn().mockResolvedValue({
+      kind: 'created',
+      payment: { ...payment, provider: 'mock_card' },
+      checkoutToken: 'a'.repeat(43),
+    });
+    const response = await request(buildApp({ create: createMock }))
+      .post('/payments/sessions')
+      .set('X-API-Key', apiKey)
+      .set('Idempotency-Key', 'create-payment-provider-001')
+      .send({ ...validCreate, provider: 'mock_card' });
+    expect(response.status).toBe(201);
+    expect(createMock).toHaveBeenCalledWith(
+      { ...validCreate, provider: 'mock_card' },
+      'create-payment-provider-001',
+      expect.any(String),
+      900,
+    );
+    expect(response.body.provider).toBe('mock_card');
+  });
+
+  it('rejects an unknown payment provider with 400', async () => {
+    const response = await request(buildApp())
+      .post('/payments/sessions')
+      .set('X-API-Key', apiKey)
+      .set('Idempotency-Key', 'create-payment-bad-provider')
+      .send({ ...validCreate, provider: 'unknown_provider' });
+    expect(response.status).toBe(400);
   });
 });

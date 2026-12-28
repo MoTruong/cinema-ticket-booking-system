@@ -124,6 +124,7 @@ export function createBookingsRouter(
         bookingCode: pendingResult.booking.bookingCode,
         amountVnd: pendingResult.booking.totalAmountVnd,
         idempotencyKey: `booking-${pendingResult.booking.id}`,
+        paymentProvider: payload.paymentProvider,
         ...(requestId !== undefined ? { requestId } : {}),
       });
     } catch (err) {
