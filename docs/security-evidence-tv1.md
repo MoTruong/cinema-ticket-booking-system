@@ -7,7 +7,7 @@ Tài liệu này ghi nhận kết quả kiểm chứng thực tế cho 3 nhóm y
 - **Nhóm 8**: An toàn dữ liệu từ server đến client & HTTP Headers (đối chiếu TV1 / TV3).
 - **Phụ lục đo đạc thực tế**: độ bao phủ `services/api` (`v8`), `npm audit`, dung lượng bundle tải ban đầu `apps/web/dist` (`gzip`), và rà soát chuỗi bí mật trong `dist/`.
 
-> **Cơ sở mã nguồn & nguyên tắc trung thực**: Toàn bộ kết quả đo đạc chạy trực tiếp trên nhánh `docs/security-evidence-tv1` (tách từ `origin/main` tại commit `776e46e`) trong môi trường local không kết nối CSDL cloud (`NODE_ENV` không đặt `DATABASE_URL` / `TEST_DATABASE_URL`). Mọi mục bị skip (9 tệp `*.db.test.ts`), lỗi môi trường Node cục bộ (10 tệp `jsdom` trên Node `v22.14.0`), hoặc chưa kiểm chứng trên cloud thật đều được đánh dấu rõ ràng. Riêng quyết định **A4** đã được chốt và triển khai trên **PR `#83`** (nhánh `fix/staff-bookings-rbac`, đã được approve, chờ merge vào `main` — xem mục 1.3). Tài liệu **không chứa** bí mật, token, mật khẩu hoặc PII thật.
+> **Cơ sở mã nguồn & nguyên tắc trung thực**: Toàn bộ kết quả đo đạc chạy trực tiếp trên nhánh `docs/security-evidence-tv1` (tách từ `origin/main` tại commit `5888491`) trong môi trường local không kết nối CSDL cloud (`NODE_ENV` không đặt `DATABASE_URL` / `TEST_DATABASE_URL`). Mọi mục bị skip (9 tệp `*.db.test.ts`), lỗi môi trường Node cục bộ (10 tệp `jsdom` trên Node `v22.14.0`), hoặc chưa kiểm chứng trên cloud thật đều được đánh dấu rõ ràng. Riêng quyết định **A4** đã được chốt và triển khai trên **PR `#83`** (nhánh `fix/staff-bookings-rbac`, đã được approve, chờ merge vào `main` — xem mục 1.3). Tài liệu **không chứa** bí mật, token, mật khẩu hoặc PII thật.
 
 ---
 
@@ -48,9 +48,9 @@ Tài liệu này ghi nhận kết quả kiểm chứng thực tế cho 3 nhóm y
 
 ### 1.3. Quyết định A4 — Đã chốt Phương án 1 (`staff` truy cập `GET /api/v1/bookings`)
 
-- **Hiện trạng trên `origin/main` (`776e46e`)**: Tại `services/api/src/routes/bookings.ts` (dòng 159–185 và 216–234), vai trò `staff` vẫn nằm trong `authorize('customer', 'staff', 'manager', 'admin')` và `repositories/bookings.ts` (dòng 816, 883) cho phép `staff` xem toàn bộ đơn đặt chỗ trong cụm rạp được gán (`scopedCinemaId`), kèm PII đầy đủ và `ticketQrCode`.
+- **Hiện trạng trên `origin/main` (`5888491`)**: Tại `services/api/src/routes/bookings.ts` (dòng 159–185 và 216–234), vai trò `staff` vẫn nằm trong `authorize('customer', 'staff', 'manager', 'admin')` và `repositories/bookings.ts` (dòng 816, 883) cho phép `staff` xem toàn bộ đơn đặt chỗ trong cụm rạp được gán (`scopedCinemaId`), kèm PII đầy đủ và `ticketQrCode`.
 - **Đối chiếu đề bài**: Mục 2.1 của `docs/web-project-short.md` chỉ giao cho `staff` quyền *soát vé và xem danh sách khán giả các suất chiếu của cụm rạp mình* (`GET /api/v1/showtimes/:showtimeId/attendees`), còn quyền *xem đặt chỗ* thuộc `manager` và `admin`.
-- **Trạng thái**: **Đã chốt Phương án 1 (siết chặt)** — triển khai tại **PR `#83`** (nhánh **`fix/staff-bookings-rbac`**, commit `0877049690cd6c9136f28f212cd542042f94fbe8`, đã được approve và chờ merge vào `main`): `staff` chỉ xem được đơn của chính mình (`user_id = actorUserId`, đồng nhất với `customer`, trả `404 BOOKING_NOT_FOUND` cho đơn người khác); `manager` giữ phạm vi rạp, `admin` giữ toàn hệ thống; `GET /api/v1/showtimes/:showtimeId/attendees` và `POST /api/v1/tickets/check-in` giữ nguyên (`21/21` tests pass tại `bookings-webhook.routes.test.ts` trên nhánh đó; chưa chạy `.db.test.ts` cục bộ).
+- **Trạng thái**: **Đã chốt Phương án 1 (siết chặt)** — triển khai tại **PR `#83`** (nhánh **`fix/staff-bookings-rbac`**, commit `f4a5fe46f5a69ef175602d0cd3159e01a369571b`, đã được approve và chờ merge vào `main`): `staff` chỉ xem được đơn của chính mình (`user_id = actorUserId`, đồng nhất với `customer`, trả `404 BOOKING_NOT_FOUND` cho đơn người khác); `manager` giữ phạm vi rạp, `admin` giữ toàn hệ thống; `GET /api/v1/showtimes/:showtimeId/attendees` và `POST /api/v1/tickets/check-in` giữ nguyên (`21/21` tests pass tại `bookings-webhook.routes.test.ts` trên nhánh đó; chưa chạy `.db.test.ts` cục bộ).
 
 ---
 
@@ -135,7 +135,7 @@ Tài liệu này ghi nhận kết quả kiểm chứng thực tế cho 3 nhóm y
 
 ## 4. Phụ lục đo đạc thực tế
 
-Mọi số liệu dưới đây được ghi nhận trực tiếp từ lệnh chạy trên nhánh `docs/security-evidence-tv1` (`776e46e`), môi trường local Node.js `v22.14.0` / npm `10.9.2`.
+Mọi số liệu dưới đây được ghi nhận trực tiếp từ lệnh chạy trên nhánh `docs/security-evidence-tv1` (`5888491`), môi trường local Node.js `v22.14.0` / npm `10.9.2`.
 
 ### 4.1. Độ bao phủ `services/api` (`env -u TEST_DATABASE_URL -u DATABASE_URL npm test`)
 
@@ -200,7 +200,7 @@ Quét toàn bộ `apps/web/dist` với biểu thức chính quy cho 9 mẫu nh�
 
 1. **9 tệp tích hợp CSDL (`services/api/tests/*.db.test.ts`, 45 test)**: bị skip khi chạy cục bộ do không truyền `DATABASE_URL` / `TEST_DATABASE_URL` để đảm bảo an toàn không chạm vào CSDL cloud. Cần lấy log xanh từ CI GitHub Actions (job `api-integration`, PostgreSQL 17).
 2. **10 tệp kiểm thử `jsdom` của `apps/web`**: không khởi chạy được worker `forks` trên máy local Node **`v22.14.0`** (`TypeError: Cannot read properties of undefined (reading 'bind')`) do `jsdom@31.0.1` yêu cầu engine `^22.22.2 || ^24.15.0 || >=26.0.0`. Lưu ý `.nvmrc` hiện đang ghim `22.15.0` — cần đối chiếu kết quả job `Vitest` trên CI và cân nhắc nâng `.nvmrc` nếu cần. Danh sách 10 tệp: `AdminCatalogPages.test.tsx`, `ShowtimesPage.test.tsx`, `AdminTable.test.tsx`, `ops-routing.test.tsx`, `CheckInPage.test.tsx`, `SeatMap.test.tsx`, `AdminCinemasPage.test.tsx`, `LoginPage.test.tsx`, `MovieSearch.test.tsx`, `auth-token-store.test.ts`.
-3. **Header HTTPS / HSTS trên bản cloud thực tế (Vercel / Render)**: mới xác nhận trên middleware Express qua Supertest; cần chụp lại `curl -sI` từ URL cloud sau khi triển khai PR `#54` (đã merge `1dac060`) & `#80`.
+3. **Header HTTPS / HSTS trên bản cloud thực tế (Vercel / Render)**: mới xác nhận trên middleware Express qua Supertest; cần chụp lại `curl -sI` từ URL cloud sau khi triển khai PR `#54` (đã merge `cf3ab8c`) & `#80`.
 4. **Kiểm thử tải `autocannon` & `statement_timeout` thực tế trên PG17 cloud**: thuộc phạm vi `[mở rộng]` / kiểm thử hiệu năng `S3-30`, chưa thực thi trong tài liệu này.
-5. **Quyết định `A4` (`staff` đọc `GET /api/v1/bookings`)**: đã chốt Phương án 1 và triển khai tại **PR `#83`** (nhánh `fix/staff-bookings-rbac`, commit `0877049690cd6c9136f28f212cd542042f94fbe8`, đã được approve, chờ merge vào `main` — xem mục 1.3).
+5. **Quyết định `A4` (`staff` đọc `GET /api/v1/bookings`)**: đã chốt Phương án 1 và triển khai tại **PR `#83`** (nhánh `fix/staff-bookings-rbac`, commit `f4a5fe46f5a69ef175602d0cd3159e01a369571b`, đã được approve, chờ merge vào `main` — xem mục 1.3).
 6. **Phạm vi các nhóm bảo mật còn lại** (Nhóm 1, 2, 4, 5, 7, 9): sẽ được hợp nhất đầy đủ cùng phần của TV4/TV5 trong ma trận bảo mật tổng thể `S3-33`.

@@ -23,7 +23,7 @@ Toàn bộ số liệu được đo trên cụm Docker Compose cô lập (`COMPO
 
 | Thông số | Giá trị ghi nhận |
 | --- | --- |
-| Commit gốc | `0923ed4b3310ac207687d1426a01968e8ead5ba8` (`origin/main`, đã gồm `S3-14` và `S3-16`) |
+| Commit gốc | `1a30e99be88d888866bdca52426a4f587a07e40d` (`origin/main`, đã gồm `S3-14` và `S3-16`) |
 | Thời điểm thực hiện | `2026-12-27 11:29–11:35 Asia/Ho_Chi_Minh` |
 | Phần cứng máy chủ đo | `12th Gen Intel(R) Core(TM) i7-1255U` (`x86_64`, 10 cores / 12 threads), RAM `14 GiB`, Swap `36 GiB` |
 | Hệ quản trị CSDL | `PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1) on x86_64-pc-linux-gnu` (container `cinema-perf-postgres-1`) |

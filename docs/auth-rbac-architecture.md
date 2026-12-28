@@ -153,7 +153,7 @@ Khớp với ràng buộc `chk_refresh_tokens_revoked_reason` trong migration `2
 | --- | --- | --- |
 | `guest` | Không có token | Xem phim/lịch chiếu, tìm kiếm, giữ ghế (`hold_token`), đặt vé không tài khoản, tra cứu & hủy vé bằng `booking_code` + `guest_manage_token`. |
 | `customer` | `null` | Mọi quyền của `guest` + quản lý hồ sơ cá nhân, đổi mật khẩu, xem lịch sử đặt vé của chính mình, hủy vé thuộc sở hữu của mình. |
-| `staff` | `UUID` (bắt buộc) | Soát vé (check-in QR) và xem danh sách khán giả các suất chiếu thuộc đúng cụm rạp `req.auth.cinemaId`. *(Quyết định A4 — Phương án 1 tại PR `#83` đang chờ merge: siết `GET /api/v1/bookings` để `staff` chỉ xem đơn của chính mình; trên `origin/main` `0923ed4` quyền đọc đơn của `staff` vẫn đang mở theo rạp.)* |
+| `staff` | `UUID` (bắt buộc) | Soát vé (check-in QR) và xem danh sách khán giả các suất chiếu thuộc đúng cụm rạp `req.auth.cinemaId`. *(Quyết định A4 — Phương án 1 tại PR `#83` đang chờ merge: siết `GET /api/v1/bookings` để `staff` chỉ xem đơn của chính mình; trên `origin/main` `1a30e99` quyền đọc đơn của `staff` vẫn đang mở theo rạp.)* |
 | `manager` | `UUID` (bắt buộc) | Quyền của `staff` + CRUD/mở bán/cập nhật trạng thái suất chiếu, xem đơn đặt chỗ và báo cáo doanh thu/lấp đầy thuộc đúng cụm rạp `req.auth.cinemaId`. |
 | `admin` | `null` | Toàn quyền hệ thống trên mọi cụm rạp: quản lý `cinemas`, `screens`, `seats`, `genres`, `movies`, `pricing_rules`, `holidays`, `concession_items`, `showtimes`, `bookings`, `users` (khóa/mở khóa, gán role/cinema) và báo cáo toàn chuỗi. |
 

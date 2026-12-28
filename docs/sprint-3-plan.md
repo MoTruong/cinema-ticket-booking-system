@@ -12,7 +12,7 @@ Sprint 3 bắt đầu vào **thứ Hai 21/12/2026** và kéo dài 7 ngày, bao g
 
 Giả định hai sprint trước đã dùng 100 trong 160 giờ kế hoạch. **60 giờ còn lại là giới hạn dự kiến**, cần đối chiếu giờ thực tế ngay đầu sprint. Phân 55 giờ cho công việc và giữ 5 giờ cho trở ngại, mỗi người 11 + 1 giờ. Các ước lượng 1–2 giờ là ngân sách mục tiêu khi tái sử dụng mã hiện có. Với 36 PR, riêng 10 phút review mỗi PR đã chiếm 6 giờ trong ngân sách công việc. Rủi ro quá tải cao nhất nằm ở giao diện quản trị, cloud và E2E.
 
-| Quan sát tại `main` · `e1db953` | Quyết định cho Sprint 3 |
+| Quan sát tại `main` · `afdfc60` | Quyết định cho Sprint 3 |
 | --- | --- |
 | L2–L4 đã thử được qua trình duyệt, Mailpit giải mã được QR của 3 ghế. QR web là hình minh họa. Hủy rồi mở lại vẫn có thể thấy vé. | Tái sử dụng checkout và webhook. Sửa trạng thái vé, QR và cách hủy từ phiên mới trước khi quay. |
 | [Router](../apps/web/src/routes/router.tsx) còn trang chờ cho ba vai trò nội bộ. [Đặc tả bảng](web/checkin-datatable-spec.md) mô tả AdminTable nhưng chưa có tệp tương ứng trên main. | Làm một bảng dùng chung, một mẫu form và các trang dùng lại cho manager/admin. Xác nhận với Phong có nhánh UI chưa gộp hay không trước khi dựng mới. |
