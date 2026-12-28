@@ -100,8 +100,9 @@ function BookingShell() {
 
 /** `/booking/:showtimeId` — the booking cart lives only inside this subtree. */
 export function Component() {
+  const { showtimeId } = useParams();
   return (
-    <BookingProvider>
+    <BookingProvider showtimeId={showtimeId}>
       <BookingShell />
     </BookingProvider>
   );
