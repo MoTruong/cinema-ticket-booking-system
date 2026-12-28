@@ -22,6 +22,7 @@ import { resolveShowtimeSeatPricesVnd } from '../lib/pricing-resolver.js';
 import { assertValidShowtimeStatusTransition } from '../lib/showtime-status.js';
 import { buildPaginationMeta, escapeLikePattern, toIsoDateTime } from '../lib/sql.js';
 import { getVnDateParts } from '../lib/time-slot.js';
+import { expireOverduePendingBookings } from './booking-expiration.js';
 import { loadActivePricingContext } from './pricing-context.js';
 
 export const DEFAULT_SEAT_HOLD_POLICY: SeatHoldPolicyConfig = {
@@ -217,6 +218,26 @@ async function queryScreenSeatsWithOccupancy(
   screenId: string,
   nowIso: string,
 ): Promise<SeatOccupancyRow[]> {
+  const activeBookingSeats = db('booking_seats as bs')
+    .join('bookings as b', function joinBookingForSeat() {
+      this.on('b.id', '=', 'bs.booking_id').andOn('b.showtime_id', '=', 'bs.showtime_id');
+    })
+    .select('bs.id', 'bs.seat_id', 'bs.status')
+    .where('bs.showtime_id', showtimeId)
+    .andWhere((qb) => {
+      qb.where((confirmed) => {
+        confirmed.where('bs.status', 'confirmed').andWhere('b.status', 'confirmed');
+      }).orWhere((pending) => {
+        pending
+          .where('bs.status', 'pending_payment')
+          .andWhere('b.status', 'pending_payment')
+          .andWhere((expiry) => {
+            expiry.whereNull('b.payment_expires_at').orWhere('b.payment_expires_at', '>', nowIso);
+          });
+      });
+    })
+    .as('abs');
+
   return db<SeatOccupancyRow>('seats as s')
     .select(
       's.id as seat_id',
@@ -228,19 +249,15 @@ async function queryScreenSeatsWithOccupancy(
       's.seat_type',
       's.pair_group_code',
       'sh.hold_token as active_hold_token',
-      'bs.id as active_booking_seat_id',
-      'bs.status as active_booking_seat_status',
+      'abs.id as active_booking_seat_id',
+      'abs.status as active_booking_seat_status',
     )
     .leftJoin('seat_holds as sh', function joinActiveHold() {
       this.on('sh.seat_id', '=', 's.id')
         .andOnVal('sh.showtime_id', '=', showtimeId)
         .andOnVal('sh.expires_at', '>', nowIso);
     })
-    .leftJoin('booking_seats as bs', function joinActiveBookingSeat() {
-      this.on('bs.seat_id', '=', 's.id')
-        .andOnVal('bs.showtime_id', '=', showtimeId)
-        .andOnIn('bs.status', ['pending_payment', 'confirmed']);
-    })
+    .leftJoin(activeBookingSeats, 'abs.seat_id', 's.id')
     .where('s.screen_id', screenId)
     .andWhere('s.is_active', true)
     .orderBy('s.grid_row', 'asc')
@@ -464,6 +481,12 @@ export function createKnexSeatHoldsShowtimesRepository(
         if (new Date(showtime.starts_at).getTime() <= now.getTime()) {
           throw new AppError(409, 'SHOWTIME_ALREADY_STARTED', 'Showtime has already started');
         }
+
+        await expireOverduePendingBookings(trx, {
+          now,
+          showtimeId: input.showtimeId,
+          skipLocked: false,
+        });
 
         const holdToken = input.holdToken ?? randomUUID();
         const seatRows = await queryScreenSeatsWithOccupancy(

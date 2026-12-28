@@ -5,6 +5,7 @@ export { API_SERVICE_VERSION, createApp, type CreateAppOptions } from './app.js'
 export {
   DEFAULT_AUTH_LOGIN_RATE_LIMIT_MAX,
   DEFAULT_AUTH_LOGIN_RATE_LIMIT_WINDOW_MS,
+  DEFAULT_BOOKING_EXPIRATION_SWEEP_INTERVAL_MS,
   LOG_LEVEL_VALUES,
   NODE_ENV_VALUES,
   parseApiEnv,
@@ -24,6 +25,13 @@ export {
   type BuildDefaultOpenApiOptions,
   type OpenApiDocument,
 } from './docs/openapi.js';
+export {
+  DEFAULT_BOOKING_EXPIRATION_SWEEP_BATCH_SIZE,
+  MAX_BOOKING_EXPIRATION_SWEEP_BATCHES_PER_TICK,
+  startBookingExpirationSweeper,
+  type BookingExpirationSweeper,
+  type BookingExpirationSweeperOptions,
+} from './lib/booking-expiration-sweeper.js';
 export {
   buildGuestManageUrl,
   DEFAULT_CANCEL_MIN_HOURS_BEFORE_SHOWTIME,
@@ -160,11 +168,15 @@ export {
   createKnexPublicCatalogRepositories,
   createKnexShareRepository,
   createKnexShowtimesRepository,
+  DEFAULT_EXPIRED_BOOKING_SWEEP_BATCH_SIZE,
+  expireOverduePendingBookings,
   isUuid,
   MOVIE_SORT_COLUMN_MAP,
   SHOWTIME_SORT_COLUMN_MAP,
   type AdminCatalogRepository,
   type CinemasRepository,
+  type ExpireOverduePendingBookingsOptions,
+  type ExpirePendingBookingsResult,
   type MoviesRepository,
   type PublicCatalogRepositories,
   type ShareRepository,

@@ -208,17 +208,26 @@ describe('@ctbs/api env validation, logger & OpenAPI loader', () => {
   it('parseBookingPolicy parses guest manage token grace hours and validates optional secret', () => {
     const defaults = parseBookingPolicy({});
     expect(defaults.guestManageGraceHoursAfterShowtime).toBe(24);
+    expect(defaults.expirationSweepIntervalMs).toBe(30_000);
     expect(defaults.guestManageTokenSecret).toBeUndefined();
 
     const custom = parseBookingPolicy({
       BOOKING_GUEST_MANAGE_GRACE_HOURS: '48',
+      BOOKING_EXPIRATION_SWEEP_INTERVAL_MS: '15000',
       BOOKING_GUEST_MANAGE_TOKEN_SECRET: 's'.repeat(32),
     });
     expect(custom.guestManageGraceHoursAfterShowtime).toBe(48);
+    expect(custom.expirationSweepIntervalMs).toBe(15_000);
     expect(custom.guestManageTokenSecret).toBe('s'.repeat(32));
 
     expect(() => parseBookingPolicy({ BOOKING_GUEST_MANAGE_GRACE_HOURS: '0' })).toThrow(
       /BOOKING_GUEST_MANAGE_GRACE_HOURS/,
+    );
+    expect(() => parseBookingPolicy({ BOOKING_EXPIRATION_SWEEP_INTERVAL_MS: '0' })).toThrow(
+      /BOOKING_EXPIRATION_SWEEP_INTERVAL_MS/,
+    );
+    expect(() => parseBookingPolicy({ BOOKING_EXPIRATION_SWEEP_INTERVAL_MS: 'abc' })).toThrow(
+      /BOOKING_EXPIRATION_SWEEP_INTERVAL_MS/,
     );
     expect(() => parseBookingPolicy({ BOOKING_GUEST_MANAGE_TOKEN_SECRET: 'short' })).toThrow(
       /BOOKING_GUEST_MANAGE_TOKEN_SECRET/,

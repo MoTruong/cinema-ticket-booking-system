@@ -5,6 +5,7 @@ import { createApp } from './app.js';
 import { parsePaymentEnv } from './config/env.js';
 import { createDbClient } from './db/client.js';
 import { createLogger } from './logger.js';
+import { startPaymentExpirationSweeper } from './payments/expiration-sweeper.js';
 import { PaymentRepository } from './payments/repository.js';
 import { WebhookDispatcher } from './webhooks/dispatcher.js';
 
@@ -54,6 +55,12 @@ export async function startServer(
     });
     logger.info({ port: env.port, nodeEnv: env.nodeEnv }, 'Payment server listening');
 
+    const expirationSweeper = startPaymentExpirationSweeper({
+      repository,
+      logger,
+      intervalMs: env.expirationSweepIntervalMs,
+    });
+
     let closed = false;
     const close = async (): Promise<void> => {
       if (closed) return;
@@ -61,6 +68,7 @@ export async function startServer(
       process.off('SIGINT', onSignal);
       process.off('SIGTERM', onSignal);
       try {
+        await expirationSweeper.stop();
         await new Promise<void>((resolve, reject) =>
           server.close((error) => (error ? reject(error) : resolve())),
         );

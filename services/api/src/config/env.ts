@@ -18,6 +18,7 @@ export type TrustProxySetting = boolean | number;
 
 export const DEFAULT_AUTH_LOGIN_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 export const DEFAULT_AUTH_LOGIN_RATE_LIMIT_MAX = 10;
+export const DEFAULT_BOOKING_EXPIRATION_SWEEP_INTERVAL_MS = 30_000;
 
 export interface ApiEnv {
   nodeEnv: NodeEnv;
@@ -328,6 +329,7 @@ export interface BookingPolicyConfig {
   checkInRateLimitWindowMs: number;
   checkInRateLimitMax: number;
   guestManageGraceHoursAfterShowtime: number;
+  expirationSweepIntervalMs: number;
   guestManageTokenSecret?: string;
 }
 
@@ -371,6 +373,11 @@ const bookingPolicySchema = z.object({
   BOOKING_CHECK_IN_RATE_LIMIT_WINDOW_MS: parseStrictPositiveInt(undefined, 60_000),
   BOOKING_CHECK_IN_RATE_LIMIT_MAX: parseStrictPositiveInt(undefined, 60),
   BOOKING_GUEST_MANAGE_GRACE_HOURS: parseStrictPositiveInt(undefined, 24, 720),
+  BOOKING_EXPIRATION_SWEEP_INTERVAL_MS: parseStrictPositiveInt(
+    undefined,
+    DEFAULT_BOOKING_EXPIRATION_SWEEP_INTERVAL_MS,
+    3_600_000,
+  ),
   BOOKING_GUEST_MANAGE_TOKEN_SECRET: z
     .unknown()
     .optional()
@@ -404,6 +411,7 @@ export function parseBookingPolicy(
     checkInRateLimitWindowMs: result.data.BOOKING_CHECK_IN_RATE_LIMIT_WINDOW_MS,
     checkInRateLimitMax: result.data.BOOKING_CHECK_IN_RATE_LIMIT_MAX,
     guestManageGraceHoursAfterShowtime: result.data.BOOKING_GUEST_MANAGE_GRACE_HOURS,
+    expirationSweepIntervalMs: result.data.BOOKING_EXPIRATION_SWEEP_INTERVAL_MS,
     ...(result.data.BOOKING_GUEST_MANAGE_TOKEN_SECRET !== undefined
       ? { guestManageTokenSecret: result.data.BOOKING_GUEST_MANAGE_TOKEN_SECRET }
       : {}),

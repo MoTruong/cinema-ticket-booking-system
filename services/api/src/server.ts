@@ -5,6 +5,7 @@ import { createApp } from './app.js';
 import { loadAuthConfig } from './auth/config.js';
 import { parseApiEnv, parseBookingPolicy, parseSeatHoldPolicy } from './config/env.js';
 import { createDbClient } from './db/client.js';
+import { startBookingExpirationSweeper } from './lib/booking-expiration-sweeper.js';
 import { API_SERVICE_NAME, createLogger } from './lib/logger.js';
 import {
   createHttpNotificationClient,
@@ -61,22 +62,32 @@ export async function startServer(
 
     logger.info({ port: env.port, nodeEnv: env.nodeEnv }, 'API server listening');
 
+    const expirationSweeper = startBookingExpirationSweeper({
+      database,
+      logger,
+      intervalMs: bookingPolicy.expirationSweepIntervalMs,
+    });
+
     let closed = false;
     const close = async (): Promise<void> => {
       if (closed) {
         return;
       }
       closed = true;
-      await new Promise<void>((resolve, reject) => {
-        server.close((err) => {
-          if (err) {
-            reject(err);
-            return;
-          }
-          resolve();
+      try {
+        await expirationSweeper.stop();
+        await new Promise<void>((resolve, reject) => {
+          server.close((err) => {
+            if (err) {
+              reject(err);
+              return;
+            }
+            resolve();
+          });
         });
-      });
-      await database.destroy();
+      } finally {
+        await database.destroy();
+      }
     };
 
     const onSignal = (signal: NodeJS.Signals): void => {

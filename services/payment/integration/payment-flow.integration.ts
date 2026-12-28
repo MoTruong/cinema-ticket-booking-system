@@ -178,4 +178,41 @@ describe('payment lifecycle with PostgreSQL', () => {
       expect(delivery.event_id).toMatch(/^[0-9a-f-]{36}$/);
     },
   );
+
+  it('expires only overdue pending payment sessions in bulk sweep', async () => {
+    const overdue = await createPayment('integration-sweep-overdue');
+    const active = await createPayment('integration-sweep-active');
+    const succeeded = await createPayment('integration-sweep-succeeded');
+
+    await database('payment_transactions')
+      .where({ id: overdue.body.paymentId })
+      .update({ expires_at: new Date(Date.now() - 60_000) });
+    await database('payment_transactions')
+      .where({ id: active.body.paymentId })
+      .update({ expires_at: new Date(Date.now() + 600_000) });
+    await request(app)
+      .post(`/payments/sessions/${succeeded.body.paymentId}/checkout`)
+      .set('Authorization', `Bearer ${succeeded.body.checkoutToken}`)
+      .send({ outcome: 'SUCCESS' })
+      .expect(200);
+    await database('payment_transactions')
+      .where({ id: succeeded.body.paymentId })
+      .update({ expires_at: new Date(Date.now() - 60_000) });
+
+    const repo = new PaymentRepository(database, checkoutSecret);
+    const expiredCount = await repo.expireOverduePending();
+    expect(expiredCount).toBe(1);
+
+    const rows = await database<{ id: string; status: string; completed_at: Date | null }>(
+      'payment_transactions',
+    )
+      .select('id', 'status', 'completed_at')
+      .whereIn('id', [overdue.body.paymentId, active.body.paymentId, succeeded.body.paymentId]);
+    const byId = new Map(rows.map((row) => [row.id, row]));
+
+    expect(byId.get(overdue.body.paymentId)?.status).toBe('expired');
+    expect(byId.get(overdue.body.paymentId)?.completed_at).not.toBeNull();
+    expect(byId.get(active.body.paymentId)?.status).toBe('pending');
+    expect(byId.get(succeeded.body.paymentId)?.status).toBe('succeeded');
+  });
 });

@@ -761,7 +761,11 @@ describe('Seat Map, Atomic Seat Holds & Showtime Ops Routes (Supertest)', () => 
           code: 'SEAT_HOLD_LIMIT_EXCEEDED',
         });
 
-        const capQuery = queries.find((q) => q.text.toLowerCase().includes('count(*)'));
+        const capQuery = queries.find(
+          (q) =>
+            q.text.toLowerCase().includes('count(*)') &&
+            q.text.toLowerCase().includes('from "seat_holds"'),
+        );
         expect(capQuery).toBeDefined();
         expect(capQuery?.text.toLowerCase()).toContain(
           'not ("showtime_id" = $3 and "hold_token" = $4)',
@@ -930,6 +934,119 @@ describe('Seat Map, Atomic Seat Holds & Showtime Ops Routes (Supertest)', () => 
           query: { page: 1, pageSize: 20 },
         });
         expect(result).toBeNull();
+      } finally {
+        await db.destroy();
+      }
+    });
+
+    it('getShowtimeSeatMap joins bookings and ignores expired pending_payment bookings', async () => {
+      const queries: Array<{ text: string; values: unknown[] }> = [];
+      const db = knex({
+        client: 'pg',
+        connection: { connectionString: 'postgres://mock:mock@127.0.0.1:5432/mock' },
+        pool: { min: 0, max: 1 },
+      });
+
+      const client = db.client as unknown as {
+        acquireConnection: () => Promise<{
+          query: (
+            cfg: { text: string; values?: unknown[] },
+            cb: (
+              err: Error | null,
+              res?: { command: string; rows: unknown[]; rowCount: number },
+            ) => void,
+          ) => void;
+        }>;
+        releaseConnection: () => Promise<void>;
+      };
+
+      client.acquireConnection = async () => ({
+        query(cfg, cb) {
+          const sql = cfg.text.trim().toLowerCase();
+          queries.push({ text: cfg.text, values: cfg.values ?? [] });
+
+          if (sql.includes('from "showtimes"')) {
+            cb(null, {
+              command: 'SELECT',
+              rows: [
+                {
+                  id: SHOWTIME_ID,
+                  cinema_id: CINEMA_HCM,
+                  screen_id: SCREEN_HCM,
+                  format: '2D',
+                  starts_at: '2099-01-01T12:00:00.000Z',
+                  screen_name: 'Phòng 01',
+                  row_count: 1,
+                  col_count: 1,
+                },
+              ],
+              rowCount: 1,
+            });
+            return;
+          }
+          if (sql.includes('from "pricing_rules"')) {
+            cb(null, {
+              command: 'SELECT',
+              rows: [
+                {
+                  id: '11111111-1111-4111-8111-111111111199',
+                  name: 'Standard',
+                  cinema_id: null,
+                  format: '2D',
+                  seat_type: 'standard',
+                  day_type: 'weekday',
+                  time_slot: 'all_day',
+                  price_vnd: 75000,
+                  effective_from: '2026-01-01',
+                  effective_to: null,
+                  priority: 1,
+                  is_active: true,
+                  created_at: '2026-01-01T00:00:00.000Z',
+                  updated_at: '2026-01-01T00:00:00.000Z',
+                },
+              ],
+              rowCount: 1,
+            });
+            return;
+          }
+          if (sql.includes('from "seats"')) {
+            cb(null, {
+              command: 'SELECT',
+              rows: [
+                {
+                  seat_id: SEAT_1,
+                  row_label: 'A',
+                  seat_number: 1,
+                  seat_code: 'A1',
+                  grid_row: 0,
+                  grid_col: 0,
+                  seat_type: 'standard',
+                  pair_group_code: null,
+                  active_hold_token: null,
+                  active_booking_seat_id: null,
+                  active_booking_seat_status: null,
+                },
+              ],
+              rowCount: 1,
+            });
+            return;
+          }
+          cb(null, { command: 'SELECT', rows: [], rowCount: 0 });
+        },
+      });
+      client.releaseConnection = async () => {};
+
+      try {
+        const repo = createKnexSeatHoldsShowtimesRepository(db);
+        const seatMap = await repo.getShowtimeSeatMap(SHOWTIME_ID);
+        expect(seatMap?.seats[0]?.status).toBe('available');
+
+        const seatQuery = queries.find((q) => q.text.toLowerCase().includes('from "seats"'));
+        expect(seatQuery).toBeDefined();
+        const sqlLower = seatQuery!.text.toLowerCase();
+        expect(sqlLower).toContain('inner join "bookings" as "b"');
+        expect(sqlLower).toContain('"b"."payment_expires_at" is null');
+        expect(sqlLower).toContain('"b"."payment_expires_at" >');
       } finally {
         await db.destroy();
       }
