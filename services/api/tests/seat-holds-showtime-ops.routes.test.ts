@@ -782,6 +782,143 @@ describe('Seat Map, Atomic Seat Holds & Showtime Ops Routes (Supertest)', () => 
       }
     });
 
+    it('counts unexpired pending_payment booking seats toward maxActiveSeatsPerUser in holdSeats', async () => {
+      const runHoldWithCounts = async (holdCount: number, pendingSeatCount: number) => {
+        const queries: Array<{ text: string; values: unknown[] }> = [];
+        const db = knex({
+          client: 'pg',
+          connection: { connectionString: 'postgres://mock:mock@127.0.0.1:5432/mock' },
+          pool: { min: 0, max: 1 },
+        });
+
+        const client = db.client as unknown as {
+          acquireConnection: () => Promise<{
+            query: (
+              cfg: { text: string; values?: unknown[] },
+              cb: (
+                err: Error | null,
+                res?: { command: string; rows: unknown[]; rowCount: number },
+              ) => void,
+            ) => void;
+          }>;
+          releaseConnection: () => Promise<void>;
+        };
+
+        client.acquireConnection = async () => ({
+          query(cfg, cb) {
+            const sql = cfg.text.trim().toLowerCase();
+            queries.push({ text: cfg.text, values: cfg.values ?? [] });
+
+            if (sql === 'begin' || sql === 'commit' || sql === 'rollback') {
+              cb(null, { command: sql.toUpperCase(), rows: [], rowCount: 0 });
+              return;
+            }
+            if (sql.includes('from "showtimes"')) {
+              cb(null, {
+                command: 'SELECT',
+                rows: [
+                  {
+                    id: SHOWTIME_ID,
+                    cinema_id: CINEMA_HCM,
+                    screen_id: SCREEN_HCM,
+                    format: '2D',
+                    starts_at: '2099-01-01T12:00:00.000Z',
+                    ends_at: '2099-01-01T14:00:00.000Z',
+                    status: 'on_sale',
+                  },
+                ],
+                rowCount: 1,
+              });
+              return;
+            }
+            if (sql.includes('from "seats"')) {
+              cb(null, {
+                command: 'SELECT',
+                rows: [
+                  {
+                    seat_id: SEAT_1,
+                    row_label: 'A',
+                    seat_number: 1,
+                    seat_code: 'A1',
+                    grid_row: 0,
+                    grid_col: 0,
+                    seat_type: 'standard',
+                    pair_group_code: null,
+                    active_hold_token: null,
+                    active_booking_seat_id: null,
+                  },
+                ],
+                rowCount: 1,
+              });
+              return;
+            }
+            if (sql.includes('count(*)') && sql.includes('from "seat_holds"')) {
+              cb(null, { command: 'SELECT', rows: [{ count: String(holdCount) }], rowCount: 1 });
+              return;
+            }
+            if (sql.includes('count(*)') && sql.includes('from "booking_seats"')) {
+              cb(null, {
+                command: 'SELECT',
+                rows: [{ count: String(pendingSeatCount) }],
+                rowCount: 1,
+              });
+              return;
+            }
+            if (sql.includes('insert into seat_holds')) {
+              cb(null, { command: 'INSERT', rows: [{ seat_id: SEAT_1 }], rowCount: 1 });
+              return;
+            }
+            cb(null, { command: 'SELECT', rows: [], rowCount: 0 });
+          },
+        });
+        client.releaseConnection = async () => {};
+
+        try {
+          const repo = createKnexSeatHoldsShowtimesRepository(db);
+          const result = await repo.holdSeats({
+            showtimeId: SHOWTIME_ID,
+            seatIds: [SEAT_1],
+            holdToken: HOLD_TOKEN,
+            userId: '33333333-3333-4333-8333-333333333304',
+          });
+          return { result, queries };
+        } catch (err) {
+          return { err, queries };
+        } finally {
+          await db.destroy();
+        }
+      };
+
+      const onlyPending = await runHoldWithCounts(0, 8);
+      expect(onlyPending.err).toMatchObject({
+        statusCode: 429,
+        code: 'SEAT_HOLD_LIMIT_EXCEEDED',
+      });
+      const pendingQuery = onlyPending.queries.find(
+        (q) =>
+          q.text.toLowerCase().includes('count(*)') &&
+          q.text.toLowerCase().includes('from "booking_seats"'),
+      );
+      expect(pendingQuery).toBeDefined();
+      const pendingSql = pendingQuery!.text.toLowerCase();
+      expect(pendingSql).toContain('inner join "bookings" as "b"');
+      expect(pendingSql).toContain('"b"."user_id" = $1');
+      expect(pendingSql).toContain('"b"."status" = $2');
+      expect(pendingSql).toContain('"bs"."status" = $3');
+      expect(pendingSql).toContain('"b"."payment_expires_at" is null');
+      expect(pendingSql).toContain('"b"."payment_expires_at" > $4');
+
+      const combinedExceeded = await runHoldWithCounts(2, 6);
+      expect(combinedExceeded.err).toMatchObject({
+        statusCode: 429,
+        code: 'SEAT_HOLD_LIMIT_EXCEEDED',
+      });
+
+      const combinedAllowed = await runHoldWithCounts(2, 5);
+      expect(combinedAllowed.err).toBeUndefined();
+      expect(combinedAllowed.result?.seatIds).toEqual([SEAT_1]);
+    });
+
     it('queries showtime attendees with escaped LIKE patterns, status filter, and unfiltered summary counts', async () => {
       const queries: Array<{ text: string; values: unknown[] }> = [];
       const db = knex({

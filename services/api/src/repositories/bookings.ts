@@ -41,6 +41,7 @@ import { buildPaginationMeta, toIsoDateTime } from '../lib/sql.js';
 import { getVnDateParts } from '../lib/time-slot.js';
 import { expireOverduePendingBookings } from './booking-expiration.js';
 import { loadActivePricingContext } from './pricing-context.js';
+import { DEFAULT_SEAT_HOLD_POLICY } from './seat-holds-showtimes.js';
 
 export const DEFAULT_BOOKING_POLICY: BookingPolicyConfig = {
   cancelMinHoursBeforeShowtime: DEFAULT_CANCEL_MIN_HOURS_BEFORE_SHOWTIME,
@@ -590,6 +591,57 @@ export function createKnexBookingsRepository(
               409,
               'SEAT_HOLD_OWNERSHIP_MISMATCH',
               'Seat hold belongs to another account',
+            );
+          }
+        }
+
+        // Enforce active pending_payment seat cap to prevent hold -> booking loops from bypassing limits.
+        const maxPendingSeats = DEFAULT_SEAT_HOLD_POLICY.maxActiveSeatsPerUser;
+        if (input.userId) {
+          const userPendingRow = await trx('booking_seats as bs')
+            .join('bookings as b', function joinPendingBookingForUserCap() {
+              this.on('b.id', '=', 'bs.booking_id').andOn('b.showtime_id', '=', 'bs.showtime_id');
+            })
+            .where('b.user_id', input.userId)
+            .andWhere('b.status', 'pending_payment')
+            .andWhere('bs.status', 'pending_payment')
+            .andWhere((expiry) => {
+              expiry.whereNull('b.payment_expires_at').orWhere('b.payment_expires_at', '>', nowIso);
+            })
+            .count<{ count: string | number }>('* as count')
+            .first();
+          const activePendingSeats = Number(userPendingRow?.count ?? 0);
+          if (activePendingSeats + heldSeats.length > maxPendingSeats) {
+            throw new AppError(
+              429,
+              'SEAT_HOLD_LIMIT_EXCEEDED',
+              'Active seat hold limit exceeded for this account',
+            );
+          }
+        } else {
+          const guestPendingRow = await trx('booking_seats as bs')
+            .join('bookings as b', function joinPendingBookingForGuestCap() {
+              this.on('b.id', '=', 'bs.booking_id').andOn('b.showtime_id', '=', 'bs.showtime_id');
+            })
+            .whereNull('b.user_id')
+            .andWhere('b.status', 'pending_payment')
+            .andWhere('bs.status', 'pending_payment')
+            .andWhere((expiry) => {
+              expiry.whereNull('b.payment_expires_at').orWhere('b.payment_expires_at', '>', nowIso);
+            })
+            .andWhere((contact) => {
+              contact
+                .whereRaw('LOWER(b.customer_email) = LOWER(?)', [input.customerEmail])
+                .orWhere('b.customer_phone', input.customerPhone);
+            })
+            .count<{ count: string | number }>('* as count')
+            .first();
+          const activePendingSeats = Number(guestPendingRow?.count ?? 0);
+          if (activePendingSeats + heldSeats.length > maxPendingSeats) {
+            throw new AppError(
+              429,
+              'SEAT_HOLD_LIMIT_EXCEEDED',
+              'Active seat hold limit exceeded for this contact',
             );
           }
         }

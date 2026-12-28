@@ -670,6 +670,86 @@ describe('Admin Catalog CRUD routes (Supertest + RBAC + Zod validation)', () => 
     expect(seatsInUse.status).toBe(409);
     expect(seatsInUse.body.error.code).toBe('SCREEN_SEATS_IN_USE');
 
+    // Seats with active unexpired seat_holds -> 409 without deleting seats
+    let hasActiveHold = true;
+    const holdGuardSetup = setupApp((sql, values) => {
+      if (sql.includes('from "screens"')) {
+        return [{ id: values[0], name: 'Screen Hold Guard', row_count: 5, col_count: 6 }];
+      }
+      if (sql.includes('from "showtimes"')) {
+        return [{ id: '90000000-0000-4000-8000-000000000001' }];
+      }
+      if (sql.includes('from "seat_holds"')) {
+        return hasActiveHold ? [{ id: '91000000-0000-4000-8000-000000000001' }] : [];
+      }
+      if (sql.startsWith('insert into "seats"')) {
+        return extractInsertRows(sql, values).map((row, idx) => ({
+          id: `80000000-0000-4000-8000-00000000001${idx + 1}`,
+          ...row,
+        }));
+      }
+      return [];
+    });
+    const blockedByHold = await request(holdGuardSetup.app)
+      .put(`/api/v1/screens/${TEST_IDS.screenA}/seats`)
+      .set('Authorization', `Bearer ${tokens.admin}`)
+      .send({
+        seats: [
+          {
+            rowLabel: 'A',
+            seatNumber: 1,
+            seatCode: 'A1',
+            gridRow: 0,
+            gridCol: 0,
+            seatType: 'standard',
+          },
+        ],
+      });
+    expect(blockedByHold.status).toBe(409);
+    expect(blockedByHold.body.error.code).toBe('SCREEN_SEATS_IN_USE');
+    expect(
+      holdGuardSetup.queries.some((q) => {
+        const lower = q.text.toLowerCase();
+        return (
+          lower.includes('from "showtimes"') &&
+          lower.includes('order by "id" asc') &&
+          lower.includes('for update')
+        );
+      }),
+    ).toBe(true);
+    expect(
+      holdGuardSetup.queries.some((q) => {
+        const lower = q.text.toLowerCase();
+        return lower.includes('from "seat_holds"') && lower.includes('"sh"."expires_at" >');
+      }),
+    ).toBe(true);
+    expect(
+      holdGuardSetup.queries.some((q) => q.text.toLowerCase().startsWith('delete from "seats"')),
+    ).toBe(false);
+    expect(holdGuardSetup.queries.some((q) => q.text.trim().toLowerCase() === 'rollback')).toBe(
+      true,
+    );
+
+    // Once active holds expire (query returns empty), replacement succeeds
+    hasActiveHold = false;
+    const allowedAfterExpiry = await request(holdGuardSetup.app)
+      .put(`/api/v1/screens/${TEST_IDS.screenA}/seats`)
+      .set('Authorization', `Bearer ${tokens.admin}`)
+      .send({
+        seats: [
+          {
+            rowLabel: 'A',
+            seatNumber: 1,
+            seatCode: 'A1',
+            gridRow: 0,
+            gridCol: 0,
+            seatType: 'standard',
+          },
+        ],
+      });
+    expect(allowedAfterExpiry.status).toBe(200);
+    expect(allowedAfterExpiry.body.data).toHaveLength(1);
+
     // Domain validation failures (400)
     const outOfBounds = await request(app)
       .put(`/api/v1/screens/${TEST_IDS.screenA}/seats`)

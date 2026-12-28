@@ -894,5 +894,125 @@ describe.skipIf(!hasTestDatabase)(
         await db('processed_webhook_events').where('event_id', lateWebhookEventId).del();
       }
     });
+
+    it('blocks bypassing maxActiveSeatsPerUser/contact cap via pending_payment bookings', async () => {
+      currentBookingClock = new Date('2027-07-10T10:00:00.000Z');
+      const userSeatCodes = ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8'];
+      const userSeatIds = userSeatCodes.map((code) => seatIdsByCode.get(code)!);
+      const userExtraSeatId = seatIdsByCode.get('A9')!;
+      const guestSeatCodes = ['B1', 'B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8'];
+      const guestSeatIds = guestSeatCodes.map((code) => seatIdsByCode.get(code)!);
+      const guestExtraSeatId = seatIdsByCode.get('B9')!;
+      const createdBookingIds: string[] = [];
+      const createdHoldTokens: string[] = [];
+
+      // Clear prior test bookings for customerToken so the cap starts cleanly at 0.
+      await db('bookings')
+        .where('showtime_id', TEST_IDS.showtime)
+        .andWhere('status', 'pending_payment')
+        .andWhere('user_id', SEED_IDS.users.customer)
+        .update({ status: 'expired' });
+      await db('booking_seats')
+        .where('showtime_id', TEST_IDS.showtime)
+        .andWhere('status', 'pending_payment')
+        .whereIn('booking_id', (qb) => {
+          qb.select('id')
+            .from('bookings')
+            .where('showtime_id', TEST_IDS.showtime)
+            .andWhere('user_id', SEED_IDS.users.customer);
+        })
+        .update({ status: 'expired' });
+      await db('seat_holds')
+        .where('showtime_id', TEST_IDS.showtime)
+        .whereIn('seat_id', [...userSeatIds, userExtraSeatId, ...guestSeatIds, guestExtraSeatId])
+        .del();
+      await db('booking_seats')
+        .where('showtime_id', TEST_IDS.showtime)
+        .whereIn('seat_id', [...userSeatIds, userExtraSeatId, ...guestSeatIds, guestExtraSeatId])
+        .del();
+
+      try {
+        // 1. Authenticated user: hold 8 seats -> create pending_payment booking -> 9th seat hold blocked (429)
+        const userHold8 = await request(app)
+          .post('/api/v1/seat-holds')
+          .set('Authorization', `Bearer ${customerToken}`)
+          .send({ showtimeId: TEST_IDS.showtime, seatIds: userSeatIds });
+        expect(userHold8.status).toBe(200);
+        createdHoldTokens.push(userHold8.body.holdToken);
+
+        const userBooking = await request(app)
+          .post('/api/v1/bookings')
+          .set('Authorization', `Bearer ${customerToken}`)
+          .send({
+            showtimeId: TEST_IDS.showtime,
+            holdToken: userHold8.body.holdToken,
+            customerName: 'Cap Test User',
+            customerEmail: 'cap-user@example.com',
+            customerPhone: '0901010101',
+          });
+        expect(userBooking.status).toBe(201);
+        createdBookingIds.push(userBooking.body.booking.id);
+
+        const blockedUserHold = await request(app)
+          .post('/api/v1/seat-holds')
+          .set('Authorization', `Bearer ${customerToken}`)
+          .send({ showtimeId: TEST_IDS.showtime, seatIds: [userExtraSeatId] });
+        expect(blockedUserHold.status).toBe(429);
+        expect(blockedUserHold.body.error.code).toBe('SEAT_HOLD_LIMIT_EXCEEDED');
+
+        // Once the pending booking expires, the user can hold the seat again
+        await db('bookings')
+          .where('id', userBooking.body.booking.id)
+          .update({ payment_expires_at: new Date(Date.now() - 60_000).toISOString() });
+
+        const allowedUserHold = await request(app)
+          .post('/api/v1/seat-holds')
+          .set('Authorization', `Bearer ${customerToken}`)
+          .send({ showtimeId: TEST_IDS.showtime, seatIds: [userExtraSeatId] });
+        expect(allowedUserHold.status).toBe(200);
+        createdHoldTokens.push(allowedUserHold.body.holdToken);
+
+        // 2. Guest repeat loop: hold 8 seats -> create pending_payment booking -> hold 1 more -> booking blocked (429)
+        const guestHold8 = await request(app)
+          .post('/api/v1/seat-holds')
+          .send({ showtimeId: TEST_IDS.showtime, seatIds: guestSeatIds });
+        expect(guestHold8.status).toBe(200);
+        createdHoldTokens.push(guestHold8.body.holdToken);
+
+        const guestBooking = await request(app).post('/api/v1/bookings').send({
+          showtimeId: TEST_IDS.showtime,
+          holdToken: guestHold8.body.holdToken,
+          customerName: 'Guest Cap Loop',
+          customerEmail: 'guest-cap@example.com',
+          customerPhone: '0902020202',
+        });
+        expect(guestBooking.status).toBe(201);
+        createdBookingIds.push(guestBooking.body.booking.id);
+
+        const guestHoldExtra = await request(app)
+          .post('/api/v1/seat-holds')
+          .send({ showtimeId: TEST_IDS.showtime, seatIds: [guestExtraSeatId] });
+        expect(guestHoldExtra.status).toBe(200);
+        createdHoldTokens.push(guestHoldExtra.body.holdToken);
+
+        const blockedGuestBooking = await request(app).post('/api/v1/bookings').send({
+          showtimeId: TEST_IDS.showtime,
+          holdToken: guestHoldExtra.body.holdToken,
+          customerName: 'Guest Cap Loop',
+          customerEmail: 'GUEST-CAP@example.com',
+          customerPhone: '0902020202',
+        });
+        expect(blockedGuestBooking.status).toBe(429);
+        expect(blockedGuestBooking.body.error.code).toBe('SEAT_HOLD_LIMIT_EXCEEDED');
+      } finally {
+        if (createdHoldTokens.length > 0) {
+          await db('seat_holds').whereIn('hold_token', createdHoldTokens).del();
+        }
+        if (createdBookingIds.length > 0) {
+          await db('booking_seats').whereIn('booking_id', createdBookingIds).del();
+          await db('bookings').whereIn('id', createdBookingIds).del();
+        }
+      }
+    });
   },
 );

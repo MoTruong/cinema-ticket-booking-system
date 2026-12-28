@@ -563,6 +563,30 @@ export function createKnexSeatHoldsShowtimesRepository(
               'Active seat hold limit exceeded for this account',
             );
           }
+
+          const userPendingBookingSeatRow = await trx('booking_seats as bs')
+            .join('bookings as b', function joinPendingBookingForCap() {
+              this.on('b.id', '=', 'bs.booking_id').andOn('b.showtime_id', '=', 'bs.showtime_id');
+            })
+            .where('b.user_id', input.userId)
+            .andWhere('b.status', 'pending_payment')
+            .andWhere('bs.status', 'pending_payment')
+            .andWhere((expiry) => {
+              expiry.whereNull('b.payment_expires_at').orWhere('b.payment_expires_at', '>', nowIso);
+            })
+            .count<{ count: string | number }>('* as count')
+            .first();
+          const activePendingSeatsForUser = Number(userPendingBookingSeatRow?.count ?? 0);
+          if (
+            activeOtherForUser + activePendingSeatsForUser + input.seatIds.length >
+            policy.maxActiveSeatsPerUser
+          ) {
+            throw new AppError(
+              429,
+              'SEAT_HOLD_LIMIT_EXCEEDED',
+              'Active seat hold limit exceeded for this account',
+            );
+          }
         } else if (normalizedIp) {
           const ipHoldRow = await trx('seat_holds')
             .where('ip_address', normalizedIp)

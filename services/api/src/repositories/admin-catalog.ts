@@ -571,6 +571,29 @@ export function createKnexAdminCatalogRepository(db: Knex): AdminCatalogReposito
           throw new AppError(400, 'VALIDATION_ERROR', 'Invalid screen seat layout', issues);
         }
 
+        // Lock showtimes for this screen in deterministic order to serialize with holdSeats/createPendingBooking.
+        await trx('showtimes')
+          .select('id')
+          .where({ screen_id: screenId })
+          .orderBy('id', 'asc')
+          .forUpdate();
+
+        const nowIso = new Date().toISOString();
+        const activeSeatHold = await trx('seat_holds as sh')
+          .join('seats as s', 's.id', 'sh.seat_id')
+          .select('sh.id')
+          .where('s.screen_id', screenId)
+          .andWhere('sh.expires_at', '>', nowIso)
+          .first();
+
+        if (activeSeatHold) {
+          throw new AppError(
+            409,
+            'SCREEN_SEATS_IN_USE',
+            'Cannot replace seats while customers have active seat holds on this screen',
+          );
+        }
+
         try {
           await trx('seats').where({ screen_id: screenId }).del();
         } catch (err) {

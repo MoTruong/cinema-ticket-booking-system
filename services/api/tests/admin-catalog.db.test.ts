@@ -44,6 +44,7 @@ describe.skipIf(!hasTestDatabase)('Admin Catalog CRUD API (PostgreSQL 17 integra
   const createdPricingRuleIds: string[] = [];
   const createdConcessionIds: string[] = [];
   const createdBookingIds: string[] = [];
+  const createdShowtimeIds: string[] = [];
 
   beforeAll(async () => {
     if (!process.env.SEED_DEMO_PASSWORD) {
@@ -86,6 +87,10 @@ describe.skipIf(!hasTestDatabase)('Admin Catalog CRUD API (PostgreSQL 17 integra
     if (createdBookingIds.length > 0) {
       await db('booking_seats').whereIn('booking_id', createdBookingIds).del();
       await db('bookings').whereIn('id', createdBookingIds).del();
+    }
+    if (createdShowtimeIds.length > 0) {
+      await db('seat_holds').whereIn('showtime_id', createdShowtimeIds).del();
+      await db('showtimes').whereIn('id', createdShowtimeIds).del();
     }
     if (createdConcessionIds.length > 0) {
       await db('concession_items').whereIn('id', createdConcessionIds).del();
@@ -350,6 +355,142 @@ describe.skipIf(!hasTestDatabase)('Admin Catalog CRUD API (PostgreSQL 17 integra
       const dbScreen = await db('screens').select('row_count').where({ id: screen.id }).first();
       expect(Number(dbScreen?.row_count)).toBe(10);
     }
+  });
+
+  it('rejects replaceScreenSeats with 409 when active seat_holds exist and succeeds after expiry', async () => {
+    const suffix = Date.now();
+    const createCinemaRes = await request(app)
+      .post('/api/v1/cinemas')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: `Hold Guard Cinema ${suffix}`,
+        slug: `hold-guard-cinema-${suffix}`,
+        address: '200 Nguyen Hue, Q1',
+        city: 'Ho Chi Minh City',
+      });
+    expect(createCinemaRes.status).toBe(201);
+    const cinema = CinemaSchema.parse(createCinemaRes.body);
+    createdCinemaIds.push(cinema.id);
+
+    const createScreenRes = await request(app)
+      .post(`/api/v1/cinemas/${cinema.id}/screens`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Room Hold Guard',
+        supportedFormats: ['2D'],
+        rowCount: 4,
+        colCount: 4,
+      });
+    expect(createScreenRes.status).toBe(201);
+    const screen = ScreenSchema.parse(createScreenRes.body);
+
+    const initSeatsRes = await request(app)
+      .put(`/api/v1/screens/${screen.id}/seats`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        seats: [
+          {
+            rowLabel: 'A',
+            seatNumber: 1,
+            seatCode: 'A1',
+            gridRow: 0,
+            gridCol: 0,
+            seatType: 'standard',
+          },
+          {
+            rowLabel: 'A',
+            seatNumber: 2,
+            seatCode: 'A2',
+            gridRow: 0,
+            gridCol: 1,
+            seatType: 'standard',
+          },
+        ],
+      });
+    expect(initSeatsRes.status).toBe(200);
+    const seatA1 = SeatSchema.parse(initSeatsRes.body.data[0]);
+
+    const [showtime] = await db('showtimes')
+      .insert({
+        movie_id: SEED_IDS.movies.traiGiamHanhPhuc,
+        cinema_id: cinema.id,
+        screen_id: screen.id,
+        format: '2D',
+        starts_at: '2027-08-01T12:00:00.000Z',
+        ends_at: '2027-08-01T14:30:00.000Z',
+        status: 'on_sale',
+        created_by: SEED_IDS.users.admin,
+      })
+      .returning(['id']);
+    expect(showtime).toBeDefined();
+    createdShowtimeIds.push(showtime!.id);
+
+    const holdToken = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
+    const [hold] = await db('seat_holds')
+      .insert({
+        showtime_id: showtime!.id,
+        seat_id: seatA1.id,
+        hold_token: holdToken,
+        user_id: SEED_IDS.users.customer,
+        expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
+      })
+      .returning(['id']);
+    expect(hold).toBeDefined();
+
+    // Active hold must block replacement and preserve hold + seats + row_count
+    const blockedRes = await request(app)
+      .put(`/api/v1/screens/${screen.id}/seats`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        rowCount: 6,
+        seats: [
+          {
+            rowLabel: 'B',
+            seatNumber: 1,
+            seatCode: 'B1',
+            gridRow: 1,
+            gridCol: 0,
+            seatType: 'vip',
+          },
+        ],
+      });
+    expect(blockedRes.status).toBe(409);
+    expect(blockedRes.body.error.code).toBe('SCREEN_SEATS_IN_USE');
+
+    const remainingHold = await db('seat_holds').where({ id: hold!.id }).first();
+    expect(remainingHold).toBeDefined();
+    const afterRollback = await db('screens').select('row_count').where({ id: screen.id }).first();
+    expect(Number(afterRollback?.row_count)).toBe(4);
+    const unchangedSeats = await db('seats').where({ screen_id: screen.id }).orderBy('seat_code');
+    expect(unchangedSeats.map((s) => s.seat_code)).toEqual(['A1', 'A2']);
+
+    // Expire hold -> replacement must now succeed
+    await db('seat_holds')
+      .where({ id: hold!.id })
+      .update({ expires_at: new Date(Date.now() - 60_000).toISOString() });
+
+    const allowedRes = await request(app)
+      .put(`/api/v1/screens/${screen.id}/seats`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        rowCount: 6,
+        seats: [
+          {
+            rowLabel: 'B',
+            seatNumber: 1,
+            seatCode: 'B1',
+            gridRow: 1,
+            gridCol: 0,
+            seatType: 'vip',
+          },
+        ],
+      });
+    expect(allowedRes.status).toBe(200);
+    expect(allowedRes.body.data).toHaveLength(1);
+    expect(allowedRes.body.data[0].seatCode).toBe('B1');
+
+    const updatedScreen = await db('screens').select('row_count').where({ id: screen.id }).first();
+    expect(Number(updatedScreen?.row_count)).toBe(6);
   });
 
   it('reads seeded screen seat layout via GET /api/v1/screens/:screenId/seats with 401/403/404 guards', async () => {
