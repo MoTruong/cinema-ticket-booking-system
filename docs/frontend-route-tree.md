@@ -2,7 +2,7 @@
 
 Tài liệu thiết kế định tuyến, danh sách màn hình cho **5 vai trò** (`guest`, `customer`, `staff`, `manager`, `admin`), trang **SSR chia sẻ**, và kiến trúc đặt **State** (Server State, URL State, Context + `useReducer`, Local State) cho ứng dụng `@ctbs/web`.
 
-- **Task Jira:** `SCRUM-22` (Epic `SCRUM-10 [Mốc 1] Kiến trúc Frontend`)
+- **Task Jira:** `SCRUM-22` (Epic `SCRUM-10`), cập nhật nghiệm thu tại `SCRUM-82` (`S3-32`)
 - **Tham chiếu bắt buộc:** [AGENT.md](../AGENT.md) & [web-project-short.md](./web-project-short.md)
 
 ---
@@ -48,6 +48,7 @@ SPA (@ctbs/web — createBrowserRouter)
 │   │   │   └── /booking/:showtimeId/payment   (Thanh toán giả lập qua services/payment)
 │   │   │
 │   │   ├── /bookings/result/:bookingCode      (Kết quả đặt vé & hiển thị vé điện tử QR)
+│   │   ├── /policies                          (Chính sách & điều khoản đặt/hủy vé)
 │   │   │
 │   │   └── /account                           (requireRole: customer|staff|manager|admin — AccountLayout)
 │   │       ├── index -> redirect ./profile
@@ -55,12 +56,12 @@ SPA (@ctbs/web — createBrowserRouter)
 │   │       ├── /account/bookings              (Lịch sử đặt vé của customer)
 │   │       └── /account/bookings/:bookingCode (Chi tiết vé QR & hủy vé theo chính sách)
 │   │
-│   ├── AuthLayout (guestOnlyLoader — redirect nếu đã đăng nhập)
-│   │   ├── /login                             (Đăng nhập)
-│   │   ├── /register                          (Đăng ký tài khoản)
-│   │   ├── /verify-email                      (Xác thực email qua ?token=...)
-│   │   ├── /forgot-password                   (Yêu cầu đặt lại mật khẩu)
-│   │   └── /reset-password                    (Đặt lại mật khẩu qua ?token=...)
+│   ├── AuthModal / AuthRedirect (`?auth=login|register|forgot-password|reset-password|verify-email`)
+│   │   ├── /login                             (Điều hướng về `/?auth=login`)
+│   │   ├── /register                          (Điều hướng về `/?auth=register`)
+│   │   ├── /verify-email                      (Xác thực email qua `?token=...`)
+│   │   ├── /forgot-password                   (Điều hướng về `/?auth=forgot-password`)
+│   │   └── /reset-password                    (Đặt lại mật khẩu qua `?token=...`)
 │   │
 │   ├── /staff                                 (OpsLayout — requireRole: staff|manager|admin)
 │   │   ├── index -> redirect ./check-in
@@ -216,10 +217,10 @@ export const routes: RouteObject[] = [
 
 ### 3.2. Chiến lược Code-Splitting (`lazy`) & Ngưỡng hiệu năng
 
-- Mọi route nhánh con dùng `lazy: () => import(...)` của React Router 8 để Vite tách chunk tự động:
-  - Chunk lõi ban đầu chỉ gồm: `RootLayout`, `MainLayout`, `AuthContext`, `QueryClient`, `HomePage` → đảm bảo **initial bundle ≤ 250 KB (gzip)**.
-  - Nhóm trang đặt vé (`SeatSelectionPage`, `BookingLayout`) tải riêng khi vào `/booking/:showtimeId`.
-  - Nhóm `Staff`, `Manager`, `Admin` và thư viện biểu đồ `Recharts` chỉ tải khi người dùng có vai trò tương ứng truy cập.
+- Mọi route nhánh con dùng `lazy: () => import(...)` của React Router 8 để Vite tách chunk tự động (đo thực tế trên `main` qua `npm --prefix apps/web run build`):
+  - **Initial bundle (tải lần đầu):** `index.js` (`185,00 KB` gzip) + `rolldown-runtime.js` (`0,44 KB` gzip) + `index.css` (`12,36 KB` gzip) = **`197,80 KB` gzip** → **đạt ngưỡng `<= 250 KB` (gzip)**.
+  - Nhóm trang đặt vé (`SeatSelectionPage` `4,44 KB`, `ComboSelectionPage` `3,34 KB`, `CheckoutPage` `3,41 KB`, `PaymentPage` `3,75 KB` gzip) tải riêng khi vào `/booking/:showtimeId`.
+  - Nhóm `Staff`, `Manager`, `Admin` và thư viện biểu đồ `Recharts` (`ReportsPage` `141,20 KB` gzip) chỉ tải khi người dùng có vai trò tương ứng truy cập.
 - Tất cả ảnh poster dùng `loading="lazy"` và giữ cố định `aspect-[2/3]` để tránh CLS (Cumulative Layout Shift).
 
 ---
@@ -332,6 +333,7 @@ Mọi dữ liệu trên Front-end được phân tách nghiêm ngặt thành **4
   - Mọi API client request đính kèm header `Authorization: Bearer <accessToken>`. Nếu nhận `401`, interceptor tự động thử `POST /auth/refresh` 1 lần (single-flight lock tránh gọi trùng) trước khi chuyển `LOGOUT`.
 
 #### B. `BookingContext` (`apps/web/src/contexts/booking-context.tsx`)
+- **Lưu trữ theo phiên tab (`sessionStorage`):** Đồng bộ theo khóa `ctbs.booking:<showtimeId>` để thao tác `F5` trên `/booking/:showtimeId/*` giữ nguyên ghế đang giữ, combo, thông tin liên hệ và phiên chờ thanh toán; tự xóa qua `clearPersistedBookingState(showtimeId)` khi hoàn tất hoặc hủy rời luồng.
 - **State:**
   - `showtimeId: string | null`
   - `selectedSeats: SelectedSeat[]` (`seatId`, `code`, `type`, `unitPrice`)
@@ -339,6 +341,7 @@ Mọi dữ liệu trên Front-end được phân tách nghiêm ngặt thành **4
   - `holdExpiresAt: string | null` (ISO timestamp từ server)
   - `selectedCombos: Record<string, { comboId: string; name: string; unitPrice: number; quantity: number }>`
   - `guestContact: { fullName: string; email: string; phone: string } | null`
+  - `pendingBooking: { bookingCode: string; paymentUrl: string | null; paymentCheckoutToken: string | null; guestManageToken: string | null } | null`
 - **Actions (Flux):**
   - `INIT_SHOWTIME` — Đặt lại giỏ đặt vé nếu đổi sang `showtimeId` khác.
   - `TOGGLE_SEAT` — Thêm/bỏ ghế chọn trên UI trước hoặc sau khi giữ ghế.
@@ -346,6 +349,7 @@ Mọi dữ liệu trên Front-end được phân tách nghiêm ngặt thành **4
   - `SYNC_SEAT_CONFLICT` — Loại bỏ ghế vừa bị người khác đặt/giữ khi server polling báo xung đột.
   - `SET_COMBO_QUANTITY` — Cập nhật số lượng bắp nước (`>= 0`).
   - `SET_GUEST_CONTACT` — Lưu thông tin liên hệ trước bước thanh toán.
+  - `SET_PENDING_BOOKING` — Lưu thông tin phiên thanh toán khi tạo đơn.
   - `RESET_BOOKING` — Xóa sạch phiên đặt vé sau khi thanh toán xong hoặc hết hạn giữ ghế.
 
 ---
