@@ -227,10 +227,6 @@ test.describe('L4: Guest booking, lookup, masking, and cancellation', () => {
     await page.getByRole('button', { name: /Tiếp tục thanh toán/i }).click();
     await expect(page).toHaveURL(new RegExp(`/booking/${showtime.id}/payment$`));
 
-    const bookingCodeLocator = page.getByText(/^CNM-[A-Z0-9]+$/).first();
-    await expect(bookingCodeLocator).toBeVisible();
-    const bookingCode = (await bookingCodeLocator.textContent())!.trim();
-
     // Gửi outcome: 'CANCELLED' tới payment service thật để kiểm tra hủy ở bước thanh toán
     await page.route('**/checkout', async (route) => {
       if (route.request().method() === 'POST') {
@@ -241,7 +237,24 @@ test.describe('L4: Guest booking, lookup, masking, and cancellation', () => {
       }
       await route.continue();
     });
-    await page.getByRole('button', { name: /Tiếp tục với mã QR/i }).click();
+    const [createBookingRes] = await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.request().method() === 'POST' && new URL(res.url()).pathname === '/api/v1/bookings',
+      ),
+      page.getByRole('button', { name: /Tiếp tục với mã QR/i }).click(),
+    ]);
+    expect(createBookingRes.status()).toBe(201);
+    const createBookingBody = (await createBookingRes.json()) as {
+      booking?: { bookingCode?: string };
+      bookingCode?: string;
+    };
+    const bookingCode = (
+      createBookingBody.booking?.bookingCode ??
+      createBookingBody.bookingCode ??
+      ''
+    ).trim();
+    expect(bookingCode).toMatch(/^CNM-[A-Z0-9]+$/);
     await expect(page.getByRole('heading', { name: 'Thanh toán không thành công' })).toBeVisible();
     await expect(page).not.toHaveURL(/\/bookings\/result\//);
 
