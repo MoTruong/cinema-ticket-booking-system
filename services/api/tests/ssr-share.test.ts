@@ -448,7 +448,7 @@ describe('Share repository guards & SSR Express routes', () => {
     const app = createApp({
       env: createTestEnv({
         API_PUBLIC_URL: 'https://api.aura.example.com/',
-        TRUST_PROXY: 'true',
+        TRUST_PROXY: '1',
       }),
       logger: createLogger({ level: 'silent' }),
       shareRepository: {
