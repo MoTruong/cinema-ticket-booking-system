@@ -634,4 +634,53 @@ describe('Bookings and Reports schemas', () => {
       }).success,
     ).toBe(false);
   });
+
+  it('allows movieTitle up to 255 characters in booking and check-in responses', () => {
+    const baseCheckIn = {
+      bookingCode: 'CNM-8X4K2P9Q',
+      bookingSeatId: UUID_1,
+      showtimeId: UUID_2,
+      cinemaId: UUID_3,
+      ticketQrCode: 'TKT-9F8E7D6C5B4A39281726354453627180',
+      seatCode: 'E5',
+      seatType: 'standard' as const,
+      customerName: 'Nguyen Van A',
+      cinemaName: 'AURA Lang Dai Hoc',
+      screenName: 'Phong 01',
+      startsAt: NOW_ISO,
+      checkedInAt: NOW_ISO,
+      checkedInBy: UUID_1,
+      checkedInByName: 'Staff Demo',
+    };
+
+    for (const length of [200, 201, 255]) {
+      const title = 'A'.repeat(length);
+      expect(
+        BookingShowtimeSummarySchema.safeParse({
+          ...SAMPLE_SHOWTIME_SUMMARY,
+          movieTitle: title,
+        }).success,
+      ).toBe(true);
+      expect(
+        CheckInTicketResponseSchema.safeParse({
+          ...baseCheckIn,
+          movieTitle: title,
+        }).success,
+      ).toBe(true);
+    }
+
+    const tooLongTitle = 'A'.repeat(256);
+    expect(
+      BookingShowtimeSummarySchema.safeParse({
+        ...SAMPLE_SHOWTIME_SUMMARY,
+        movieTitle: tooLongTitle,
+      }).success,
+    ).toBe(false);
+    expect(
+      CheckInTicketResponseSchema.safeParse({
+        ...baseCheckIn,
+        movieTitle: tooLongTitle,
+      }).success,
+    ).toBe(false);
+  });
 });

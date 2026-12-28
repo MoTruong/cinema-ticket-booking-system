@@ -181,11 +181,14 @@ export const BookingCodeSchema = z
     example: 'CNM-8X4K2P9Q',
   });
 
-export const UrlSchema = z.url().max(500).openapi({
-  format: 'uri',
-  description: 'Absolute HTTP/HTTPS URL',
-  example: 'https://cdn.example.com/posters/movie.jpg',
-});
+export const UrlSchema = z
+  .url({ protocol: /^https?$/ })
+  .max(500)
+  .openapi({
+    format: 'uri',
+    description: 'Absolute HTTP/HTTPS URL',
+    example: 'https://cdn.example.com/posters/movie.jpg',
+  });
 
 export const BooleanQuerySchema = z.stringbool().openapi({
   type: 'boolean',

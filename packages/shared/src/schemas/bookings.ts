@@ -90,7 +90,7 @@ export const BookingShowtimeSummarySchema = z
   .object({
     id: UuidSchema,
     movieId: UuidSchema,
-    movieTitle: z.string().min(1).max(200).openapi({ example: 'Hanh Trinh Ngan Ha' }),
+    movieTitle: z.string().min(1).max(255).openapi({ example: 'Hanh Trinh Ngan Ha' }),
     cinemaId: UuidSchema,
     cinemaName: z.string().min(1).max(150).openapi({ example: 'AURA Lang Dai Hoc' }),
     screenId: UuidSchema,
@@ -228,7 +228,7 @@ export const CheckInTicketResponseSchema = z
     seatCode: z.string().min(1).max(10).openapi({ example: 'E5' }),
     seatType: SeatTypeSchema,
     customerName: z.string().min(1).max(150).openapi({ example: 'Nguyen Van A' }),
-    movieTitle: z.string().min(1).max(200).openapi({ example: 'Hanh Trinh Ngan Ha' }),
+    movieTitle: z.string().min(1).max(255).openapi({ example: 'Hanh Trinh Ngan Ha' }),
     cinemaName: z.string().min(1).max(150).openapi({ example: 'AURA Lang Dai Hoc' }),
     screenName: z.string().min(1).max(100).openapi({ example: 'Phong 01' }),
     startsAt: IsoDateTimeSchema,

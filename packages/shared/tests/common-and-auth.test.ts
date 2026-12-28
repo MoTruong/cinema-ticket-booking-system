@@ -16,6 +16,7 @@ import {
   RegisterRequestSchema,
   UpdateAdminUserRequestSchema,
   UpdateProfileRequestSchema,
+  UrlSchema,
   UuidSchema,
   VndAmountSchema,
 } from '../src/index.js';
@@ -341,5 +342,15 @@ describe('Common primitives and Auth schemas', () => {
     expect(UpdateAdminUserRequestSchema.safeParse({ cinemaId: CINEMA_UUID }).success).toBe(true);
     expect(UpdateAdminUserRequestSchema.safeParse({ isEmailVerified: true }).success).toBe(true);
     expect(UpdateAdminUserRequestSchema.safeParse({ isEmailVerified: false }).success).toBe(true);
+  });
+
+  it('validates UrlSchema for HTTP/HTTPS only and rejects unsafe protocols', () => {
+    expect(UrlSchema.safeParse('http://localhost:5173/posters/movie.jpg').success).toBe(true);
+    expect(UrlSchema.safeParse('https://cdn.example.com/posters/movie.jpg').success).toBe(true);
+    expect(UrlSchema.safeParse('javascript:alert(1)').success).toBe(false);
+    expect(UrlSchema.safeParse('data:text/html,<script>alert(1)</script>').success).toBe(false);
+    expect(UrlSchema.safeParse('ftp://example.com/poster.jpg').success).toBe(false);
+    expect(UrlSchema.safeParse('not-a-valid-url').success).toBe(false);
+    expect(UrlSchema.safeParse('/relative/path.jpg').success).toBe(false);
   });
 });
