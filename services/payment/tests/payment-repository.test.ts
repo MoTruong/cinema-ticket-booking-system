@@ -1,6 +1,6 @@
 import type { Knex } from 'knex';
 import { describe, expect, it } from 'vitest';
-import { PaymentRepository } from '../src/payments/repository.js';
+import { hashCheckoutToken, PaymentRepository } from '../src/payments/repository.js';
 import type { PaymentRow } from '../src/payments/types.js';
 
 interface DeliveryRecord {
@@ -238,6 +238,57 @@ describe('PaymentRepository.create expiresAt clamping', () => {
     );
     expect(retryUtc.kind).toBe('existing');
   });
+
+  it('returns existing or conflict for idempotent create retries even after expiresAt has passed', async () => {
+    const { db, payments } = createInMemoryPaymentDb();
+    const repo = new PaymentRepository(db, secret);
+    const requested = '2026-12-28T10:05:00.000Z';
+
+    const created = await repo.create(
+      { ...baseInput, expiresAt: requested },
+      'idem-past-retry-001',
+      'req-1',
+      900,
+      fixedNow,
+    );
+    expect(created.kind).toBe('created');
+    if (created.kind !== 'created') {
+      throw new Error('Expected created payment');
+    }
+
+    const afterExpiry = new Date('2026-12-28T10:06:00.000Z');
+    const idempotentRetry = await repo.create(
+      { ...baseInput, expiresAt: requested },
+      'idem-past-retry-001',
+      'req-2',
+      900,
+      afterExpiry,
+    );
+    expect(idempotentRetry).toEqual({
+      kind: 'existing',
+      payment: created.payment,
+      checkoutToken: created.checkoutToken,
+    });
+
+    const conflictRetry = await repo.create(
+      { ...baseInput, amount: 220000, expiresAt: requested },
+      'idem-past-retry-001',
+      'req-3',
+      900,
+      afterExpiry,
+    );
+    expect(conflictRetry).toEqual({ kind: 'conflict' });
+
+    const freshPast = await repo.create(
+      { ...baseInput, expiresAt: requested },
+      'idem-past-fresh-001',
+      'req-4',
+      900,
+      afterExpiry,
+    );
+    expect(freshPast).toEqual({ kind: 'invalid_expires_at' });
+    expect(payments).toHaveLength(1);
+  });
 });
 
 describe('PaymentRepository.refund', () => {
@@ -388,5 +439,43 @@ describe('PaymentRepository.refund', () => {
     if (failedRes.kind === 'invalid_state') {
       expect(failedRes.payment.status).toBe('failed');
     }
+  });
+
+  it('uses configured initialWebhookRetryGraceMs on checkout and refund outbox inserts', async () => {
+    const repoGraceMs = 20_000;
+    const token = 'a'.repeat(43);
+    const pendingRow = makeRow({
+      id: '44444444-4444-4444-8444-444444444444',
+      status: 'pending',
+      paid_at: null,
+      completed_at: null,
+      checkout_token_hash: hashCheckoutToken(token),
+    });
+    const { db, deliveries } = createInMemoryPaymentDb([pendingRow]);
+    const repo = new PaymentRepository(db, secret, { initialWebhookRetryGraceMs: repoGraceMs });
+
+    const checkoutRes = await repo.checkout(pendingRow.id, token, 'SUCCESS', 'req-co', webhookUrl);
+    expect(checkoutRes.kind).toBe('updated');
+    if (checkoutRes.kind !== 'updated') {
+      throw new Error('Expected checkout update');
+    }
+    expect(deliveries[0]?.next_retry_at?.getTime()).toBe(
+      checkoutRes.payment.completed_at!.getTime() + repoGraceMs,
+    );
+
+    const refundRes = await repo.refund(
+      pendingRow.id,
+      'refund-grace-001',
+      'req-rf',
+      webhookUrl,
+      'Customer cancelled',
+    );
+    expect(refundRes.kind).toBe('refunded');
+    if (refundRes.kind !== 'refunded') {
+      throw new Error('Expected refund update');
+    }
+    expect(deliveries[1]?.next_retry_at?.getTime()).toBe(
+      refundRes.payment.refunded_at!.getTime() + repoGraceMs,
+    );
   });
 });

@@ -1,7 +1,11 @@
 import { createHmac } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { createLogger } from '../src/logger.js';
-import { WebhookDispatcher } from '../src/webhooks/dispatcher.js';
+import {
+  computeWebhookPendingGraceMs,
+  computeWebhookRetryLeaseMs,
+  WebhookDispatcher,
+} from '../src/webhooks/dispatcher.js';
 
 function fakeDatabase(
   delivery: Record<string, unknown>,
@@ -215,6 +219,39 @@ describe('WebhookDispatcher', () => {
     expect(capUpdates[0]?.next_retry_at).toEqual(new Date(fixedNowSec * 1000 + 25_000));
   });
 
+  it('anchors next_retry_at to post-attempt clock so slow timeouts do not shorten backoff', async () => {
+    let currentNowSec = 1_797_000_000;
+    const { database, updates } = fakeDatabase({
+      id: 'delivery-timeout-backoff',
+      event_id: eventId,
+      target_url: 'http://api:3000/api/v1/internal/webhooks/payment',
+      payload,
+      status: 'pending',
+      attempt_count: 0,
+    });
+    const fetchImpl = vi.fn(async () => {
+      // Simulate PAYMENT_WEBHOOK_TIMEOUT_MS=15000 elapsing before timeout failure.
+      currentNowSec += 15;
+      throw new DOMException('Timed out', 'TimeoutError');
+    });
+    const dispatcher = new WebhookDispatcher({
+      database,
+      secret,
+      timeoutMs: 15_000,
+      logger: createLogger({ level: 'silent' }),
+      fetchImpl: fetchImpl as typeof fetch,
+      now: () => currentNowSec,
+    });
+
+    await expect(dispatcher.dispatch('delivery-timeout-backoff', 'req-timeout')).resolves.toBe(
+      false,
+    );
+    const [, init] = fetchImpl.mock.calls[0]!;
+    expect((init?.headers as Record<string, string>)['X-Webhook-Timestamp']).toBe('1797000000');
+    expect(updates[0]).toMatchObject({ status: 'failed', last_error: 'timeout' });
+    expect(updates[0]?.next_retry_at).toEqual(new Date((1_797_000_000 + 15) * 1000 + 5_000));
+  });
+
   it('sets next_retry_at to null for non-retryable 4xx responses and when maxAttempts is exhausted', async () => {
     const fixedNowSec = 1_797_000_000;
     for (const status of [400, 401, 404]) {
@@ -293,9 +330,94 @@ describe('WebhookDispatcher', () => {
       new Date(fixedNow.getTime() - 10_000).toISOString(),
       5,
       10,
-      new Date(fixedNow.getTime() + 15_000).toISOString(),
+      new Date(fixedNow.getTime() + computeWebhookRetryLeaseMs(3000, 10, 5)).toISOString(),
     ]);
     expect(fetchImpl).toHaveBeenCalledOnce();
     expect(updates[0]).toMatchObject({ status: 'delivered', next_retry_at: null });
+  });
+
+  it('scales default pendingGraceMs and leaseMs from timeoutMs, batchSize, and concurrency', async () => {
+    expect(computeWebhookPendingGraceMs(3_000)).toBe(10_000);
+    expect(computeWebhookPendingGraceMs(15_000)).toBe(20_000);
+    expect(computeWebhookRetryLeaseMs(15_000, 10, 5)).toBe(45_000);
+    expect(computeWebhookRetryLeaseMs(15_000, 10, 1)).toBe(165_000);
+
+    const fixedNow = new Date('2026-12-28T12:00:00.000Z');
+    const { database, rawCalls } = fakeDatabase({
+      id: 'delivery-due-1',
+      event_id: eventId,
+      target_url: 'http://api:3000/api/v1/internal/webhooks/payment',
+      payload,
+      status: 'pending',
+      attempt_count: 0,
+    });
+    const dispatcher = new WebhookDispatcher({
+      database,
+      secret,
+      timeoutMs: 15_000,
+      logger: createLogger({ level: 'silent' }),
+      fetchImpl: vi.fn(),
+    });
+
+    const summary = await dispatcher.retryDueDeliveries({ now: fixedNow });
+    expect(summary).toEqual({ claimed: 0, delivered: 0, failed: 0 });
+    expect(rawCalls[0]?.values).toEqual([
+      fixedNow.toISOString(),
+      new Date(fixedNow.getTime() - 20_000).toISOString(),
+      5,
+      10,
+      new Date(fixedNow.getTime() + 45_000).toISOString(),
+    ]);
+  });
+
+  it('dispatches claimed retries with bounded concurrency', async () => {
+    const claimedIds = ['d1', 'd2', 'd3', 'd4', 'd5', 'd6'];
+    const { database } = fakeDatabase(
+      {
+        id: 'delivery-batch',
+        event_id: eventId,
+        target_url: 'http://api:3000/api/v1/internal/webhooks/payment',
+        payload,
+        status: 'failed',
+        attempt_count: 1,
+      },
+      () => ({ rows: claimedIds.map((id) => ({ id })) }),
+    );
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const gates: Array<() => void> = [];
+    const fetchImpl = vi.fn(() => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      return new Promise<Response>((resolve) => {
+        gates.push(() => {
+          inFlight -= 1;
+          resolve({ ok: true, status: 204 } as Response);
+        });
+      });
+    });
+
+    const dispatcher = new WebhookDispatcher({
+      database,
+      secret,
+      timeoutMs: 3000,
+      logger: createLogger({ level: 'silent' }),
+      fetchImpl: fetchImpl as typeof fetch,
+    });
+
+    const runPromise = dispatcher.retryDueDeliveries({ concurrency: 2, batchSize: 10 });
+    for (let wave = 0; wave < 3; wave += 1) {
+      for (let tick = 0; tick < 10 && gates.length < 2; tick += 1) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+      expect(gates).toHaveLength(2);
+      expect(inFlight).toBe(2);
+      gates.splice(0, 2).forEach((release) => release());
+    }
+
+    const summary = await runPromise;
+    expect(summary).toEqual({ claimed: 6, delivered: 6, failed: 0 });
+    expect(fetchImpl).toHaveBeenCalledTimes(6);
+    expect(maxInFlight).toBe(2);
   });
 });

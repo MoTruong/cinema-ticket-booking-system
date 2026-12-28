@@ -7,7 +7,7 @@ import { createDbClient } from './db/client.js';
 import { createLogger } from './logger.js';
 import { startPaymentExpirationSweeper } from './payments/expiration-sweeper.js';
 import { PaymentRepository } from './payments/repository.js';
-import { WebhookDispatcher } from './webhooks/dispatcher.js';
+import { computeWebhookPendingGraceMs, WebhookDispatcher } from './webhooks/dispatcher.js';
 import { startWebhookRetrySweeper } from './webhooks/retry-sweeper.js';
 
 export interface StartedPaymentServer {
@@ -24,7 +24,9 @@ export async function startServer(
 
   try {
     await database.raw('select 1');
-    const repository = new PaymentRepository(database, env.checkoutTokenSecret);
+    const repository = new PaymentRepository(database, env.checkoutTokenSecret, {
+      initialWebhookRetryGraceMs: computeWebhookPendingGraceMs(env.webhookTimeoutMs),
+    });
     const dispatcher = new WebhookDispatcher({
       database,
       logger,

@@ -365,22 +365,48 @@ describe('payment HTTP lifecycle', () => {
   });
 
   it.each([
-    ['past timestamp', new Date(Date.now() - 60_000).toISOString()],
-    ['current timestamp', new Date(Date.now() - 1).toISOString()],
     ['timezone-less ISO string', '2027-12-30T10:00:00'],
     ['non-datetime string', 'tomorrow'],
-  ])('rejects invalid expiresAt (%s) with 400', async (_label, expiresAt) => {
-    const response = await request(buildApp())
+  ])(
+    'rejects malformed expiresAt (%s) with 400 at schema validation',
+    async (_label, expiresAt) => {
+      const createMock = vi.fn();
+      const response = await request(buildApp({ create: createMock }))
+        .post('/payments/sessions')
+        .set('X-API-Key', apiKey)
+        .set('Idempotency-Key', 'create-payment-bad-expires')
+        .send({ ...validCreate, expiresAt });
+      expect(response.status).toBe(400);
+      expect(response.body.error.code).toBe('VALIDATION_ERROR');
+      expect(createMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it('forwards past ISO expiresAt to repository.create so idempotent retries still succeed with 200', async () => {
+    const pastIso = new Date(Date.now() - 60_000).toISOString();
+    const createMock = vi.fn().mockResolvedValue({
+      kind: 'existing',
+      payment: { ...payment, expires_at: new Date(pastIso) },
+      checkoutToken: 'a'.repeat(43),
+    });
+    const response = await request(buildApp({ create: createMock }))
       .post('/payments/sessions')
       .set('X-API-Key', apiKey)
-      .set('Idempotency-Key', 'create-payment-bad-expires')
-      .send({ ...validCreate, expiresAt });
-    expect(response.status).toBe(400);
-    expect(response.body.error.code).toBe('VALIDATION_ERROR');
+      .set('Idempotency-Key', 'create-payment-past-idem')
+      .send({ ...validCreate, expiresAt: pastIso });
+    expect(response.status).toBe(200);
+    expect(response.body.paymentId).toBe(payment.id);
+    expect(response.body.checkoutToken).toBe('a'.repeat(43));
+    expect(createMock).toHaveBeenCalledWith(
+      { ...validCreate, expiresAt: pastIso },
+      'create-payment-past-idem',
+      expect.any(String),
+      900,
+    );
   });
 
   it('maps repository invalid_expires_at result to 400 VALIDATION_ERROR', async () => {
-    const futureUtc = new Date(Date.now() + 60_000).toISOString();
+    const pastIso = new Date(Date.now() - 60_000).toISOString();
     const app = buildApp({
       create: vi.fn().mockResolvedValue({ kind: 'invalid_expires_at' }),
     });
@@ -388,7 +414,7 @@ describe('payment HTTP lifecycle', () => {
       .post('/payments/sessions')
       .set('X-API-Key', apiKey)
       .set('Idempotency-Key', 'create-payment-repo-bad-exp')
-      .send({ ...validCreate, expiresAt: futureUtc });
+      .send({ ...validCreate, expiresAt: pastIso });
     expect(response.status).toBe(400);
     expect(response.body.error.code).toBe('VALIDATION_ERROR');
   });

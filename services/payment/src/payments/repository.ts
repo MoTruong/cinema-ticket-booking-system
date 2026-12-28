@@ -49,11 +49,21 @@ export type RefundResult =
   | { kind: 'idempotency_conflict' }
   | { kind: 'not_found' };
 
+export interface PaymentRepositoryOptions {
+  initialWebhookRetryGraceMs?: number;
+}
+
 export class PaymentRepository {
+  private readonly initialWebhookRetryGraceMs: number;
+
   constructor(
     private readonly db: Knex,
     private readonly checkoutSecret: string,
-  ) {}
+    options: PaymentRepositoryOptions = {},
+  ) {
+    this.initialWebhookRetryGraceMs =
+      options.initialWebhookRetryGraceMs ?? INITIAL_WEBHOOK_RETRY_GRACE_MS;
+  }
 
   private tokenFor(paymentId: string, idempotencyKey: string): string {
     return createHmac('sha256', this.checkoutSecret)
@@ -81,17 +91,12 @@ export class PaymentRepository {
     ttlSeconds: number,
     now?: Date,
   ): Promise<CreatePaymentResult> {
-    const nowMs = (now ?? new Date()).getTime();
-    const maxExpiresAtMs = nowMs + ttlSeconds * 1000;
-    let effectiveExpiresAt: Date;
+    let requestedExpiresAtMs: number | undefined;
     if (input.expiresAt !== undefined) {
-      const requestedMs = Date.parse(input.expiresAt);
-      if (!Number.isFinite(requestedMs) || requestedMs <= nowMs) {
+      requestedExpiresAtMs = Date.parse(input.expiresAt);
+      if (!Number.isFinite(requestedExpiresAtMs)) {
         return { kind: 'invalid_expires_at' };
       }
-      effectiveExpiresAt = new Date(Math.min(maxExpiresAtMs, requestedMs));
-    } else {
-      effectiveExpiresAt = new Date(maxExpiresAtMs);
     }
 
     const fingerprint = requestFingerprint(input);
@@ -107,6 +112,18 @@ export class PaymentRepository {
               checkoutToken: this.tokenFor(existing.id, idempotencyKey),
             }
           : { kind: 'conflict' };
+      }
+
+      const nowMs = (now ?? new Date()).getTime();
+      const maxExpiresAtMs = nowMs + ttlSeconds * 1000;
+      let effectiveExpiresAt: Date;
+      if (requestedExpiresAtMs !== undefined) {
+        if (requestedExpiresAtMs <= nowMs) {
+          return { kind: 'invalid_expires_at' };
+        }
+        effectiveExpiresAt = new Date(Math.min(maxExpiresAtMs, requestedExpiresAtMs));
+      } else {
+        effectiveExpiresAt = new Date(maxExpiresAtMs);
       }
 
       const paymentId = randomUUID();
@@ -270,7 +287,7 @@ export class PaymentRepository {
             target_url: targetUrl,
             payload,
             status: 'pending',
-            next_retry_at: new Date(completedAt.getTime() + INITIAL_WEBHOOK_RETRY_GRACE_MS),
+            next_retry_at: new Date(completedAt.getTime() + this.initialWebhookRetryGraceMs),
           })
           .returning(['id']);
         return { kind: 'updated', payment: updated, deliveryId: delivery!.id as string };
@@ -375,7 +392,7 @@ export class PaymentRepository {
             target_url: targetUrl,
             payload,
             status: 'pending',
-            next_retry_at: new Date(refundedAt.getTime() + INITIAL_WEBHOOK_RETRY_GRACE_MS),
+            next_retry_at: new Date(refundedAt.getTime() + this.initialWebhookRetryGraceMs),
           })
           .returning(['id']);
         return { kind: 'refunded', payment: updated, deliveryId: delivery!.id as string };

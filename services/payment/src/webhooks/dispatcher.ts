@@ -5,8 +5,28 @@ import { signWebhook, WEBHOOK_HEADERS } from '../security/hmac.js';
 export const DEFAULT_WEBHOOK_MAX_ATTEMPTS = 5;
 export const DEFAULT_WEBHOOK_RETRY_BASE_DELAY_MS = 5_000;
 export const DEFAULT_WEBHOOK_RETRY_MAX_DELAY_MS = 60_000;
-export const DEFAULT_WEBHOOK_RETRY_BATCH_SIZE = 25;
+export const DEFAULT_WEBHOOK_RETRY_BATCH_SIZE = 10;
+export const DEFAULT_WEBHOOK_RETRY_CONCURRENCY = 5;
 export const DEFAULT_WEBHOOK_PENDING_GRACE_MS = 10_000;
+export const WEBHOOK_PENDING_GRACE_BUFFER_MS = 5_000;
+export const WEBHOOK_LEASE_BUFFER_MS = 15_000;
+
+/** Compute initial pending grace window before the sweeper considers a delivery stalled. */
+export function computeWebhookPendingGraceMs(timeoutMs: number): number {
+  return Math.max(timeoutMs + WEBHOOK_PENDING_GRACE_BUFFER_MS, DEFAULT_WEBHOOK_PENDING_GRACE_MS);
+}
+
+/** Compute sweeper claim lease duration covering bounded-concurrency waves for one batch. */
+export function computeWebhookRetryLeaseMs(
+  timeoutMs: number,
+  batchSize: number,
+  concurrency = DEFAULT_WEBHOOK_RETRY_CONCURRENCY,
+): number {
+  const safeConcurrency = Math.max(1, Math.floor(concurrency));
+  const safeBatchSize = Math.max(1, Math.floor(batchSize));
+  const waves = Math.ceil(safeBatchSize / safeConcurrency);
+  return Math.max(timeoutMs * waves + WEBHOOK_LEASE_BUFFER_MS, WEBHOOK_LEASE_BUFFER_MS);
+}
 
 interface DeliveryRow {
   id: string;
@@ -34,6 +54,7 @@ export interface WebhookRetryBatchOptions {
   batchSize?: number;
   leaseMs?: number;
   pendingGraceMs?: number;
+  concurrency?: number;
 }
 
 export interface WebhookRetryBatchResult {
@@ -164,7 +185,7 @@ export class WebhookDispatcher {
 
     const nextAttemptCount = Number(delivery.attempt_count ?? 0) + 1;
     const nextRetryAt = isRetryableWebhookFailure(failure, responseStatus)
-      ? this.computeNextRetryAt(nextAttemptCount, timestamp)
+      ? this.computeNextRetryAt(nextAttemptCount, this.now())
       : null;
 
     try {
@@ -209,8 +230,14 @@ export class WebhookDispatcher {
   ): Promise<WebhookRetryBatchResult> {
     const nowDate = options.now ?? new Date(this.now() * 1000);
     const batchSize = options.batchSize ?? DEFAULT_WEBHOOK_RETRY_BATCH_SIZE;
-    const leaseMs = options.leaseMs ?? Math.max(this.options.timeoutMs * 2, 15_000);
-    const pendingGraceMs = options.pendingGraceMs ?? DEFAULT_WEBHOOK_PENDING_GRACE_MS;
+    const concurrency = Math.max(
+      1,
+      Math.floor(options.concurrency ?? DEFAULT_WEBHOOK_RETRY_CONCURRENCY),
+    );
+    const leaseMs =
+      options.leaseMs ?? computeWebhookRetryLeaseMs(this.options.timeoutMs, batchSize, concurrency);
+    const pendingGraceMs =
+      options.pendingGraceMs ?? computeWebhookPendingGraceMs(this.options.timeoutMs);
 
     const nowIso = nowDate.toISOString();
     const stalePendingBeforeIso = new Date(nowDate.getTime() - pendingGraceMs).toISOString();
@@ -246,14 +273,21 @@ export class WebhookDispatcher {
 
     let delivered = 0;
     let failed = 0;
-    for (const id of ids) {
-      const ok = await this.dispatch(id, `webhook-retry-${id}`);
-      if (ok) {
-        delivered += 1;
-      } else {
-        failed += 1;
+    let nextIndex = 0;
+    const workerCount = Math.min(concurrency, ids.length);
+    const workers = Array.from({ length: workerCount }, async () => {
+      while (nextIndex < ids.length) {
+        const id = ids[nextIndex]!;
+        nextIndex += 1;
+        const ok = await this.dispatch(id, `webhook-retry-${id}`);
+        if (ok) {
+          delivered += 1;
+        } else {
+          failed += 1;
+        }
       }
-    }
+    });
+    await Promise.all(workers);
 
     return { claimed: ids.length, delivered, failed };
   }

@@ -69,15 +69,6 @@ export function createPaymentRouter(options: PaymentRoutesOptions): Router {
         validationError(res);
         return;
       }
-      if (parsed.data.expiresAt !== undefined) {
-        const requestedMs = Date.parse(parsed.data.expiresAt);
-        if (!Number.isFinite(requestedMs) || requestedMs <= Date.now()) {
-          res.status(400).json({
-            error: { code: 'VALIDATION_ERROR', message: 'expiresAt must be in the future' },
-          });
-          return;
-        }
-      }
       const result = await options.repository.create(
         parsed.data,
         idempotencyKey,
