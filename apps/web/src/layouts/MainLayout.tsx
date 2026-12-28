@@ -6,6 +6,7 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Sheet } from '@/components/ui/sheet';
 import { useAuth } from '@/contexts/auth-context';
 import { cn } from '@/lib/utils';
+import { SiteFooter } from './SiteFooter';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Trang chủ', end: true },
@@ -175,6 +176,8 @@ export function MainLayout() {
       >
         <Outlet />
       </main>
+
+      <SiteFooter />
 
       <AuthModal />
     </div>
