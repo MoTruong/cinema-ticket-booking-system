@@ -26,9 +26,10 @@ function singleHeader(req: Request, name: string): string | undefined {
 
 function checkoutToken(req: Request): string | undefined {
   const authorization = singleHeader(req, 'authorization');
-  if (!authorization?.startsWith('Bearer ')) return undefined;
-  const token = authorization.slice(7);
-  if (!CHECKOUT_TOKEN_PATTERN.test(token)) return undefined;
+  if (!authorization) return undefined;
+  const match = /^Bearer +([A-Za-z0-9_-]{43})$/i.exec(authorization);
+  const token = match?.[1];
+  if (!token || !CHECKOUT_TOKEN_PATTERN.test(token)) return undefined;
   return token;
 }
 

@@ -6,12 +6,13 @@ webhook to Core API. It does not process real money or collect card data.
 
 ## HTTP contract
 
-| Method | Endpoint                          | Authentication                 | Purpose                                      |
-| ------ | --------------------------------- | ------------------------------ | -------------------------------------------- |
-| `GET`  | `/health`                         | Public                         | PostgreSQL health probe                      |
-| `POST` | `/payments/sessions`              | `X-API-Key`, `Idempotency-Key` | Create an idempotent `PENDING` session       |
-| `GET`  | `/payments/sessions/:id`          | `X-API-Key`                    | Read a session from Core API                 |
-| `POST` | `/payments/sessions/:id/checkout` | Per-session Bearer capability  | Simulate `SUCCESS`, `FAILED`, or `CANCELLED` |
+| Method | Endpoint                          | Authentication                 | Purpose                                                                                               |
+| ------ | --------------------------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| `GET`  | `/health`                         | Public                         | PostgreSQL health probe (`Cache-Control: no-store`)                                                   |
+| `POST` | `/payments/sessions`              | `X-API-Key`, `Idempotency-Key` | Create an idempotent `PENDING` session (clamping optional `expiresAt` to `min(now + ttl, expiresAt)`) |
+| `GET`  | `/payments/sessions/:id`          | `X-API-Key`                    | Read a session from Core API                                                                          |
+| `POST` | `/payments/sessions/:id/checkout` | Per-session Bearer capability  | Simulate `SUCCESS`, `FAILED`, or `CANCELLED`                                                          |
+| `POST` | `/payments/sessions/:id/refund`   | `X-API-Key`, `Idempotency-Key` | Refund a `SUCCESS` session to `REFUNDED` and emit `payment.refunded`                                  |
 
 The trusted Core API supplies the immutable booking UUID, booking code, integer VND amount, and
 currency. The SPA calls `/checkout` directly with the per-session bearer capability. Payment Service
@@ -27,7 +28,7 @@ reusing the key with different booking/payment data returns `409`.
 ## State and persistence
 
 ```text
-PENDING -> SUCCESS
+PENDING -> SUCCESS -> REFUNDED
 PENDING -> FAILED
 PENDING -> CANCELLED
 PENDING -> EXPIRED
@@ -80,9 +81,11 @@ as those exact bytes:
 
 Signing bytes are the UTF-8 prefix `v1.<timestamp>.<eventId>.` followed immediately by the exact raw
 body. HTTP calls use `AbortSignal.timeout` and default to 3 seconds. Success marks the outbox record
-`delivered`; timeout, network error, or non-2xx response marks it `failed`. S2-08 performs one
-attempt and does not run an automatic retry worker. Any future retry must reuse the stored event ID
-and payload rather than creating a new logical event.
+`delivered`; transient failures (`timeout`, `network`, `408`, `429`, `5xx`) mark it `failed` and
+schedule `next_retry_at` with bounded exponential backoff up to `PAYMENT_WEBHOOK_MAX_ATTEMPTS`
+(default `5`). The background retry sweeper (`startWebhookRetrySweeper`) consumes due outbox records
+using `FOR UPDATE SKIP LOCKED` and reuses the stored `eventId` and payload; idempotent retries on
+`checkout` and `refund` also re-dispatch undelivered webhooks.
 
 The Core API webhook receiver is implemented at `POST /api/v1/internal/webhooks/payment`
 (`services/api/src/routes/webhooks.ts`). It captures exact raw bytes, validates the ±5 minute
@@ -131,21 +134,23 @@ sequenceDiagram
 
 ## Configuration
 
-| Variable                          | Purpose                                                          | Default                        |
-| --------------------------------- | ---------------------------------------------------------------- | ------------------------------ |
-| `PAYMENT_DATABASE_URL`            | Runtime `cinema_payment` connection                              | Required                       |
-| `PAYMENT_TEST_DATABASE_URL`       | Isolated real PostgreSQL integration database                    | Required for integration tests |
-| `INTERNAL_API_KEY`                | Core-to-Payment credential, at least 16 visible ASCII characters | Required                       |
-| `PAYMENT_WEBHOOK_SECRET`          | Independent HMAC secret, at least 32 non-padding characters      | Required                       |
-| `PAYMENT_CHECKOUT_TOKEN_SECRET`   | Independent checkout token HMAC secret, at least 32 characters   | Required                       |
-| `PAYMENT_CHECKOUT_ORIGINS`        | Comma-separated allowed SPA origins for browser checkout         | `http://localhost:5173`        |
-| `PAYMENT_CHECKOUT_RATE_LIMIT`     | Checkout requests allowed per client IP per minute               | `20`                           |
-| `API_SERVICE_URL`                 | Fixed Core API base URL                                          | `http://api:3000`              |
-| `PAYMENT_WEBHOOK_MAX_AGE_SECONDS` | Receiver timestamp window                                        | `300`                          |
-| `PAYMENT_WEBHOOK_TIMEOUT_MS`      | Outbound HTTP timeout, max 30 seconds                            | `3000`                         |
-| `PAYMENT_SESSION_TTL_SECONDS`     | Checkout capability lifetime                                     | `900`                          |
-| `PAYMENT_PORT`                    | Listener port                                                    | `3001`                         |
-| `JSON_BODY_LIMIT`                 | Express request limit                                            | `100kb`                        |
+| Variable                                  | Purpose                                                          | Default                        |
+| ----------------------------------------- | ---------------------------------------------------------------- | ------------------------------ |
+| `PAYMENT_DATABASE_URL`                    | Runtime `cinema_payment` connection                              | Required                       |
+| `PAYMENT_TEST_DATABASE_URL`               | Isolated real PostgreSQL integration database                    | Required for integration tests |
+| `INTERNAL_API_KEY`                        | Core-to-Payment credential, at least 16 visible ASCII characters | Required                       |
+| `PAYMENT_WEBHOOK_SECRET`                  | Independent HMAC secret, at least 32 non-padding characters      | Required                       |
+| `PAYMENT_CHECKOUT_TOKEN_SECRET`           | Independent checkout token HMAC secret, at least 32 characters   | Required                       |
+| `PAYMENT_CHECKOUT_ORIGINS`                | Comma-separated allowed SPA origins for browser checkout         | `http://localhost:5173`        |
+| `PAYMENT_CHECKOUT_RATE_LIMIT`             | Checkout requests allowed per client IP per minute               | `20`                           |
+| `API_SERVICE_URL`                         | Fixed Core API base URL                                          | `http://api:3000`              |
+| `PAYMENT_WEBHOOK_MAX_AGE_SECONDS`         | Receiver timestamp window                                        | `300`                          |
+| `PAYMENT_WEBHOOK_TIMEOUT_MS`              | Outbound HTTP timeout, max 30 seconds                            | `3000`                         |
+| `PAYMENT_WEBHOOK_RETRY_SWEEP_INTERVAL_MS` | Background webhook retry sweep interval (ms)                     | `10000`                        |
+| `PAYMENT_WEBHOOK_MAX_ATTEMPTS`            | Maximum webhook delivery attempts (initial + retries)            | `5`                            |
+| `PAYMENT_SESSION_TTL_SECONDS`             | Checkout capability lifetime ceiling                             | `900`                          |
+| `PAYMENT_PORT`                            | Listener port                                                    | `3001`                         |
+| `JSON_BODY_LIMIT`                         | Express request limit                                            | `100kb`                        |
 
 Secrets have no insecure fallback and must be environment-specific. Logs redact recognized secret
 fields, omit request/response bodies and headers, and never include the full HMAC signature.
@@ -167,6 +172,5 @@ isolated PostgreSQL database. With Docker running, `docker compose up --build -d
 migrations before starting the service. Never use `docker compose down -v` when volumes must be
 retained.
 
-Known limitations: no real gateway, refunds, automatic webhook retry worker, or dead-letter queue.
-Persistent outbox state in `webhook_deliveries` prevents loss of the logical event, but delivery is
-not guaranteed until a retry worker is added.
+Known limitations: simulated payment gateway only (does not process real card/wallet charges). Dead-letter
+alerting after exhausting `PAYMENT_WEBHOOK_MAX_ATTEMPTS` retries is logged for operator inspection.

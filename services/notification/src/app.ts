@@ -37,6 +37,7 @@ export function createApp({
   app.use(express.json({ limit: '64kb' }));
 
   app.get('/health', async (_request, response) => {
+    response.setHeader('Cache-Control', 'no-store');
     try {
       await Promise.all([database.raw('select 1'), checkSmtp()]);
       response.status(200).json({ status: 'ok', service: NOTIFICATION_SERVICE_NAME });

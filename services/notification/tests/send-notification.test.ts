@@ -137,6 +137,10 @@ describe('POST /api/v1/notifications/send', () => {
     const sent = sendMail.mock.calls[0]?.[0];
     expect(sent.subject).toContain('CTBS-20261216-ABCD');
     expect(sent.html).toContain('data:image/png;base64,');
+    expect(sent.html).toMatch(/180\.000\s₫/);
+    expect(sent.text).toMatch(/180\.000\s₫/);
+    expect(sent.html).not.toContain('180.000 VND');
+    expect(sent.text).not.toContain('180.000 VND');
     expect(sent.text).toContain('QR-TICKET-001');
   });
 
@@ -354,6 +358,9 @@ describe('POST /api/v1/notifications/send', () => {
 
     const sent = sendMail.mock.calls[0]?.[0];
     expect(sent.html).toContain('19:30 26/12/2026');
+    expect(sent.html).toMatch(/180\.000\s₫/);
+    expect(sent.text).toMatch(/180\.000\s₫/);
+    expect(sent.html).not.toContain('180.000 VND');
     expect(sent.html).toContain('&lt;b&gt;Guest&lt;/b&gt;');
     expect(sent.html).not.toContain('<img src=x');
   });

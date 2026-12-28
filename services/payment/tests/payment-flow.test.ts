@@ -188,6 +188,25 @@ describe('payment HTTP lifecycle', () => {
     expect(dispatcher.dispatch).toHaveBeenCalledWith('delivery-retry-1', 'checkout-retry-1');
   });
 
+  it('accepts case-insensitive Bearer schemes for checkout and hides non-Bearer schemes behind 404', async () => {
+    const app = buildApp();
+    await request(app)
+      .post(`/payments/sessions/${payment.id}/checkout`)
+      .set('Authorization', `bearer ${'a'.repeat(43)}`)
+      .send({ outcome: 'SUCCESS' })
+      .expect(200);
+    await request(app)
+      .post(`/payments/sessions/${payment.id}/checkout`)
+      .set('Authorization', `BEARER ${'a'.repeat(43)}`)
+      .send({ outcome: 'SUCCESS' })
+      .expect(200);
+    await request(app)
+      .post(`/payments/sessions/${payment.id}/checkout`)
+      .set('Authorization', `Basic ${'a'.repeat(43)}`)
+      .send({ outcome: 'SUCCESS' })
+      .expect(404);
+  });
+
   it('hides a wrong checkout token behind 404', async () => {
     const app = buildApp({ checkout: vi.fn().mockResolvedValue({ kind: 'not_found' }) });
     const response = await request(app)

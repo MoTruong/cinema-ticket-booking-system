@@ -6,7 +6,7 @@ for the cinema SOA. Core API owns the business workflows and signs service token
 verifies those tokens with a public key and owns its PostgreSQL database. See
 [database setup](src/db/README.md) for its existing tables and migrations.
 
-`GET /health` is public. It returns HTTP 200 with
+`GET /health` is public (`Cache-Control: no-store`). It returns HTTP 200 with
 `{"status":"ok","service":"@ctbs/notification"}` when PostgreSQL and the configured email transport
 (SMTP or Mailtrap Sandbox) are reachable and HTTP 503 with `status: "unavailable"` otherwise. It
 does not send an email.
@@ -107,11 +107,11 @@ Mounted in `src/app.ts` behind `requireServiceToken(verifyServiceToken, 'notific
 
 - **Validation**: `sendNotificationBodySchema` (strict Zod schema) supporting 4 notification types:
   `email_verification`, `password_reset`, `booking_ticket`, and `booking_cancelled`.
-- **Template rendering & QR**: `renderNotificationEmail` escapes HTML fields, formats timestamps in Vietnam local time (`Asia/Ho_Chi_Minh`, `HH:mm DD/MM/YYYY`), renders safe HTTP(S) guest manage links and per-seat QR PNG images (verified up to 8 seats / 8 inline QR PNG images per email matching `MAX_HOLD_SEATS = 8`, capped at 64 KiB for both HTML and text via `MAX_HTML_BYTES` / `MAX_TEXT_BYTES`) generated via `generateQrCode`, and throws `NotificationTemplateError` (`400`) on invalid template inputs or oversized bodies (PR #61).
-- **Persistence & log safety**: When `logStore` (`notification_logs` in `cinema_notification`) is wired, writes a pending log row with `request_id` before sending via the configured email transport (SMTP or Mailtrap Sandbox HTTPS API, PR #54) and updates it to `sent` (with `messageId`) or `failed` (with sanitized error message). Pino logger automatically redacts `guestManageToken` and `guestManageUrl` (including under `payload.*`).
+- **Template rendering & QR**: `renderNotificationEmail` escapes HTML fields, formats timestamps in Vietnam local time (`Asia/Ho_Chi_Minh`, `HH:mm DD/MM/YYYY`), formats VND amounts using `vi-VN` currency (`95.000 ₫`), renders safe HTTP(S) guest manage links and per-seat QR PNG images (verified up to 8 seats / 8 inline QR PNG images per email matching `MAX_HOLD_SEATS = 8`, capped at 64 KiB for both HTML and text via `MAX_HTML_BYTES` / `MAX_TEXT_BYTES` across all 4 templates) generated via `generateQrCode`, and throws `NotificationTemplateError` (`400`) on invalid template inputs or oversized bodies.
+- **Persistence & log safety**: When `logStore` (`notification_logs` in `cinema_notification`) is wired, writes a pending log row with `request_id` (`varchar(128)`) before sending via the configured email transport (SMTP or Mailtrap Sandbox HTTPS API, PR #54) and updates it to `sent` (with `messageId`) or `failed` (with sanitized error message). Pino logger automatically redacts `guestManageToken` and `guestManageUrl` (including under `payload.*`).
 - **Responses**: `200` (`{ notificationId, status: "sent" }`), `400` (`VALIDATION_ERROR`),
   `401` (invalid/missing/expired Ed25519 token), `403` (missing `notification:send` scope),
-  `502` (`NOTIFICATION_DELIVERY_FAILED`).
+  `413` (`PAYLOAD_TOO_LARGE` when JSON body > 64 KiB), `502` (`NOTIFICATION_DELIVERY_FAILED`).
 
 > **OpenAPI sync**: Both `GET /health` and `POST /api/v1/notifications/send` are documented in
 > `services/notification/openapi.yaml` (v0.2.0).

@@ -40,6 +40,7 @@ describe('Notification health and HTTP logging', () => {
       .set('Authorization', 'Bearer private-token-fixture')
       .set('X-Request-Id', 'health-test')
       .expect('X-Request-Id', 'health-test')
+      .expect('Cache-Control', 'no-store')
       .expect(200, { status: 'ok', service: '@ctbs/notification' });
     expect(database.raw).toHaveBeenCalledWith('select 1');
     expect(checkSmtp).toHaveBeenCalledOnce();
@@ -70,6 +71,7 @@ describe('Notification health and HTTP logging', () => {
     });
     await request(app)
       .get('/health')
+      .expect('Cache-Control', 'no-store')
       .expect(503, { status: 'unavailable', service: '@ctbs/notification' });
   });
   it('imports the server without starting listeners or opening dependencies', async () => {

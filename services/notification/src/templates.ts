@@ -84,10 +84,15 @@ function sanitizeSafeUrl(value: unknown): string | null {
   }
 }
 
+const vndFormatter = new Intl.NumberFormat('vi-VN', {
+  style: 'currency',
+  currency: 'VND',
+});
+
 function formatVnd(amount: unknown): string {
   const numeric = asPositiveNumber(amount);
   if (numeric === null) return '';
-  return `${new Intl.NumberFormat('vi-VN').format(Math.round(numeric))} VND`;
+  return vndFormatter.format(Math.round(numeric));
 }
 
 /**
