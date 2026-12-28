@@ -100,8 +100,36 @@ export function CustomerBookingDetailView({
         <BookingStatusBadge status={booking.status} />
       </div>
 
-      <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_280px]">
-        <Card>
+      {/* DOM order = mobile order (QR first for the ticket gate, cancel last); from lg the
+          grid puts the details back on the left without breaking the focus order */}
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px] lg:grid-rows-[auto_1fr] lg:items-start">
+        <Card className="lg:col-start-2">
+          <CardHeader>
+            <CardTitle>Vé điện tử</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {tickets.length === 0 ? (
+              <p className="text-muted-foreground text-sm">
+                Mã QR chỉ hiển thị khi đặt vé đã được xác nhận.
+              </p>
+            ) : (
+              tickets.map((s) => (
+                <div
+                  key={s.seatCode}
+                  className="flex items-center gap-3 rounded-md border bg-white p-3 text-gray-900"
+                >
+                  <TicketQrCode value={s.ticketQrCode!} className="h-20 w-20 shrink-0" />
+                  <div className="min-w-0 text-xs">
+                    <p className="font-semibold">Ghế {s.seatCode}</p>
+                    <p className="font-mono break-all">{s.ticketQrCode}</p>
+                  </div>
+                </div>
+              ))
+            )}
+          </CardContent>
+        </Card>
+
+        <Card className="lg:col-start-1 lg:row-span-2 lg:row-start-1">
           <CardHeader>
             <CardTitle>Thông tin đặt vé</CardTitle>
           </CardHeader>
@@ -165,39 +193,15 @@ export function CustomerBookingDetailView({
           </CardContent>
         </Card>
 
-        <div className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>Vé điện tử</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {tickets.length === 0 ? (
-                <p className="text-muted-foreground text-sm">
-                  Mã QR chỉ hiển thị khi đặt vé đã được xác nhận.
-                </p>
-              ) : (
-                tickets.map((s) => (
-                  <div
-                    key={s.seatCode}
-                    className="flex items-center gap-3 rounded-md border bg-white p-3 text-gray-900"
-                  >
-                    <TicketQrCode value={s.ticketQrCode!} className="h-20 w-20 shrink-0" />
-                    <div className="min-w-0 text-xs">
-                      <p className="font-semibold">Ghế {s.seatCode}</p>
-                      <p className="font-mono break-all">{s.ticketQrCode}</p>
-                    </div>
-                  </div>
-                ))
-              )}
-            </CardContent>
-          </Card>
-
-          {canCancel && (
-            <Button variant="destructive" className="w-full" onClick={() => setConfirmOpen(true)}>
-              Hủy vé
-            </Button>
-          )}
-        </div>
+        {canCancel && (
+          <Button
+            variant="destructive"
+            className="w-full lg:col-start-2"
+            onClick={() => setConfirmOpen(true)}
+          >
+            Hủy vé
+          </Button>
+        )}
       </div>
 
       <Dialog

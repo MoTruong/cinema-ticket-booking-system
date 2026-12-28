@@ -1,4 +1,5 @@
 import { MapPin, Search } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import { Link } from 'react-router';
 import { AgeRatingBadge, MoviePoster } from '@/components/movie/MovieCard';
 import type { CatalogCinema, CatalogMovie, CatalogShowtime } from '@/data/catalog.mock';
@@ -33,6 +34,14 @@ const SLOT_OPTIONS = [['', 'Cả ngày'], ...Object.entries(TIME_SLOT_LABELS)] a
 /** Showtimes of one cinema grouped by date → movie → format, filterable by format and time slot. */
 export function ShowtimesView(props: ShowtimesViewProps) {
   const { cinema } = props;
+  const datesRef = useRef<HTMLDivElement>(null);
+
+  // a date picked from the URL (or F5) may sit off-screen in the scrolled strip
+  useEffect(() => {
+    datesRef.current
+      ?.querySelector('[aria-pressed="true"]')
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [props.date]);
 
   return (
     <div>
@@ -53,14 +62,17 @@ export function ShowtimesView(props: ShowtimesViewProps) {
       </p>
 
       {/* ── Date tabs ── */}
-      <div className="mt-6 flex flex-col items-start gap-2 md:flex-row md:items-center md:gap-4">
+      <div className="mt-6 flex flex-col gap-2 md:flex-row md:items-center md:gap-4">
         <span id="date-label" className="shrink-0 text-lg font-bold text-gray-900 md:w-28">
           Ngày chiếu
         </span>
+        {/* only the strip scrolls; edge-to-edge on mobile so the cut-off last day hints at more.
+            The padding keeps focus rings from being clipped by the scroll box. */}
         <div
+          ref={datesRef}
           role="group"
           aria-labelledby="date-label"
-          className="flex w-full gap-2 md:w-auto md:gap-4"
+          className="-mx-4 flex snap-x scroll-px-4 gap-2 overflow-x-auto px-4 pt-1 pb-2 [scrollbar-width:thin] md:mx-0 md:min-w-0 md:flex-1 md:scroll-px-1 md:gap-4 md:px-1"
         >
           {props.dates.map((d, i) => (
             <button
@@ -69,7 +81,7 @@ export function ShowtimesView(props: ShowtimesViewProps) {
               aria-pressed={d === props.date}
               onClick={() => props.onDateChange(d)}
               className={cn(
-                'focus-visible:ring-ring min-w-0 flex-1 rounded-xl py-2 text-center leading-tight transition-colors focus-visible:ring-2 focus-visible:outline-none md:w-40 md:flex-initial',
+                'focus-visible:ring-ring w-[72px] shrink-0 snap-start rounded-xl py-2 text-center leading-tight transition-colors focus-visible:ring-2 focus-visible:outline-none md:w-28',
                 d === props.date
                   ? 'bg-brand text-white'
                   : 'hover:border-brand border border-purple-200 bg-white/60 text-gray-900',
