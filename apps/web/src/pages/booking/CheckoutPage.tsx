@@ -357,13 +357,15 @@ export function Component() {
       });
     },
     onSuccess: (res) => {
+      const pendingBooking = {
+        bookingCode: res.bookingCode,
+        paymentUrl: res.paymentUrl ?? null,
+        paymentCheckoutToken: res.paymentCheckoutToken ?? null,
+        guestManageToken: res.guestManageToken ?? null,
+      };
+      dispatch({ type: 'SET_PENDING_BOOKING', pendingBooking });
       navigate('../payment', {
-        state: {
-          bookingCode: res.bookingCode,
-          paymentUrl: res.paymentUrl,
-          paymentCheckoutToken: res.paymentCheckoutToken,
-          guestManageToken: res.guestManageToken ?? null,
-        },
+        state: pendingBooking,
       });
     },
   });
