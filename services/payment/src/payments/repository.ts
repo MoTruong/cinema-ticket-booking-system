@@ -36,7 +36,7 @@ export type CreatePaymentResult =
 
 export type CheckoutResult =
   | { kind: 'updated'; payment: PaymentRow; deliveryId: string }
-  | { kind: 'existing'; payment: PaymentRow }
+  | { kind: 'existing'; payment: PaymentRow; pendingDeliveryId?: string }
   | { kind: 'conflict'; payment: PaymentRow }
   | { kind: 'expired'; payment: PaymentRow }
   | { kind: 'booking_already_paid'; payment: PaymentRow }
@@ -220,9 +220,17 @@ export class PaymentRepository {
         }
         if (payment.status !== 'pending') {
           if (payment.status === 'expired') return { kind: 'expired', payment };
-          return payment.status === desired
-            ? { kind: 'existing', payment }
-            : { kind: 'conflict', payment };
+          if (payment.status === desired) {
+            const pendingDeliveryId = await this.findPendingDeliveryId(
+              trx,
+              payment.id,
+              `payment.${desired}`,
+            );
+            return pendingDeliveryId
+              ? { kind: 'existing', payment, pendingDeliveryId }
+              : { kind: 'existing', payment };
+          }
+          return { kind: 'conflict', payment };
         }
 
         const completedAt = new Date();
@@ -262,6 +270,7 @@ export class PaymentRepository {
             target_url: targetUrl,
             payload,
             status: 'pending',
+            next_retry_at: new Date(completedAt.getTime() + INITIAL_WEBHOOK_RETRY_GRACE_MS),
           })
           .returning(['id']);
         return { kind: 'updated', payment: updated, deliveryId: delivery!.id as string };

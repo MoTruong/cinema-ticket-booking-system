@@ -316,4 +316,63 @@ describe('payment lifecycle with PostgreSQL', () => {
       .send({})
       .expect(409);
   });
+
+  it('schedules backoff on webhook failure, retries due deliveries with the same event_id, and re-dispatches on idempotent checkout', async () => {
+    const first = await createPayment('integration-retry-sweeper');
+    webhookFetch.mockResolvedValueOnce({ ok: false, status: 503 });
+
+    const checkoutRes = await request(app)
+      .post(`/payments/sessions/${first.body.paymentId}/checkout`)
+      .set('Authorization', `Bearer ${first.body.checkoutToken}`)
+      .send({ outcome: 'SUCCESS' })
+      .expect(200);
+    expect(checkoutRes.body.webhookDelivered).toBe(false);
+
+    const failedDelivery = await database('webhook_deliveries')
+      .where({ transaction_id: first.body.paymentId })
+      .first();
+    expect(failedDelivery.status).toBe('failed');
+    expect(failedDelivery.attempt_count).toBe(1);
+    expect(failedDelivery.next_retry_at).not.toBeNull();
+
+    const logger = createLogger({ level: 'silent' });
+    const dispatcher = new WebhookDispatcher({
+      database,
+      logger,
+      secret: webhookSecret,
+      timeoutMs: 1000,
+      fetchImpl: webhookFetch,
+    });
+    const summary = await dispatcher.retryDueDeliveries({
+      now: new Date(new Date(failedDelivery.next_retry_at).getTime() + 1000),
+    });
+    expect(summary).toEqual({ claimed: 1, delivered: 1, failed: 0 });
+
+    const retriedDelivery = await database('webhook_deliveries')
+      .where({ id: failedDelivery.id })
+      .first();
+    expect(retriedDelivery.event_id).toBe(failedDelivery.event_id);
+    expect(retriedDelivery.status).toBe('delivered');
+    expect(retriedDelivery.attempt_count).toBe(2);
+    expect(retriedDelivery.next_retry_at).toBeNull();
+
+    const second = await createPayment('integration-retry-checkout-idempotent');
+    webhookFetch.mockResolvedValueOnce({ ok: false, status: 503 });
+    const initialFail = await request(app)
+      .post(`/payments/sessions/${second.body.paymentId}/checkout`)
+      .set('Authorization', `Bearer ${second.body.checkoutToken}`)
+      .send({ outcome: 'FAILED' })
+      .expect(200);
+    expect(initialFail.body.webhookDelivered).toBe(false);
+
+    const retryCheckout = await request(app)
+      .post(`/payments/sessions/${second.body.paymentId}/checkout`)
+      .set('Authorization', `Bearer ${second.body.checkoutToken}`)
+      .send({ outcome: 'FAILED' })
+      .expect(200);
+    expect(retryCheckout.body.webhookDelivered).toBe(true);
+    expect(
+      await database('webhook_deliveries').where({ transaction_id: second.body.paymentId }),
+    ).toHaveLength(1);
+  });
 });

@@ -177,6 +177,11 @@ export function createPaymentRouter(options: PaymentRoutesOptions): Router {
       let webhookDelivered: boolean | undefined;
       if (result.kind === 'updated') {
         webhookDelivered = await options.dispatcher.dispatch(result.deliveryId, String(req.id));
+      } else if (result.kind === 'existing' && result.pendingDeliveryId) {
+        webhookDelivered = await options.dispatcher.dispatch(
+          result.pendingDeliveryId,
+          String(req.id),
+        );
       }
       res.json({
         ...toPaymentDto(result.payment),

@@ -167,6 +167,27 @@ describe('payment HTTP lifecycle', () => {
     expect(dispatcher.dispatch).not.toHaveBeenCalled();
   });
 
+  it('re-dispatches an undelivered webhook on idempotent same-outcome checkout retry', async () => {
+    const repository = {
+      checkout: vi.fn().mockResolvedValue({
+        kind: 'existing',
+        payment: { ...payment, status: 'succeeded' },
+        pendingDeliveryId: 'delivery-retry-1',
+      }),
+    };
+    const app = buildApp(repository);
+    const res = await request(app)
+      .post(`/payments/sessions/${payment.id}/checkout`)
+      .set('Authorization', `Bearer ${'a'.repeat(43)}`)
+      .set('X-Request-ID', 'checkout-retry-1')
+      .send({ outcome: 'SUCCESS' })
+      .expect(200);
+    const dispatcher = (app as unknown as { locals: { paymentDispatcher: WebhookDispatcher } })
+      .locals.paymentDispatcher;
+    expect(res.body.webhookDelivered).toBe(true);
+    expect(dispatcher.dispatch).toHaveBeenCalledWith('delivery-retry-1', 'checkout-retry-1');
+  });
+
   it('hides a wrong checkout token behind 404', async () => {
     const app = buildApp({ checkout: vi.fn().mockResolvedValue({ kind: 'not_found' }) });
     const response = await request(app)
