@@ -1,5 +1,12 @@
 import { CalendarDays, ChevronLeft, ChevronRight, Ticket } from 'lucide-react';
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+} from 'react';
 import { Link } from 'react-router';
 import { AgeRatingBadge, MoviePoster } from '@/components/movie/MovieCard';
 import type { CatalogMovie } from '@/data/catalog.mock';
@@ -38,8 +45,35 @@ function usePrefersReducedMotion(): boolean {
   return reduced;
 }
 
+// shared by the banner and its loading placeholder so both take the same height (no layout shift)
+const BANNER_CLASS =
+  'from-brand-dark to-brand relative overflow-hidden rounded-3xl bg-gradient-to-br text-white shadow-lg';
+const SLIDE_BODY_CLASS =
+  'relative flex flex-col gap-6 px-14 pt-6 pb-12 sm:flex-row sm:items-center md:px-20 md:pt-10 md:pb-14';
+const BANNER_POSTER_CLASS = 'w-32 shrink-0 overflow-hidden rounded-2xl sm:w-44 md:w-52';
+
+function FeaturedCarouselSkeleton() {
+  return (
+    <div role="status" aria-label="Đang tải phim nổi bật" className={BANNER_CLASS}>
+      <div className={cn(SLIDE_BODY_CLASS, 'animate-pulse motion-reduce:animate-none')}>
+        <div className={cn(BANNER_POSTER_CLASS, 'aspect-[2/3] bg-white/20')} />
+        <div className="flex-1 space-y-3">
+          <div className="h-5 w-48 rounded bg-white/20" />
+          <div className="h-9 w-3/4 max-w-md rounded bg-white/25 md:h-12" />
+          <div className="h-6 w-64 max-w-full rounded bg-white/20" />
+          <div className="h-16 max-w-xl rounded bg-white/15 md:h-[4.5rem]" />
+          <div className="flex gap-3 pt-2">
+            <div className="h-10 w-36 rounded-xl bg-white/30" />
+            <div className="h-10 w-40 rounded-xl bg-white/20" />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** Auto-rotating banner of now-showing movies; pauses on hover, keyboard focus, or prefers-reduced-motion. */
-function FeaturedCarousel({ movies }: { movies: CatalogMovie[] }) {
+function FeaturedCarousel({ movies, loading }: { movies: CatalogMovie[]; loading: boolean }) {
   const slides = movies.slice(0, MAX_SLIDES);
   const count = slides.length;
   const [index, setIndex] = useState(0);
@@ -47,23 +81,41 @@ function FeaturedCarousel({ movies }: { movies: CatalogMovie[] }) {
   const [focusPaused, setFocusPaused] = useState(false);
   const reducedMotion = usePrefersReducedMotion();
   const paused = hoverPaused || focusPaused || reducedMotion;
-  const active = count > 0 ? index % count : 0;
+  // index runs -1..count: -1 and count are clones of the last/first slide, so the track keeps
+  // sliding the same way at the ends, then snaps (no transition) to the real slide.
+  const active = count > 0 ? ((index % count) + count) % count : 0;
+  const loop = count > 1;
+  const [animate, setAnimate] = useState(true);
+  const trackRef = useRef<HTMLDivElement>(null);
 
   // keyed on `active` so a manual click restarts the countdown
   useEffect(() => {
     if (paused || count < 2) return;
-    const timer = setTimeout(() => setIndex((active + 1) % count), AUTOPLAY_MS);
+    const timer = setTimeout(() => setIndex((i) => Math.min(count, i + 1)), AUTOPLAY_MS);
     return () => clearTimeout(timer);
   }, [active, paused, count]);
 
-  if (count === 0) return null;
-  const go = (step: number) => setIndex((active + step + count) % count);
+  // after the transition-less snap, force a reflow so turning the transition back on doesn't animate it
+  useLayoutEffect(() => {
+    if (animate) return;
+    trackRef.current?.getBoundingClientRect();
+    setAnimate(true);
+  }, [animate]);
+
+  if (count === 0) return loading ? <FeaturedCarouselSkeleton /> : null;
+  // reduced motion has no transition (so no transitionend to snap on): wrap directly
+  const go = (step: number) =>
+    setIndex((i) =>
+      reducedMotion ? (i + step + count) % count : Math.min(count, Math.max(-1, i + step)),
+    );
+  const track = loop ? [slides[count - 1]!, ...slides, slides[0]!] : slides;
+  const position = index + (loop ? 1 : 0);
 
   return (
     <section
       aria-roledescription="carousel"
       aria-label="Phim nổi bật tại Aura Cinema"
-      className="from-brand-dark to-brand relative overflow-hidden rounded-3xl bg-gradient-to-br text-white shadow-lg"
+      className={BANNER_CLASS}
       onMouseEnter={() => setHoverPaused(true)}
       onMouseLeave={() => setHoverPaused(false)}
       // mouse clicks also focus the buttons; only keyboard focus should stop autoplay
@@ -73,17 +125,29 @@ function FeaturedCarousel({ movies }: { movies: CatalogMovie[] }) {
       }}
     >
       <div
-        className="flex transition-transform duration-700 ease-out motion-reduce:transition-none"
-        style={{ transform: `translateX(-${active * 100}%)` }}
+        ref={trackRef}
+        className={cn(
+          'flex',
+          animate && 'transition-transform duration-700 ease-out motion-reduce:transition-none',
+        )}
+        style={{ transform: `translateX(-${position * 100}%)` }}
+        onTransitionEnd={(e) => {
+          // links inside the slides have their own colour transitions that bubble up here
+          if (e.target !== e.currentTarget) return;
+          if (index === count || index === -1) {
+            setAnimate(false);
+            setIndex(active);
+          }
+        }}
       >
-        {slides.map((movie, i) => (
+        {track.map((movie, t) => (
           <div
-            key={movie.id}
+            key={`${t}-${movie.id}`}
             role="group"
             aria-roledescription="slide"
-            aria-label={`${i + 1} / ${count}: ${movie.title}`}
-            aria-hidden={i !== active}
-            inert={i !== active}
+            aria-label={`${((loop ? t - 1 + count : t) % count) + 1} / ${count}: ${movie.title}`}
+            aria-hidden={t !== position}
+            inert={t !== position}
             className="relative w-full shrink-0"
           >
             {movie.posterUrl && (
@@ -93,8 +157,8 @@ function FeaturedCarousel({ movies }: { movies: CatalogMovie[] }) {
                 className="absolute inset-0 h-full w-full object-cover opacity-20 blur-sm"
               />
             )}
-            <div className="relative flex flex-col gap-6 px-14 pt-6 pb-12 sm:flex-row sm:items-center md:px-20 md:pt-10 md:pb-14">
-              <div className="w-32 shrink-0 overflow-hidden rounded-2xl shadow-xl sm:w-44 md:w-52">
+            <div className={SLIDE_BODY_CLASS}>
+              <div className={cn(BANNER_POSTER_CLASS, 'shadow-xl')}>
                 <MoviePoster movie={movie} />
               </div>
               <div className="space-y-3">
@@ -115,7 +179,7 @@ function FeaturedCarousel({ movies }: { movies: CatalogMovie[] }) {
                 )}
                 <div className="flex flex-wrap gap-3 pt-2">
                   <Link
-                    to="/showtimes"
+                    to={`/movies/${movie.id}`}
                     className="text-brand-dark inline-flex items-center gap-2 rounded-xl bg-white px-5 py-2.5 text-sm font-bold transition-colors hover:bg-purple-100"
                   >
                     <Ticket className="h-4 w-4" aria-hidden />
@@ -195,6 +259,26 @@ const REFLECTION: CSSProperties = {
   WebkitBoxReflect: 'below 8px linear-gradient(transparent 70%, rgba(255, 255, 255, 0.28))',
 };
 
+// poster + 8px gap + 30% reflection + top offset; shared with the loading placeholder
+const STAGE_CLASS =
+  'relative h-[calc(var(--poster-w)*1.95+2rem)] overflow-hidden [--poster-w:clamp(13rem,22vw,22rem)]';
+
+function MovieCoverflowSkeleton() {
+  return (
+    <div role="status" aria-label="Đang tải danh sách phim">
+      <div className="animate-pulse motion-reduce:animate-none">
+        <div className={cn(STAGE_CLASS, 'flex justify-center pt-6')}>
+          <div className="aspect-[2/3] w-[var(--poster-w)] rounded-2xl bg-purple-200/60" />
+        </div>
+        <div className="mx-auto h-7 w-56 max-w-full rounded bg-purple-200/60 md:h-9" />
+        <div className="mx-auto mt-2 h-6 w-48 max-w-full rounded bg-purple-100" />
+      </div>
+      {/* room for the dots row under the cover-flow */}
+      <div className="mt-6 h-2.5" />
+    </div>
+  );
+}
+
 const POSTER_CLASS =
   'absolute top-6 left-1/2 block w-[var(--poster-w)] overflow-hidden rounded-2xl shadow-2xl transition-[transform,opacity] duration-500 ease-out focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none motion-reduce:transition-none';
 
@@ -237,9 +321,8 @@ function MovieCoverflow({ movies }: { movies: CatalogMovie[] }) {
 
   return (
     <div aria-roledescription="carousel" aria-label="Danh sách phim" onKeyDown={onKeyDown}>
-      {/* poster + 8px gap + 30% reflection + top offset */}
       <div
-        className="relative h-[calc(var(--poster-w)*1.95+2rem)] cursor-grab touch-pan-y overflow-hidden select-none [--poster-w:clamp(13rem,22vw,22rem)] active:cursor-grabbing"
+        className={cn(STAGE_CLASS, 'cursor-grab touch-pan-y select-none active:cursor-grabbing')}
         style={{ perspective: 1100, containerType: 'inline-size' }}
         onDragStart={(e) => e.preventDefault()}
         onPointerDown={(e) => {
@@ -361,10 +444,19 @@ interface HomeViewProps {
   nowShowing: CatalogMovie[];
   comingSoon: CatalogMovie[];
   promotions: Promotion[];
+  /** Per-tab "still fetching" flags; placeholders keep the layout steady until data arrives. */
+  loading?: Record<(typeof TABS)[number]['id'], boolean>;
 }
 
+const NOT_LOADING = { now_showing: false, coming_soon: false };
+
 /** Home page: auto-rotating now-showing banner, movie cover-flow, and promotions grid. */
-export function HomeView({ nowShowing, comingSoon, promotions }: HomeViewProps) {
+export function HomeView({
+  nowShowing,
+  comingSoon,
+  promotions,
+  loading = NOT_LOADING,
+}: HomeViewProps) {
   const [tab, setTab] = useState<(typeof TABS)[number]['id']>('now_showing');
   const movies = tab === 'now_showing' ? nowShowing : comingSoon;
 
@@ -380,7 +472,7 @@ export function HomeView({ nowShowing, comingSoon, promotions }: HomeViewProps) 
     <div className="space-y-8 py-6 md:space-y-12">
       <h1 className="sr-only">Aura Cinema — Trang chủ</h1>
       <div className={CONTENT_CLASS}>
-        <FeaturedCarousel movies={nowShowing} />
+        <FeaturedCarousel movies={nowShowing} loading={loading.now_showing} />
       </div>
 
       <section className="space-y-2">
@@ -413,7 +505,9 @@ export function HomeView({ nowShowing, comingSoon, promotions }: HomeViewProps) 
         </div>
 
         <div id="movie-tabpanel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
-          {movies.length === 0 ? (
+          {movies.length === 0 && loading[tab] ? (
+            <MovieCoverflowSkeleton />
+          ) : movies.length === 0 ? (
             <p className="text-muted-foreground py-10 text-center">Chưa có phim.</p>
           ) : (
             // keyed by tab so switching lists starts again from the first poster

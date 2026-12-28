@@ -11,6 +11,7 @@ export function Component() {
       nowShowing={nowShowingQuery.data?.items ?? []}
       comingSoon={comingSoonQuery.data?.items ?? []}
       promotions={PROMOTIONS}
+      loading={{ now_showing: nowShowingQuery.isPending, coming_soon: comingSoonQuery.isPending }}
     />
   );
 }
