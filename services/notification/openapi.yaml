@@ -2,6 +2,9 @@ openapi: 3.1.0
 info:
   title: Cinema Notification Service
   version: 0.2.0
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
   description: |
     Notification service for the cinema SOA responsible for transactional email
     rendering, QR code PNG embedding, and email delivery via SMTP or Mailtrap
@@ -26,6 +29,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Health'
+        '400':
+          description: Malformed request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '503':
           description: >-
             The service cannot reach PostgreSQL or the configured email
@@ -77,6 +86,12 @@ paths:
                 $ref: '#/components/schemas/Error'
         '403':
           description: Valid service token missing the notification:send scope.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Request JSON body exceeds the 64 KiB maximum limit.
           content:
             application/json:
               schema:
@@ -156,7 +171,8 @@ components:
           format: uuid
         status:
           type: string
-          const: sent
+          enum: [queued, sent, failed]
+          description: Delivery state (currently returns `sent` upon synchronous transport acceptance).
     Error:
       type: object
       required: [error]

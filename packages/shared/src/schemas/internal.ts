@@ -6,11 +6,24 @@ import {
   NotificationTypeSchema,
   PaymentProviderSchema,
   PaymentStatusSchema,
-  UrlSchema,
   UuidSchema,
   VndAmountSchema,
   WebhookEventTypeSchema,
 } from './common.js';
+
+export const PAYMENT_SESSION_PUBLIC_STATUSES = [
+  'PENDING',
+  'SUCCESS',
+  'FAILED',
+  'CANCELLED',
+  'EXPIRED',
+  'REFUNDED',
+] as const;
+
+export const PaymentSessionPublicStatusSchema = z.enum(PAYMENT_SESSION_PUBLIC_STATUSES).openapi({
+  description: 'Public payment session lifecycle status returned by Payment Service',
+  example: 'PENDING',
+});
 
 export const PaymentWebhookHeadersSchema = z.object({
   'x-webhook-timestamp': z
@@ -62,25 +75,59 @@ export const CreatePaymentSessionRequestSchema = z
   .object({
     bookingId: UuidSchema,
     bookingCode: BookingCodeSchema,
-    amountVnd: VndAmountSchema.refine((amount) => amount > 0, {
-      message: 'amountVnd must be positive',
+    amount: VndAmountSchema.refine((amount) => amount > 0 && amount <= 2_000_000_000, {
+      message: 'amount must be a positive integer up to 2,000,000,000 VND',
     }),
-    provider: PaymentProviderSchema.default('mock_gateway'),
-    idempotencyKey: z.string().trim().min(8).max(128).openapi({ example: 'pay-booking-550e8400' }),
-    returnUrl: UrlSchema,
-    expiresAt: IsoDateTimeSchema,
+    currency: z.literal('VND').openapi({ example: 'VND' }),
+    provider: PaymentProviderSchema.optional(),
+    expiresAt: IsoDateTimeSchema.optional(),
   })
+  .strict()
   .openapi('CreatePaymentSessionRequest');
 
-export const CreatePaymentSessionResponseSchema = z
+export const PaymentSessionResponseSchema = z
   .object({
-    transactionId: UuidSchema,
+    paymentId: UuidSchema,
     bookingId: UuidSchema,
-    status: PaymentStatusSchema,
-    paymentUrl: UrlSchema,
+    bookingCode: BookingCodeSchema,
+    amount: VndAmountSchema.refine((amount) => amount > 0, {
+      message: 'amount must be positive',
+    }),
+    currency: z.literal('VND').openapi({ example: 'VND' }),
+    provider: PaymentProviderSchema,
+    status: PaymentSessionPublicStatusSchema,
     expiresAt: IsoDateTimeSchema,
+    completedAt: IsoDateTimeSchema.nullable(),
+    refundedAt: IsoDateTimeSchema.nullable(),
   })
-  .openapi('CreatePaymentSessionResponse');
+  .openapi('PaymentSessionResponse');
+
+export const CreatePaymentSessionResponseSchema = PaymentSessionResponseSchema.extend({
+  checkoutToken: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{43}$/, 'checkoutToken must be a 43-character base64url token')
+    .openapi({
+      description: 'Per-session 256-bit checkout capability returned once on creation',
+      example: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    }),
+}).openapi('CreatePaymentSessionResponse');
+
+export const RefundPaymentSessionRequestSchema = z
+  .object({
+    reason: z.string().trim().min(1).max(255).optional().openapi({
+      description: 'Optional cancellation or refund reason',
+      example: 'Customer requested cancellation',
+    }),
+  })
+  .strict()
+  .openapi('RefundPaymentSessionRequest');
+
+export const RefundPaymentSessionResponseSchema = PaymentSessionResponseSchema.extend({
+  webhookDelivered: z.boolean().optional().openapi({
+    description: 'Whether the immediate payment.refunded webhook attempt succeeded',
+    example: true,
+  }),
+}).openapi('RefundPaymentSessionResponse');
 
 export const SendNotificationRequestSchema = z
   .object({
@@ -103,10 +150,14 @@ export const SendNotificationResponseSchema = z
   })
   .openapi('SendNotificationResponse');
 
+export type PaymentSessionPublicStatus = z.infer<typeof PaymentSessionPublicStatusSchema>;
 export type PaymentWebhookHeaders = z.infer<typeof PaymentWebhookHeadersSchema>;
 export type PaymentWebhookPayload = z.infer<typeof PaymentWebhookPayloadSchema>;
 export type PaymentWebhookAckResponse = z.infer<typeof PaymentWebhookAckResponseSchema>;
 export type CreatePaymentSessionRequest = z.infer<typeof CreatePaymentSessionRequestSchema>;
+export type PaymentSessionResponse = z.infer<typeof PaymentSessionResponseSchema>;
 export type CreatePaymentSessionResponse = z.infer<typeof CreatePaymentSessionResponseSchema>;
+export type RefundPaymentSessionRequest = z.infer<typeof RefundPaymentSessionRequestSchema>;
+export type RefundPaymentSessionResponse = z.infer<typeof RefundPaymentSessionResponseSchema>;
 export type SendNotificationRequest = z.infer<typeof SendNotificationRequestSchema>;
 export type SendNotificationResponse = z.infer<typeof SendNotificationResponseSchema>;

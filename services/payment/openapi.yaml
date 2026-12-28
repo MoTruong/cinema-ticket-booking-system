@@ -1,17 +1,23 @@
 openapi: 3.1.0
 info:
   title: Cinema Payment Service
-  version: 0.2.0
+  version: 0.3.0
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
   description: |
     Simulated payment service for the cinema project. It does not process real money.
-    Core API creates sessions with `X-API-Key` and `Idempotency-Key`. The returned checkout
-    capability authorizes only that session and is sent as a Bearer token by the simulated client.
+    Core API creates sessions with `X-API-Key` and `Idempotency-Key`, optionally passing
+    `expiresAt` clamped to `min(now + ttl, expiresAt)` to align payment sessions with seat holds.
+    The returned checkout capability authorizes only that session and is sent as a Bearer token by
+    the simulated client.
 
-    Terminal transitions create a persistent webhook delivery record in the same database
-    transaction. Delivery uses HMAC-SHA256 over the exact bytes
+    Terminal checkout and refund transitions create a persistent webhook delivery record in the same
+    database transaction. Delivery uses HMAC-SHA256 over the exact bytes
     `v1.<timestamp>.<eventId>.<rawBody>` and propagates `X-Request-ID`. A failed or timed-out
-    delivery is recorded and never rolls back the terminal payment. Automatic retries are not
-    implemented in S2-08; a later retry must reuse the stored event ID.
+    delivery never rolls back the payment state; transient failures (`timeout`, `network`, `408`,
+    `429`, `5xx`) are scheduled for bounded exponential backoff retries by the background sweeper
+    reusing the stored `eventId` and payload.
 servers:
   - url: /
 security:
@@ -29,6 +35,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Health'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '503':
           description: PostgreSQL is unavailable.
           content:
@@ -93,9 +101,10 @@ paths:
       summary: Complete one simulated checkout
       description: |
         Uses the per-session capability, not the S2S API key. Only `PENDING` can transition to
-        `SUCCESS`, `FAILED`, or `CANCELLED`. Repeating the same outcome is idempotent; requesting a
-        different terminal outcome returns 409. The browser calls this endpoint directly; the
-        payment service allows configured SPA origins and rate limits checkout attempts.
+        `SUCCESS`, `FAILED`, or `CANCELLED`. Repeating the same outcome is idempotent (and
+        re-dispatches any undelivered webhook); requesting a different terminal outcome returns 409.
+        The browser calls this endpoint directly; the payment service allows configured SPA origins
+        and rate limits checkout attempts.
       security:
         - checkoutCapability: []
       parameters:
@@ -150,6 +159,96 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /payments/sessions/{paymentId}/refund:
+    post:
+      operationId: refundPaymentSession
+      summary: Refund a succeeded payment session
+      description: |
+        Protected by the S2S `X-API-Key` and requires `Idempotency-Key`. Transitions a `SUCCESS`
+        payment session to `REFUNDED`, records a `payment.refunded` outbox event in the same
+        database transaction, and dispatches the signed webhook to Core API. Repeating the same
+        `Idempotency-Key` and reason is idempotent (and re-dispatches an undelivered webhook).
+      parameters:
+        - $ref: '#/components/parameters/PaymentId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefundPaymentRequest'
+      responses:
+        '200':
+          description: Refund persisted (`webhookDelivered=false` does not roll back the refund).
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PaymentSession'
+                  - type: object
+                    properties:
+                      webhookDelivered:
+                        type: boolean
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Payment is not refundable or idempotency key conflicts with another payload.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Error'
+                  - type: object
+                    properties:
+                      payment:
+                        $ref: '#/components/schemas/PaymentSession'
+webhooks:
+  paymentLifecycleEvent:
+    post:
+      operationId: deliverPaymentWebhook
+      summary: Deliver signed payment lifecycle webhook to Core API
+      description: |
+        Outbound HMAC-SHA256 webhook dispatched to `{API_SERVICE_URL}/api/v1/internal/webhooks/payment`
+        for `payment.succeeded`, `payment.failed`, `payment.cancelled`, and `payment.refunded`.
+      security: []
+      parameters:
+        - name: X-Webhook-Timestamp
+          in: header
+          required: true
+          schema:
+            type: string
+            pattern: '^\d{1,15}$'
+        - name: X-Webhook-Event-Id
+          in: header
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: X-Webhook-Signature
+          in: header
+          required: true
+          schema:
+            type: string
+            pattern: '^[0-9a-f]{64}$'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentWebhookPayload'
+      responses:
+        '200':
+          description: Core API acknowledged the webhook event.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 components:
   securitySchemes:
     serviceApiKey:
@@ -220,6 +319,18 @@ components:
           type: string
           enum: [mock_gateway, mock_vnpay, mock_momo, mock_card]
           default: mock_gateway
+        expiresAt:
+          type: string
+          format: date-time
+          description: Optional future ISO-8601 deadline; clamped to `min(now + ttl, expiresAt)`.
+    RefundPaymentRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 255
     PaymentSession:
       type: object
       required:
@@ -233,6 +344,7 @@ components:
           status,
           expiresAt,
           completedAt,
+          refundedAt,
         ]
       properties:
         paymentId:
@@ -253,11 +365,16 @@ components:
           enum: [mock_gateway, mock_vnpay, mock_momo, mock_card]
         status:
           type: string
-          enum: [PENDING, SUCCESS, FAILED, CANCELLED, EXPIRED]
+          enum: [PENDING, SUCCESS, FAILED, CANCELLED, EXPIRED, REFUNDED]
         expiresAt:
           type: string
           format: date-time
         completedAt:
+          oneOf:
+            - type: string
+              format: date-time
+            - type: 'null'
+        refundedAt:
           oneOf:
             - type: string
               format: date-time
@@ -295,7 +412,7 @@ components:
           format: uuid
         eventType:
           type: string
-          enum: [payment.succeeded, payment.failed, payment.cancelled]
+          enum: [payment.succeeded, payment.failed, payment.cancelled, payment.refunded]
         transactionId:
           type: string
           format: uuid
@@ -366,7 +483,7 @@ x-outbound-webhook:
   payloadSchema:
     $ref: '#/components/schemas/PaymentWebhookPayload'
   timeoutMilliseconds: 3000
-  retryPolicy: none
+  retryPolicy: bounded-exponential-backoff
   headers:
     - Content-Type
     - X-Webhook-Timestamp

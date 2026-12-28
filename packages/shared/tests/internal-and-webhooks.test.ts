@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   CreatePaymentSessionRequestSchema,
   CreatePaymentSessionResponseSchema,
+  PaymentSessionResponseSchema,
   PaymentWebhookAckResponseSchema,
   PaymentWebhookHeadersSchema,
   PaymentWebhookPayloadSchema,
+  RefundPaymentSessionRequestSchema,
+  RefundPaymentSessionResponseSchema,
   SendNotificationRequestSchema,
   SendNotificationResponseSchema,
 } from '../src/index.js';
@@ -13,6 +16,7 @@ const VALID_UUID_1 = '11111111-1111-4111-8111-111111111111';
 const VALID_UUID_2 = '22222222-2222-4222-8222-222222222222';
 const VALID_UUID_3 = '33333333-3333-4333-8333-333333333333';
 const VALID_SIGNATURE = 'a'.repeat(64);
+const VALID_CHECKOUT_TOKEN = 'a'.repeat(43);
 
 describe('Internal S2S and Payment Webhook schemas', () => {
   it('accepts valid HMAC webhook headers', () => {
@@ -58,8 +62,8 @@ describe('Internal S2S and Payment Webhook schemas', () => {
     expect(parsed.amountVnd).toBe(190000);
   });
 
-  it('accepts the cancelled payment webhook state used by simulated checkout', () => {
-    const parsed = PaymentWebhookPayloadSchema.parse({
+  it('accepts cancelled and refunded payment webhook states', () => {
+    const cancelled = PaymentWebhookPayloadSchema.parse({
       eventId: VALID_UUID_1,
       eventType: 'payment.cancelled',
       transactionId: VALID_UUID_2,
@@ -72,7 +76,23 @@ describe('Internal S2S and Payment Webhook schemas', () => {
       occurredAt: '2026-12-20T12:30:00Z',
       failureReason: null,
     });
-    expect(parsed.status).toBe('cancelled');
+    expect(cancelled.status).toBe('cancelled');
+
+    const refunded = PaymentWebhookPayloadSchema.parse({
+      eventId: VALID_UUID_1,
+      eventType: 'payment.refunded',
+      transactionId: VALID_UUID_2,
+      bookingId: VALID_UUID_3,
+      bookingCode: 'CNM-8X4K2P9Q',
+      amountVnd: 190000,
+      currency: 'VND',
+      provider: 'mock_gateway',
+      status: 'refunded',
+      occurredAt: '2026-12-20T12:45:00Z',
+      failureReason: 'Customer cancelled booking',
+    });
+    expect(refunded.eventType).toBe('payment.refunded');
+    expect(refunded.status).toBe('refunded');
   });
 
   it('rejects non-VND currency or unknown webhook eventType', () => {
@@ -109,8 +129,35 @@ describe('Internal S2S and Payment Webhook schemas', () => {
     ).toBe(false);
   });
 
-  it('requires positive amountVnd and defaults provider on CreatePaymentSessionRequest', () => {
+  it('validates CreatePaymentSessionRequest against Payment Service strict contract', () => {
     const valid = CreatePaymentSessionRequestSchema.parse({
+      bookingId: VALID_UUID_3,
+      bookingCode: 'CNM-8X4K2P9Q',
+      amount: 95000,
+      currency: 'VND',
+      provider: 'mock_gateway',
+      expiresAt: '2026-12-20T12:40:00Z',
+    });
+    expect(valid.amount).toBe(95000);
+    expect(valid.expiresAt).toBe('2026-12-20T12:40:00Z');
+
+    const minimal = CreatePaymentSessionRequestSchema.parse({
+      bookingId: VALID_UUID_3,
+      bookingCode: 'CNM-8X4K2P9Q',
+      amount: 95000,
+      currency: 'VND',
+    });
+    expect(minimal.provider).toBeUndefined();
+
+    const zeroAmount = CreatePaymentSessionRequestSchema.safeParse({
+      bookingId: VALID_UUID_3,
+      bookingCode: 'CNM-8X4K2P9Q',
+      amount: 0,
+      currency: 'VND',
+    });
+    expect(zeroAmount.success).toBe(false);
+
+    const legacyFieldsRejected = CreatePaymentSessionRequestSchema.safeParse({
       bookingId: VALID_UUID_3,
       bookingCode: 'CNM-8X4K2P9Q',
       amountVnd: 95000,
@@ -118,28 +165,57 @@ describe('Internal S2S and Payment Webhook schemas', () => {
       returnUrl: 'https://cinema.example.com/booking/result',
       expiresAt: '2026-12-20T12:40:00Z',
     });
-    expect(valid.provider).toBe('mock_gateway');
-
-    const zeroAmount = CreatePaymentSessionRequestSchema.safeParse({
-      bookingId: VALID_UUID_3,
-      bookingCode: 'CNM-8X4K2P9Q',
-      amountVnd: 0,
-      idempotencyKey: 'pay-booking-33333333',
-      returnUrl: 'https://cinema.example.com/booking/result',
-      expiresAt: '2026-12-20T12:40:00Z',
-    });
-    expect(zeroAmount.success).toBe(false);
+    expect(legacyFieldsRejected.success).toBe(false);
   });
 
-  it('validates CreatePaymentSessionResponse', () => {
-    const parsed = CreatePaymentSessionResponseSchema.parse({
-      transactionId: VALID_UUID_2,
+  it('validates PaymentSessionResponse and CreatePaymentSessionResponse', () => {
+    const session = PaymentSessionResponseSchema.parse({
+      paymentId: VALID_UUID_2,
       bookingId: VALID_UUID_3,
-      status: 'pending',
-      paymentUrl: 'https://payment.example.com/checkout/tx-1',
+      bookingCode: 'CNM-8X4K2P9Q',
+      amount: 95000,
+      currency: 'VND',
+      provider: 'mock_gateway',
+      status: 'PENDING',
       expiresAt: '2026-12-20T12:40:00Z',
+      completedAt: null,
+      refundedAt: null,
     });
-    expect(parsed.status).toBe('pending');
+    expect(session.status).toBe('PENDING');
+
+    const created = CreatePaymentSessionResponseSchema.parse({
+      ...session,
+      checkoutToken: VALID_CHECKOUT_TOKEN,
+    });
+    expect(created.checkoutToken).toBe(VALID_CHECKOUT_TOKEN);
+  });
+
+  it('validates RefundPaymentSessionRequest and RefundPaymentSessionResponse', () => {
+    expect(RefundPaymentSessionRequestSchema.parse({})).toEqual({});
+    expect(
+      RefundPaymentSessionRequestSchema.parse({ reason: 'Customer requested cancellation' }),
+    ).toEqual({
+      reason: 'Customer requested cancellation',
+    });
+    expect(RefundPaymentSessionRequestSchema.safeParse({ unexpected: 'field' }).success).toBe(
+      false,
+    );
+
+    const refunded = RefundPaymentSessionResponseSchema.parse({
+      paymentId: VALID_UUID_2,
+      bookingId: VALID_UUID_3,
+      bookingCode: 'CNM-8X4K2P9Q',
+      amount: 95000,
+      currency: 'VND',
+      provider: 'mock_gateway',
+      status: 'REFUNDED',
+      expiresAt: '2026-12-20T12:40:00Z',
+      completedAt: '2026-12-20T12:35:00Z',
+      refundedAt: '2026-12-20T12:45:00Z',
+      webhookDelivered: true,
+    });
+    expect(refunded.status).toBe('REFUNDED');
+    expect(refunded.webhookDelivered).toBe(true);
   });
 
   it('validates SendNotificationRequest and SendNotificationResponse', () => {
