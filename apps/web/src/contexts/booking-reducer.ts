@@ -20,6 +20,13 @@ export interface GuestContact {
   phone: string;
 }
 
+export interface PendingBooking {
+  bookingCode: string;
+  paymentUrl: string | null;
+  paymentCheckoutToken: string | null;
+  guestManageToken: string | null;
+}
+
 export interface BookingState {
   showtimeId: string | null;
   selectedSeats: SelectedSeat[];
@@ -28,6 +35,7 @@ export interface BookingState {
   holdExpiresAt: string | null;
   selectedCombos: Record<string, SelectedCombo>;
   guestContact: GuestContact | null;
+  pendingBooking: PendingBooking | null;
 }
 
 export type BookingAction =
@@ -37,6 +45,7 @@ export type BookingAction =
   | { type: 'SYNC_SEAT_CONFLICT'; takenSeatIds: string[] }
   | { type: 'SET_COMBO_QUANTITY'; combo: SelectedCombo }
   | { type: 'SET_GUEST_CONTACT'; contact: GuestContact }
+  | { type: 'SET_PENDING_BOOKING'; pendingBooking: PendingBooking | null }
   | { type: 'RESET_BOOKING' };
 
 // Mirrors MAX_HOLD_SEATS in @ctbs/shared; the API rejects larger holds anyway
@@ -49,6 +58,7 @@ export const initialBookingState: BookingState = {
   holdExpiresAt: null,
   selectedCombos: {},
   guestContact: null,
+  pendingBooking: null,
 };
 
 export function bookingReducer(state: BookingState, action: BookingAction): BookingState {
@@ -90,6 +100,9 @@ export function bookingReducer(state: BookingState, action: BookingAction): Book
 
     case 'SET_GUEST_CONTACT':
       return { ...state, guestContact: action.contact };
+
+    case 'SET_PENDING_BOOKING':
+      return { ...state, pendingBooking: action.pendingBooking };
 
     case 'RESET_BOOKING':
       return initialBookingState;
