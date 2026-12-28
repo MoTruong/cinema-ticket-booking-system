@@ -83,26 +83,18 @@ function parseStrictPositiveInt(
   );
 }
 
-function parseCorsOrigins(raw: unknown, ctx: z.RefinementCtx): string[] {
-  if (typeof raw !== 'string' || raw.trim().length === 0) {
-    ctx.addIssue({
-      code: 'custom',
-      message: 'is required and must contain at least one allowed origin',
-    });
-    return z.NEVER;
-  }
-
+/**
+ * Parse and strictly validate a comma-separated CORS_ORIGIN allowlist.
+ * Rejects empty lists, wildcards ("*"), non-HTTP(S) protocols, and origins with paths/queries/credentials.
+ */
+export function parseCorsOriginList(raw: string): string[] {
   const parts = raw
     .split(',')
     .map((entry) => entry.trim())
     .filter((entry) => entry.length > 0);
 
   if (parts.length === 0) {
-    ctx.addIssue({
-      code: 'custom',
-      message: 'must contain at least one valid origin',
-    });
-    return z.NEVER;
+    throw new Error('must contain at least one valid origin');
   }
 
   const normalizedOrigins: string[] = [];
@@ -110,30 +102,18 @@ function parseCorsOrigins(raw: unknown, ctx: z.RefinementCtx): string[] {
 
   for (const entry of parts) {
     if (entry.includes('*')) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'wildcard "*" is forbidden when credentials are enabled',
-      });
-      return z.NEVER;
+      throw new Error('wildcard "*" is forbidden when credentials are enabled');
     }
 
     let parsedUrl: URL;
     try {
       parsedUrl = new URL(entry);
     } catch {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'contains an invalid origin URL',
-      });
-      return z.NEVER;
+      throw new Error('contains an invalid origin URL');
     }
 
     if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'must use http: or https: protocol',
-      });
-      return z.NEVER;
+      throw new Error('must use http: or https: protocol');
     }
 
     if (
@@ -143,11 +123,7 @@ function parseCorsOrigins(raw: unknown, ctx: z.RefinementCtx): string[] {
       parsedUrl.search !== '' ||
       parsedUrl.hash !== ''
     ) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'origins must not include credentials, paths, queries, or hashes',
-      });
-      return z.NEVER;
+      throw new Error('origins must not include credentials, paths, queries, or hashes');
     }
 
     if (!seen.has(parsedUrl.origin)) {
@@ -157,6 +133,26 @@ function parseCorsOrigins(raw: unknown, ctx: z.RefinementCtx): string[] {
   }
 
   return normalizedOrigins;
+}
+
+function parseCorsOrigins(raw: unknown, ctx: z.RefinementCtx): string[] {
+  if (typeof raw !== 'string' || raw.trim().length === 0) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'is required and must contain at least one allowed origin',
+    });
+    return z.NEVER;
+  }
+
+  try {
+    return parseCorsOriginList(raw);
+  } catch (err) {
+    ctx.addIssue({
+      code: 'custom',
+      message: err instanceof Error ? err.message : 'contains an invalid origin URL',
+    });
+    return z.NEVER;
+  }
 }
 
 /**

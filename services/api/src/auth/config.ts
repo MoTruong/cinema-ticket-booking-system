@@ -1,4 +1,5 @@
 import type { CookieOptions } from 'express';
+import { parseCorsOriginList } from '../config/env.js';
 import { parseBooleanEnv, parsePositiveInt, requireEnv, type EnvMap } from '../db/config.js';
 
 export const ALLOWED_JWT_ALGORITHMS = ['HS256'] as const;
@@ -36,37 +37,12 @@ function parseAllowedOrigins(raw: string | undefined, nodeEnv: string): string[]
     throw new Error('Missing required environment variable: CORS_ORIGIN');
   }
 
-  const origins = effectiveRaw
-    .split(',')
-    .map((entry) => entry.trim())
-    .filter((entry) => entry.length > 0);
-
-  if (origins.length === 0) {
-    throw new Error('Invalid environment variable CORS_ORIGIN: must specify at least one origin');
+  try {
+    return parseCorsOriginList(effectiveRaw);
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : 'invalid origin';
+    throw new Error(`Invalid environment variable CORS_ORIGIN: ${reason}`);
   }
-
-  return origins.map((entry) => {
-    if (entry === '*') {
-      throw new Error(
-        'Invalid environment variable CORS_ORIGIN: wildcard "*" is forbidden when credentials are enabled',
-      );
-    }
-
-    let parsed: URL;
-    try {
-      parsed = new URL(entry);
-    } catch {
-      throw new Error(`Invalid environment variable CORS_ORIGIN: "${entry}" is not a valid URL`);
-    }
-
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      throw new Error(
-        `Invalid environment variable CORS_ORIGIN: "${entry}" must use http or https`,
-      );
-    }
-
-    return parsed.origin;
-  });
 }
 
 /**

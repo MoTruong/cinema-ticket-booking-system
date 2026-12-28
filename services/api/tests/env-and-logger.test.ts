@@ -286,6 +286,51 @@ describe('@ctbs/api env validation, logger & OpenAPI loader', () => {
     expect(serialized).toContain('visible');
   });
 
+  it('redacts req.body auth fields, nested password/token fields, and ticketQrCode', () => {
+    const chunks: string[] = [];
+    const logger = createLogger({
+      level: 'info',
+      destination: {
+        write(chunk: string) {
+          chunks.push(chunk);
+        },
+      } as never,
+    });
+
+    logger.info(
+      {
+        req: {
+          body: {
+            password: 'dummy_body_password_123',
+            newPassword: 'dummy_new_password_456',
+            currentPassword: 'dummy_current_password_789',
+            token: 'dummy_body_token_abc',
+          },
+        },
+        ticket: { ticketQrCode: 'TKT-DUMMY-QR-SECRET-001' },
+        nested: {
+          user: {
+            password: 'dummy_deep_password_xyz',
+            token: 'dummy_deep_token_uvw',
+          },
+        },
+        safeField: 'still_visible',
+      },
+      'auth and ticket log',
+    );
+
+    const serialized = chunks.join('');
+    expect(serialized).not.toContain('dummy_body_password_123');
+    expect(serialized).not.toContain('dummy_new_password_456');
+    expect(serialized).not.toContain('dummy_current_password_789');
+    expect(serialized).not.toContain('dummy_body_token_abc');
+    expect(serialized).not.toContain('TKT-DUMMY-QR-SECRET-001');
+    expect(serialized).not.toContain('dummy_deep_password_xyz');
+    expect(serialized).not.toContain('dummy_deep_token_uvw');
+    expect(serialized).toContain('[REDACTED]');
+    expect(serialized).toContain('still_visible');
+  });
+
   it('buildDefaultOpenApiDocument and loadOpenApiDocument return valid OpenAPI 3.1.0 specs', async () => {
     const baseline = buildDefaultOpenApiDocument({ version: '0.1.0' });
     expect(baseline.openapi).toBe('3.1.0');

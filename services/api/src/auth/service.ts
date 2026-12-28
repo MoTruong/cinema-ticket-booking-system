@@ -74,7 +74,6 @@ export interface AuthService {
   getProfile(userId: string): Promise<AuthUser>;
   updateProfile(userId: string, input: UpdateProfileRequest): Promise<AuthUser>;
   changePassword(userId: string, input: ChangePasswordRequest): Promise<MessageResponse>;
-  lockUserAccount(userId: string): Promise<AuthUser | null>;
 }
 
 /**
@@ -479,11 +478,6 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
       }
 
       return { message: 'Password changed successfully' };
-    },
-
-    async lockUserAccount(userId: string): Promise<AuthUser | null> {
-      const locked = await repository.lockUserAccountAndRevokeSessions(userId, getNow());
-      return locked ? toAuthUserDto(locked) : null;
     },
   };
 }

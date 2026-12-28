@@ -193,10 +193,10 @@ Nhóm thực hiện **hai** lượt đo kiểm chứng ngay trên `1a30e99`:
 
 | Mức độ | Hạng mục / Mã tham chiếu | Mô tả lỗi còn mở hoặc phần chưa chạy | Người xử lý / Tình trạng |
 | :---: | --- | --- | --- |
-| **Cao** | **Quyết định A4 — PR `#83`** | Trên `origin/main` (`1a30e99`), `staff` vẫn có quyền xem `GET /api/v1/bookings` của rạp. PR `#83` (`fix/staff-bookings-rbac`, `f4a5fe4`) đã sửa và được approve, cần merge vào `main` | TV1 (Trường) / Chờ merge `#83` |
-| **Cao** | **CI 9/9 DB Tests & Login Rate Limit — PR `#82`** | `.github/workflows/ci.yml` trên `1a30e99` mới chạy `5/9` DB test; PR `#82` bật đủ `9/9` DB test và thêm `AUTH_LOGIN_RATE_LIMIT_MAX` chỉ hiệu lực khi `NODE_ENV=test` | TV1 (Trường) / Chờ merge `#82` |
-| **Cao** | **Full Playwright E2E `L1–L5` — PR `#87`, `#79`, `#77`, `#81`** | Cần merge lần lượt `L5` (`#77`), `L3/L4` (`#79`), `L1` (`#87`) và hợp nhất CI artifact/coverage tại `#81` (gồm che JSON key/header/DSN trong log artifact) | TV4 (Tuấn), TV1 (Trường), TV5 (Cường) |
-| **Cao** | **Issue `#66`, Issue `#68`, PR `#72`** | `#66`: F5 trang thanh toán quay về bước chọn ghế bị chính mình giữ; `#68`: đăng xuất ở khu vực quản trị bị treo; `#72`: sửa `fix/guest-lookup` chờ merge | TV2 (Vân) |
+| **Cao** | **Quyết định A4 — PR `#83`** | Trên `origin/main` (`1a30e99`), `staff` từng có quyền xem `GET /api/v1/bookings` của rạp. PR `#83` (`fix/staff-bookings-rbac`) đã được merge vào `main` | TV1 (Trường) / Đã merge (`#83`) |
+| **Cao** | **CI 9/9 DB Tests & Login Rate Limit — PR `#82`** | PR `#82` bật đủ `9/9` DB test trong `.github/workflows/ci.yml` và giới hạn `AUTH_LOGIN_RATE_LIMIT_MAX` chỉ hiệu lực khi `NODE_ENV=test` đã được merge vào `main` | TV1 (Trường) / Đã merge (`#82`) |
+| **Cao** | **Full Playwright E2E `L1–L5` — PR `#87`, `#79`, `#77`, `#81`** | `L5` (`#77`), `L3/L4` (`#79`), `L1` (`#87`) và CI artifact/coverage (`#81`) đã được merge vào `main` | TV4 (Tuấn), TV1 (Trường), TV5 (Cường) / Đã merge (`#77`, `#79`, `#87`, `#81`) |
+| **Cao** | **Issue `#66`, Issue `#68`, PR `#72`** | `#66` (PR `#92`), `#68` (PR `#91`) và `fix/guest-lookup` (PR `#72`) đã được merge vào `main` | TV2 (Vân) / Đã merge (`#92`, `#91`, `#72`) |
 | **Trung bình** | **Cloud Verification `S3-32` & `S3-34`** | Chưa chụp header `curl -sI` HTTPS/HSTS/CORS/Cookie thực tế trên URL Vercel & Render bản release cuối, chưa đối chiếu báo cáo CSR vs SSR & WCAG cuối | TV2 (Vân `S3-32`), TV5 (Cường `S3-34`) |
 | **Thấp** | **`minimatch` dev-only (`GHSA-3924-r96c-gp9w`)** | `npm audit` ghi nhận `1 low` trong `@typescript-eslint/typescript-estree` (`devDependencies`), không ảnh hưởng production runtime hay SPA `dist/` | Tự động sạch khi nâng ESLint toolchain |
 | **Thấp** | **`/attendees` PII & `autocannon` (`[mở rộng]`)** | Có thể cân nhắc che thêm `customerEmail`, `customerPhone` trong `/attendees` sau nghiệm thu; bài test tải `autocannon` & kiểm `statement_timeout` trên cloud nằm ngoài chạy tự động hiện tại | Tùy chọn / Mở rộng |

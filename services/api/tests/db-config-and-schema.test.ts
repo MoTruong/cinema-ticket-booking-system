@@ -293,10 +293,10 @@ describe('@ctbs/api database config, migrations & seeds', () => {
     );
   });
 
-  it('all 7 API migrations export up and down functions', async () => {
+  it('all 8 API migrations export up and down functions', async () => {
     const dir = path.join(serviceRoot, 'src/db/migrations');
     const files = (await fs.readdir(dir)).filter((f) => f.endsWith('.js')).sort();
-    expect(files).toHaveLength(7);
+    expect(files).toHaveLength(8);
 
     for (const file of files) {
       const mod = await import(pathToFileURL(path.join(dir, file)).href);
