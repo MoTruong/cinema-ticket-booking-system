@@ -21,8 +21,13 @@ describe('payment environment configuration', () => {
       webhookSecret: validEnv.PAYMENT_WEBHOOK_SECRET,
       checkoutTokenSecret: validEnv.PAYMENT_CHECKOUT_TOKEN_SECRET,
       checkoutRateLimit: 20,
+      expirationSweepIntervalMs: 30_000,
       trustProxy: false,
     });
+    expect(
+      parsePaymentEnv({ ...validEnv, PAYMENT_EXPIRATION_SWEEP_INTERVAL_MS: '12000' })
+        .expirationSweepIntervalMs,
+    ).toBe(12_000);
   });
 
   it('falls back to PORT when PAYMENT_PORT is missing and prefers PAYMENT_PORT', () => {
@@ -71,6 +76,10 @@ describe('payment environment configuration', () => {
     [{ ...validEnv, PAYMENT_CHECKOUT_ORIGINS: 'not an origin' }, 'PAYMENT_CHECKOUT_ORIGINS'],
     [{ ...validEnv, PAYMENT_CHECKOUT_RATE_LIMIT: '0' }, 'PAYMENT_CHECKOUT_RATE_LIMIT'],
     [{ ...validEnv, PAYMENT_PORT: 'not-a-port' }, 'PAYMENT_PORT'],
+    [
+      { ...validEnv, PAYMENT_EXPIRATION_SWEEP_INTERVAL_MS: '0' },
+      'PAYMENT_EXPIRATION_SWEEP_INTERVAL_MS',
+    ],
     [{ ...validEnv, PAYMENT_WEBHOOK_MAX_AGE_SECONDS: '0' }, 'PAYMENT_WEBHOOK_MAX_AGE_SECONDS'],
   ])('fails closed for invalid configuration', (env, field) => {
     expect(() => parsePaymentEnv(env)).toThrow(field);

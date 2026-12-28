@@ -16,7 +16,10 @@ import type {
 } from '@ctbs/shared';
 import type { Knex } from 'knex';
 import type { AuthenticatedRole } from '../auth/types.js';
-import type { BookingPolicyConfig } from '../config/env.js';
+import {
+  DEFAULT_BOOKING_EXPIRATION_SWEEP_INTERVAL_MS,
+  type BookingPolicyConfig,
+} from '../config/env.js';
 import {
   DEFAULT_CANCEL_MIN_HOURS_BEFORE_SHOWTIME,
   DEFAULT_CHECK_IN_OPEN_MINUTES_BEFORE_SHOWTIME,
@@ -36,6 +39,7 @@ import { AppError } from '../lib/errors.js';
 import { resolveShowtimeSeatPricesVnd } from '../lib/pricing-resolver.js';
 import { buildPaginationMeta, toIsoDateTime } from '../lib/sql.js';
 import { getVnDateParts } from '../lib/time-slot.js';
+import { expireOverduePendingBookings } from './booking-expiration.js';
 import { loadActivePricingContext } from './pricing-context.js';
 
 export const DEFAULT_BOOKING_POLICY: BookingPolicyConfig = {
@@ -48,6 +52,7 @@ export const DEFAULT_BOOKING_POLICY: BookingPolicyConfig = {
   checkInRateLimitWindowMs: 60_000,
   checkInRateLimitMax: 60,
   guestManageGraceHoursAfterShowtime: DEFAULT_GUEST_MANAGE_GRACE_HOURS_AFTER_SHOWTIME,
+  expirationSweepIntervalMs: DEFAULT_BOOKING_EXPIRATION_SWEEP_INTERVAL_MS,
 };
 
 const MAX_BOOKING_CODE_ATTEMPTS = 5;
@@ -291,6 +296,17 @@ function toNullableIsoDateTime(value: Date | string | null | undefined): string 
     return null;
   }
   return toIsoDateTime(value);
+}
+
+function isPendingBookingOverdue(
+  row: Pick<BookingRow, 'status' | 'payment_expires_at'>,
+  currentNow: Date,
+): boolean {
+  if (row.status !== 'pending_payment' || row.payment_expires_at === null) {
+    return false;
+  }
+  const expiresAtMs = new Date(row.payment_expires_at).getTime();
+  return Number.isFinite(expiresAtMs) && expiresAtMs <= currentNow.getTime();
 }
 
 function mapBookingSeatRow(row: BookingSeatRow, bookingStatus: BookingStatus): BookingSeat {
@@ -538,6 +554,12 @@ export function createKnexBookingsRepository(
         if (new Date(showtime.starts_at).getTime() <= now.getTime()) {
           throw new AppError(409, 'SHOWTIME_ALREADY_STARTED', 'Showtime has already started');
         }
+
+        await expireOverduePendingBookings(trx, {
+          now,
+          showtimeId: input.showtimeId,
+          skipLocked: false,
+        });
 
         const heldSeats = await trx('seat_holds as sh')
           .join('seats as s', 's.id', 'sh.seat_id')
@@ -887,16 +909,28 @@ export function createKnexBookingsRepository(
         query.andWhere('cinema_id', access.cinemaId);
       }
 
-      const row = await query.first();
+      let row = await query.first();
       if (!row) {
         return null;
+      }
+
+      const wallNow = new Date();
+      if (isPendingBookingOverdue(row, wallNow)) {
+        const expired = await expireOverduePendingBookings(db, {
+          now: wallNow,
+          bookingId: row.id,
+          skipLocked: true,
+        });
+        if (expired.expiredBookings > 0) {
+          row = (await db<BookingRow>('bookings').select('*').where('id', row.id).first()) ?? row;
+        }
       }
 
       return assembleSingleBooking(db, row);
     },
 
     async lookupPublicBooking(bookingCode, guestManageToken) {
-      const row = await db<BookingRow>('bookings')
+      let row = await db<BookingRow>('bookings')
         .select('*')
         .where('booking_code', bookingCode)
         .first();
@@ -921,6 +955,18 @@ export function createKnexBookingsRepository(
           return null;
         }
         canManage = true;
+      }
+
+      const wallNow = new Date();
+      if (isPendingBookingOverdue(row, wallNow)) {
+        const expired = await expireOverduePendingBookings(db, {
+          now: wallNow,
+          bookingId: row.id,
+          skipLocked: true,
+        });
+        if (expired.expiredBookings > 0) {
+          row = (await db<BookingRow>('bookings').select('*').where('id', row.id).first()) ?? row;
+        }
       }
 
       const booking = await assembleSingleBooking(db, row);
