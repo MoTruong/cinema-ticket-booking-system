@@ -286,4 +286,64 @@ describe('payment HTTP lifecycle', () => {
       .send({ ...validCreate, provider: 'unknown_provider' });
     expect(response.status).toBe(400);
   });
+
+  it('forwards valid future ISO expiresAt (Z or +07:00) to repository.create', async () => {
+    const futureUtc = new Date(Date.now() + 5 * 60_000).toISOString();
+    const futureVn = new Date(Date.now() + 6 * 60_000).toISOString().replace('Z', '+00:00');
+    const createMock = vi.fn().mockResolvedValue({
+      kind: 'created',
+      payment: { ...payment, expires_at: new Date(futureUtc) },
+      checkoutToken: 'a'.repeat(43),
+    });
+    const app = buildApp({ create: createMock });
+
+    const res1 = await request(app)
+      .post('/payments/sessions')
+      .set('X-API-Key', apiKey)
+      .set('Idempotency-Key', 'create-payment-exp-utc')
+      .send({ ...validCreate, expiresAt: futureUtc });
+    expect(res1.status).toBe(201);
+    expect(createMock).toHaveBeenCalledWith(
+      { ...validCreate, expiresAt: futureUtc },
+      'create-payment-exp-utc',
+      expect.any(String),
+      900,
+    );
+
+    const res2 = await request(app)
+      .post('/payments/sessions')
+      .set('X-API-Key', apiKey)
+      .set('Idempotency-Key', 'create-payment-exp-offset')
+      .send({ ...validCreate, expiresAt: futureVn });
+    expect(res2.status).toBe(201);
+  });
+
+  it.each([
+    ['past timestamp', new Date(Date.now() - 60_000).toISOString()],
+    ['current timestamp', new Date(Date.now() - 1).toISOString()],
+    ['timezone-less ISO string', '2027-12-30T10:00:00'],
+    ['non-datetime string', 'tomorrow'],
+  ])('rejects invalid expiresAt (%s) with 400', async (_label, expiresAt) => {
+    const response = await request(buildApp())
+      .post('/payments/sessions')
+      .set('X-API-Key', apiKey)
+      .set('Idempotency-Key', 'create-payment-bad-expires')
+      .send({ ...validCreate, expiresAt });
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('maps repository invalid_expires_at result to 400 VALIDATION_ERROR', async () => {
+    const futureUtc = new Date(Date.now() + 60_000).toISOString();
+    const app = buildApp({
+      create: vi.fn().mockResolvedValue({ kind: 'invalid_expires_at' }),
+    });
+    const response = await request(app)
+      .post('/payments/sessions')
+      .set('X-API-Key', apiKey)
+      .set('Idempotency-Key', 'create-payment-repo-bad-exp')
+      .send({ ...validCreate, expiresAt: futureUtc });
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('VALIDATION_ERROR');
+  });
 });

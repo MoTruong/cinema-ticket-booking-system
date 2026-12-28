@@ -16,6 +16,7 @@ export const createPaymentSchema = z
     amount: z.number().int().positive().max(2_000_000_000),
     currency: z.literal('VND'),
     provider: PaymentProviderSchema.optional(),
+    expiresAt: z.iso.datetime({ offset: true }).optional(),
   })
   .strict();
 

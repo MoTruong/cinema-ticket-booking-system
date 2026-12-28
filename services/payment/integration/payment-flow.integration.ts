@@ -55,12 +55,21 @@ describe('payment lifecycle with PostgreSQL', () => {
     if (database) await database.destroy();
   });
 
-  async function createPayment(idempotencyKey = 'integration-create-001') {
+  async function createPayment(
+    idempotencyKey = 'integration-create-001',
+    extra: { expiresAt?: string } = {},
+  ) {
     return request(app)
       .post('/payments/sessions')
       .set('X-API-Key', internalApiKey)
       .set('Idempotency-Key', idempotencyKey)
-      .send({ bookingId, bookingCode: 'CNM-8X4K2P9Q', amount: 210000, currency: 'VND' });
+      .send({
+        bookingId,
+        bookingCode: 'CNM-8X4K2P9Q',
+        amount: 210000,
+        currency: 'VND',
+        ...extra,
+      });
   }
 
   it('persists creation and returns the same response capability for an idempotent retry', async () => {
@@ -214,5 +223,32 @@ describe('payment lifecycle with PostgreSQL', () => {
     expect(byId.get(overdue.body.paymentId)?.completed_at).not.toBeNull();
     expect(byId.get(active.body.paymentId)?.status).toBe('pending');
     expect(byId.get(succeeded.body.paymentId)?.status).toBe('succeeded');
+  });
+
+  it('clamps expiresAt against sessionTtlSeconds, rejects past expiresAt, and preserves default when omitted', async () => {
+    const shortTarget = new Date(Date.now() + 180_000).toISOString();
+    const shortRes = await createPayment('integration-exp-short', { expiresAt: shortTarget });
+    expect(shortRes.status).toBe(201);
+    expect(new Date(shortRes.body.expiresAt).getTime()).toBe(new Date(shortTarget).getTime());
+
+    const longTarget = new Date(Date.now() + 3_600_000).toISOString();
+    const beforeLong = Date.now();
+    const longRes = await createPayment('integration-exp-long', { expiresAt: longTarget });
+    expect(longRes.status).toBe(201);
+    expect(new Date(longRes.body.expiresAt).getTime()).toBeLessThanOrEqual(
+      beforeLong + 900_000 + 5_000,
+    );
+
+    const pastRes = await createPayment('integration-exp-past', {
+      expiresAt: new Date(Date.now() - 10_000).toISOString(),
+    });
+    expect(pastRes.status).toBe(400);
+
+    const beforeDefault = Date.now();
+    const defaultRes = await createPayment('integration-exp-default');
+    expect(defaultRes.status).toBe(201);
+    expect(new Date(defaultRes.body.expiresAt).getTime()).toBeGreaterThanOrEqual(
+      beforeDefault + 890_000,
+    );
   });
 });

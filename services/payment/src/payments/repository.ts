@@ -18,14 +18,15 @@ export const hashCheckoutToken = (token: string): string =>
 const requestFingerprint = (input: CreatePaymentInput): string =>
   createHash('sha256')
     .update(
-      `${input.bookingId}\n${input.bookingCode}\n${input.amount}\n${input.currency}\n${input.provider ?? 'mock_gateway'}`,
+      `${input.bookingId}\n${input.bookingCode}\n${input.amount}\n${input.currency}\n${input.provider ?? 'mock_gateway'}${input.expiresAt !== undefined ? `\n${new Date(input.expiresAt).toISOString()}` : ''}`,
     )
     .digest('hex');
 
 export type CreatePaymentResult =
   | { kind: 'created'; payment: PaymentRow; checkoutToken: string }
   | { kind: 'existing'; payment: PaymentRow; checkoutToken: string }
-  | { kind: 'conflict' };
+  | { kind: 'conflict' }
+  | { kind: 'invalid_expires_at' };
 
 export type CheckoutResult =
   | { kind: 'updated'; payment: PaymentRow; deliveryId: string }
@@ -52,7 +53,21 @@ export class PaymentRepository {
     idempotencyKey: string,
     requestId: string,
     ttlSeconds: number,
+    now?: Date,
   ): Promise<CreatePaymentResult> {
+    const nowMs = (now ?? new Date()).getTime();
+    const maxExpiresAtMs = nowMs + ttlSeconds * 1000;
+    let effectiveExpiresAt: Date;
+    if (input.expiresAt !== undefined) {
+      const requestedMs = Date.parse(input.expiresAt);
+      if (!Number.isFinite(requestedMs) || requestedMs <= nowMs) {
+        return { kind: 'invalid_expires_at' };
+      }
+      effectiveExpiresAt = new Date(Math.min(maxExpiresAtMs, requestedMs));
+    } else {
+      effectiveExpiresAt = new Date(maxExpiresAtMs);
+    }
+
     const fingerprint = requestFingerprint(input);
     return this.db.transaction(async (trx) => {
       const existing = await trx<PaymentRow>('payment_transactions')
@@ -70,7 +85,7 @@ export class PaymentRepository {
 
       const paymentId = randomUUID();
       const checkoutToken = this.tokenFor(paymentId, idempotencyKey);
-      const expiresAt = new Date(Date.now() + ttlSeconds * 1000);
+      const expiresAt = effectiveExpiresAt;
       const provider = input.provider ?? 'mock_gateway';
       const [payment] = await trx<PaymentRow>('payment_transactions')
         .insert({
