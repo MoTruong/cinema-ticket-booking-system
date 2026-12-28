@@ -115,7 +115,7 @@ describe('Cross-service x-request-id propagation', () => {
     const notificationApp = express();
     notificationApp.use(createNotificationHttpLogger(notificationLogger));
     notificationApp.post('/api/v1/notifications/send', (_req, res) => {
-      res.status(202).json({ notificationId: randomUUID(), status: 'sent' });
+      res.status(200).json({ notificationId: randomUUID(), status: 'sent' });
     });
 
     notificationServer = await new Promise<http.Server>((resolve) => {

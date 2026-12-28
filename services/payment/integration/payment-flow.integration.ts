@@ -55,12 +55,21 @@ describe('payment lifecycle with PostgreSQL', () => {
     if (database) await database.destroy();
   });
 
-  async function createPayment(idempotencyKey = 'integration-create-001') {
+  async function createPayment(
+    idempotencyKey = 'integration-create-001',
+    extra: { expiresAt?: string } = {},
+  ) {
     return request(app)
       .post('/payments/sessions')
       .set('X-API-Key', internalApiKey)
       .set('Idempotency-Key', idempotencyKey)
-      .send({ bookingId, bookingCode: 'CNM-8X4K2P9Q', amount: 210000, currency: 'VND' });
+      .send({
+        bookingId,
+        bookingCode: 'CNM-8X4K2P9Q',
+        amount: 210000,
+        currency: 'VND',
+        ...extra,
+      });
   }
 
   it('persists creation and returns the same response capability for an idempotent retry', async () => {
@@ -214,5 +223,156 @@ describe('payment lifecycle with PostgreSQL', () => {
     expect(byId.get(overdue.body.paymentId)?.completed_at).not.toBeNull();
     expect(byId.get(active.body.paymentId)?.status).toBe('pending');
     expect(byId.get(succeeded.body.paymentId)?.status).toBe('succeeded');
+  });
+
+  it('clamps expiresAt against sessionTtlSeconds, rejects past expiresAt, and preserves default when omitted', async () => {
+    const shortTarget = new Date(Date.now() + 180_000).toISOString();
+    const shortRes = await createPayment('integration-exp-short', { expiresAt: shortTarget });
+    expect(shortRes.status).toBe(201);
+    expect(new Date(shortRes.body.expiresAt).getTime()).toBe(new Date(shortTarget).getTime());
+
+    const longTarget = new Date(Date.now() + 3_600_000).toISOString();
+    const beforeLong = Date.now();
+    const longRes = await createPayment('integration-exp-long', { expiresAt: longTarget });
+    expect(longRes.status).toBe(201);
+    expect(new Date(longRes.body.expiresAt).getTime()).toBeLessThanOrEqual(
+      beforeLong + 900_000 + 5_000,
+    );
+
+    const pastRes = await createPayment('integration-exp-past', {
+      expiresAt: new Date(Date.now() - 10_000).toISOString(),
+    });
+    expect(pastRes.status).toBe(400);
+
+    const beforeDefault = Date.now();
+    const defaultRes = await createPayment('integration-exp-default');
+    expect(defaultRes.status).toBe(201);
+    expect(new Date(defaultRes.body.expiresAt).getTime()).toBeGreaterThanOrEqual(
+      beforeDefault + 890_000,
+    );
+  });
+
+  it('refunds a succeeded payment, emits payment.refunded webhook idempotently, and blocks non-succeeded refunds', async () => {
+    const pendingRes = await createPayment('integration-refund-pending');
+    await request(app)
+      .post(`/payments/sessions/${pendingRes.body.paymentId}/refund`)
+      .set('X-API-Key', internalApiKey)
+      .set('Idempotency-Key', 'refund-pending-key')
+      .send({})
+      .expect(409);
+
+    const created = await createPayment('integration-refund-ok');
+    await request(app)
+      .post(`/payments/sessions/${created.body.paymentId}/checkout`)
+      .set('Authorization', `Bearer ${created.body.checkoutToken}`)
+      .send({ outcome: 'SUCCESS' })
+      .expect(200);
+
+    webhookFetch.mockClear();
+
+    const refundRes = await request(app)
+      .post(`/payments/sessions/${created.body.paymentId}/refund`)
+      .set('X-API-Key', internalApiKey)
+      .set('Idempotency-Key', 'refund-ok-key-001')
+      .set('X-Request-ID', 'refund-int-trace')
+      .send({ reason: 'Customer requested cancellation' })
+      .expect(200);
+
+    expect(refundRes.body).toMatchObject({
+      paymentId: created.body.paymentId,
+      status: 'REFUNDED',
+      webhookDelivered: true,
+    });
+    expect(refundRes.body.refundedAt).toBeTypeOf('string');
+    expect(webhookFetch).toHaveBeenCalledTimes(1);
+
+    const deliveries = await database('webhook_deliveries').where({
+      transaction_id: created.body.paymentId,
+      event_type: 'payment.refunded',
+    });
+    expect(deliveries).toHaveLength(1);
+    expect(deliveries[0].status).toBe('delivered');
+
+    const retryRes = await request(app)
+      .post(`/payments/sessions/${created.body.paymentId}/refund`)
+      .set('X-API-Key', internalApiKey)
+      .set('Idempotency-Key', 'refund-ok-key-001')
+      .send({ reason: 'Customer requested cancellation' })
+      .expect(200);
+    expect(retryRes.body.status).toBe('REFUNDED');
+    expect(webhookFetch).toHaveBeenCalledTimes(1);
+
+    await request(app)
+      .post(`/payments/sessions/${created.body.paymentId}/refund`)
+      .set('X-API-Key', internalApiKey)
+      .set('Idempotency-Key', 'refund-ok-key-001')
+      .send({ reason: 'Different reason' })
+      .expect(409);
+
+    await request(app)
+      .post(`/payments/sessions/${created.body.paymentId}/refund`)
+      .set('X-API-Key', internalApiKey)
+      .set('Idempotency-Key', 'refund-ok-key-002')
+      .send({})
+      .expect(409);
+  });
+
+  it('schedules backoff on webhook failure, retries due deliveries with the same event_id, and re-dispatches on idempotent checkout', async () => {
+    const first = await createPayment('integration-retry-sweeper');
+    webhookFetch.mockResolvedValueOnce({ ok: false, status: 503 });
+
+    const checkoutRes = await request(app)
+      .post(`/payments/sessions/${first.body.paymentId}/checkout`)
+      .set('Authorization', `Bearer ${first.body.checkoutToken}`)
+      .send({ outcome: 'SUCCESS' })
+      .expect(200);
+    expect(checkoutRes.body.webhookDelivered).toBe(false);
+
+    const failedDelivery = await database('webhook_deliveries')
+      .where({ transaction_id: first.body.paymentId })
+      .first();
+    expect(failedDelivery.status).toBe('failed');
+    expect(failedDelivery.attempt_count).toBe(1);
+    expect(failedDelivery.next_retry_at).not.toBeNull();
+
+    const logger = createLogger({ level: 'silent' });
+    const dispatcher = new WebhookDispatcher({
+      database,
+      logger,
+      secret: webhookSecret,
+      timeoutMs: 1000,
+      fetchImpl: webhookFetch,
+    });
+    const summary = await dispatcher.retryDueDeliveries({
+      now: new Date(new Date(failedDelivery.next_retry_at).getTime() + 1000),
+    });
+    expect(summary).toEqual({ claimed: 1, delivered: 1, failed: 0 });
+
+    const retriedDelivery = await database('webhook_deliveries')
+      .where({ id: failedDelivery.id })
+      .first();
+    expect(retriedDelivery.event_id).toBe(failedDelivery.event_id);
+    expect(retriedDelivery.status).toBe('delivered');
+    expect(retriedDelivery.attempt_count).toBe(2);
+    expect(retriedDelivery.next_retry_at).toBeNull();
+
+    const second = await createPayment('integration-retry-checkout-idempotent');
+    webhookFetch.mockResolvedValueOnce({ ok: false, status: 503 });
+    const initialFail = await request(app)
+      .post(`/payments/sessions/${second.body.paymentId}/checkout`)
+      .set('Authorization', `Bearer ${second.body.checkoutToken}`)
+      .send({ outcome: 'FAILED' })
+      .expect(200);
+    expect(initialFail.body.webhookDelivered).toBe(false);
+
+    const retryCheckout = await request(app)
+      .post(`/payments/sessions/${second.body.paymentId}/checkout`)
+      .set('Authorization', `Bearer ${second.body.checkoutToken}`)
+      .send({ outcome: 'FAILED' })
+      .expect(200);
+    expect(retryCheckout.body.webhookDelivered).toBe(true);
+    expect(
+      await database('webhook_deliveries').where({ transaction_id: second.body.paymentId }),
+    ).toHaveLength(1);
   });
 });

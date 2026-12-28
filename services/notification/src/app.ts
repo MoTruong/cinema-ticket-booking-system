@@ -37,6 +37,7 @@ export function createApp({
   app.use(express.json({ limit: '64kb' }));
 
   app.get('/health', async (_request, response) => {
+    response.setHeader('Cache-Control', 'no-store');
     try {
       await Promise.all([database.raw('select 1'), checkSmtp()]);
       response.status(200).json({ status: 'ok', service: NOTIFICATION_SERVICE_NAME });
@@ -131,11 +132,24 @@ export function createApp({
 
   const onError: ErrorRequestHandler = (error: unknown, req, res, next) => {
     if (res.headersSent) return next(new Error('Notification request failed'));
-    if (typeof error === 'object' && error !== null && 'status' in error && error.status === 400) {
-      res.status(400).json({
-        error: { code: 'VALIDATION_ERROR', message: 'Malformed request body' },
-      });
-      return;
+    if (typeof error === 'object' && error !== null) {
+      const errType = 'type' in error ? error.type : undefined;
+      const errStatus = 'status' in error ? error.status : undefined;
+      if (errType === 'entity.too.large' || errStatus === 413) {
+        res.status(413).json({
+          error: {
+            code: 'PAYLOAD_TOO_LARGE',
+            message: 'Request body exceeds maximum allowed size',
+          },
+        });
+        return;
+      }
+      if (errType === 'entity.parse.failed' || errStatus === 400) {
+        res.status(400).json({
+          error: { code: 'VALIDATION_ERROR', message: 'Malformed request body' },
+        });
+        return;
+      }
     }
     logger.error({ requestId: req.id }, 'Notification request failed');
     res.status(500).json({

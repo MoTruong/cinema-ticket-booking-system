@@ -26,7 +26,7 @@ export function createKnexNotificationLogStore(database: Knex): NotificationLogS
       const rows = await database('notification_logs')
         .insert({
           event_id: randomUUID(),
-          request_id: input.requestId ? input.requestId.slice(0, 64) : null,
+          request_id: input.requestId ? input.requestId.slice(0, 128) : null,
           notification_type: input.notificationType,
           recipient_email: input.recipientEmail.slice(0, 255),
           subject: input.subject.slice(0, 255),

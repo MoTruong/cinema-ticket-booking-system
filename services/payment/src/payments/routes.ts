@@ -9,6 +9,7 @@ import {
   checkoutSchema,
   createPaymentSchema,
   IDEMPOTENCY_KEY_PATTERN,
+  refundPaymentSchema,
 } from './schemas.js';
 import { toPaymentDto } from './types.js';
 
@@ -25,9 +26,10 @@ function singleHeader(req: Request, name: string): string | undefined {
 
 function checkoutToken(req: Request): string | undefined {
   const authorization = singleHeader(req, 'authorization');
-  if (!authorization?.startsWith('Bearer ')) return undefined;
-  const token = authorization.slice(7);
-  if (!CHECKOUT_TOKEN_PATTERN.test(token)) return undefined;
+  if (!authorization) return undefined;
+  const match = /^Bearer +([A-Za-z0-9_-]{43})$/i.exec(authorization);
+  const token = match?.[1];
+  if (!token || !CHECKOUT_TOKEN_PATTERN.test(token)) return undefined;
   return token;
 }
 
@@ -73,6 +75,12 @@ export function createPaymentRouter(options: PaymentRoutesOptions): Router {
         String(req.id),
         options.sessionTtlSeconds,
       );
+      if (result.kind === 'invalid_expires_at') {
+        res.status(400).json({
+          error: { code: 'VALIDATION_ERROR', message: 'expiresAt must be in the future' },
+        });
+        return;
+      }
       if (result.kind === 'conflict') {
         res.status(409).json({
           error: { code: 'IDEMPOTENCY_CONFLICT', message: 'Idempotency key already used' },
@@ -161,6 +169,72 @@ export function createPaymentRouter(options: PaymentRoutesOptions): Router {
       let webhookDelivered: boolean | undefined;
       if (result.kind === 'updated') {
         webhookDelivered = await options.dispatcher.dispatch(result.deliveryId, String(req.id));
+      } else if (result.kind === 'existing' && result.pendingDeliveryId) {
+        webhookDelivered = await options.dispatcher.dispatch(
+          result.pendingDeliveryId,
+          String(req.id),
+        );
+      }
+      res.json({
+        ...toPaymentDto(result.payment),
+        ...(webhookDelivered !== undefined ? { webhookDelivered } : {}),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post('/sessions/:id/refund', requireApiKey, async (req, res, next) => {
+    try {
+      const id = paymentIdSchema.safeParse(req.params.id);
+      const body = refundPaymentSchema.safeParse(req.body ?? {});
+      const idempotencyKey = singleHeader(req, 'idempotency-key');
+      if (
+        !id.success ||
+        !body.success ||
+        !idempotencyKey ||
+        !IDEMPOTENCY_KEY_PATTERN.test(idempotencyKey)
+      ) {
+        validationError(res);
+        return;
+      }
+      const result = await options.repository.refund(
+        id.data,
+        idempotencyKey,
+        String(req.id),
+        options.webhookUrl,
+        body.data.reason,
+      );
+      if (result.kind === 'not_found') {
+        res
+          .status(404)
+          .json({ error: { code: 'PAYMENT_NOT_FOUND', message: 'Payment not found' } });
+        return;
+      }
+      if (result.kind === 'idempotency_conflict') {
+        res.status(409).json({
+          error: { code: 'IDEMPOTENCY_CONFLICT', message: 'Idempotency key already used' },
+        });
+        return;
+      }
+      if (result.kind === 'invalid_state') {
+        res.status(409).json({
+          error: {
+            code: 'INVALID_PAYMENT_STATE',
+            message: 'Only succeeded payments can be refunded',
+          },
+          payment: toPaymentDto(result.payment),
+        });
+        return;
+      }
+      let webhookDelivered: boolean | undefined;
+      if (result.kind === 'refunded') {
+        webhookDelivered = await options.dispatcher.dispatch(result.deliveryId, String(req.id));
+      } else if (result.kind === 'existing' && result.pendingDeliveryId) {
+        webhookDelivered = await options.dispatcher.dispatch(
+          result.pendingDeliveryId,
+          String(req.id),
+        );
       }
       res.json({
         ...toPaymentDto(result.payment),

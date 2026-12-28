@@ -23,6 +23,7 @@ async function issueToken(scope = NOTIFICATION_SEND_SCOPE): Promise<string> {
 
 function buildTestApp(overrides?: {
   sendMail?: ReturnType<typeof vi.fn>;
+  logger?: ReturnType<typeof createLogger>;
   logStore?: {
     createPending: ReturnType<typeof vi.fn>;
     markSent: ReturnType<typeof vi.fn>;
@@ -38,7 +39,7 @@ function buildTestApp(overrides?: {
   const app = createApp({
     database: { raw: vi.fn().mockResolvedValue({}) },
     checkSmtp: vi.fn().mockResolvedValue(undefined),
-    logger: createLogger('silent'),
+    logger: overrides?.logger ?? createLogger('silent'),
     sendMail,
     verifyServiceToken: createServiceTokenVerifier({
       key: publicKey,
@@ -136,6 +137,10 @@ describe('POST /api/v1/notifications/send', () => {
     const sent = sendMail.mock.calls[0]?.[0];
     expect(sent.subject).toContain('CTBS-20261216-ABCD');
     expect(sent.html).toContain('data:image/png;base64,');
+    expect(sent.html).toMatch(/180\.000\s₫/);
+    expect(sent.text).toMatch(/180\.000\s₫/);
+    expect(sent.html).not.toContain('180.000 VND');
+    expect(sent.text).not.toContain('180.000 VND');
     expect(sent.text).toContain('QR-TICKET-001');
   });
 
@@ -353,6 +358,9 @@ describe('POST /api/v1/notifications/send', () => {
 
     const sent = sendMail.mock.calls[0]?.[0];
     expect(sent.html).toContain('19:30 26/12/2026');
+    expect(sent.html).toMatch(/180\.000\s₫/);
+    expect(sent.text).toMatch(/180\.000\s₫/);
+    expect(sent.html).not.toContain('180.000 VND');
     expect(sent.html).toContain('&lt;b&gt;Guest&lt;/b&gt;');
     expect(sent.html).not.toContain('<img src=x');
   });
@@ -382,5 +390,118 @@ describe('POST /api/v1/notifications/send', () => {
       '550e8400-e29b-41d4-a716-446655440000',
       'SMTP delivery failed',
     );
+  });
+
+  it('returns 413 PAYLOAD_TOO_LARGE without error logs or stack trace when JSON body exceeds 64kb', async () => {
+    const lines: string[] = [];
+    const logger = createLogger('info', { write: (line) => lines.push(line) });
+    const { app, sendMail } = buildTestApp({ logger });
+    const token = await issueToken();
+
+    const res = await request(app)
+      .post('/api/v1/notifications/send')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        type: 'email_verification',
+        recipientEmail: 'user@cinema.local',
+        recipientName: 'Nguyen Van A',
+        payload: {
+          verificationUrl: 'http://localhost:5174/verify-email?token=abc',
+          note: 'x'.repeat(70 * 1024),
+        },
+      })
+      .expect(413);
+
+    expect(res.body).toEqual({
+      error: {
+        code: 'PAYLOAD_TOO_LARGE',
+        message: 'Request body exceeds maximum allowed size',
+      },
+    });
+    expect(JSON.stringify(res.body)).not.toContain('Error:');
+    expect(sendMail).not.toHaveBeenCalled();
+    const logEntries = lines
+      .join('')
+      .trim()
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as { level?: number });
+    expect(logEntries.some((entry) => (entry.level ?? 0) >= 50)).toBe(false);
+  });
+
+  it('returns 400 VALIDATION_ERROR without error logs when JSON body is malformed', async () => {
+    const lines: string[] = [];
+    const logger = createLogger('info', { write: (line) => lines.push(line) });
+    const { app, sendMail } = buildTestApp({ logger });
+    const token = await issueToken();
+
+    const res = await request(app)
+      .post('/api/v1/notifications/send')
+      .set('Authorization', `Bearer ${token}`)
+      .set('Content-Type', 'application/json')
+      .send('{"type":')
+      .expect(400);
+
+    expect(res.body).toEqual({
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: 'Malformed request body',
+      },
+    });
+    expect(sendMail).not.toHaveBeenCalled();
+    const logEntries = lines
+      .join('')
+      .trim()
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as { level?: number });
+    expect(logEntries.some((entry) => (entry.level ?? 0) >= 50)).toBe(false);
+  });
+
+  it('rejects oversized rendered email bodies with 400 VALIDATION_ERROR across non-ticket templates', async () => {
+    const { app, sendMail } = buildTestApp();
+    const token = await issueToken();
+
+    const cancelledRes = await request(app)
+      .post('/api/v1/notifications/send')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        type: 'booking_cancelled',
+        recipientEmail: 'guest@cinema.local',
+        recipientName: 'Guest',
+        bookingCode: 'CNM-BIGCAN01',
+        payload: {
+          movieTitle: 'Phim Hủy',
+          cancellationReason: '<'.repeat(17_000),
+        },
+      })
+      .expect(400);
+    expect(cancelledRes.body.error.code).toBe('VALIDATION_ERROR');
+
+    const longUrl = `https://example.com/action?token=${'a'.repeat(35_000)}`;
+    const verifyRes = await request(app)
+      .post('/api/v1/notifications/send')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        type: 'email_verification',
+        recipientEmail: 'user@cinema.local',
+        recipientName: 'User',
+        payload: { verificationUrl: longUrl },
+      })
+      .expect(400);
+    expect(verifyRes.body.error.code).toBe('VALIDATION_ERROR');
+
+    const resetRes = await request(app)
+      .post('/api/v1/notifications/send')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        type: 'password_reset',
+        recipientEmail: 'user@cinema.local',
+        recipientName: 'User',
+        payload: { resetUrl: longUrl },
+      })
+      .expect(400);
+    expect(resetRes.body.error.code).toBe('VALIDATION_ERROR');
+    expect(sendMail).not.toHaveBeenCalled();
   });
 });

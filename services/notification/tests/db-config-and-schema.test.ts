@@ -85,17 +85,21 @@ describe('@ctbs/notification database config, migrations & seeds', () => {
   it('notification migration exports up/down and defines required constraints', async () => {
     const dir = path.join(serviceRoot, 'src/db/migrations');
     const files = (await fs.readdir(dir)).filter((f) => f.endsWith('.js')).sort();
-    expect(files).toHaveLength(1);
+    expect(files.length).toBeGreaterThanOrEqual(2);
 
-    const filePath = path.join(dir, files[0]!);
-    const mod = await import(pathToFileURL(filePath).href);
-    expect(typeof mod.up).toBe('function');
-    expect(typeof mod.down).toBe('function');
+    for (const file of files) {
+      const mod = await import(pathToFileURL(path.join(dir, file)).href);
+      expect(typeof mod.up).toBe('function');
+      expect(typeof mod.down).toBe('function');
+    }
 
-    const sql = await fs.readFile(filePath, 'utf8');
+    const sql = (
+      await Promise.all(files.map((file) => fs.readFile(path.join(dir, file), 'utf8')))
+    ).join('\n');
     expect(sql).toContain('chk_notification_logs_type');
     expect(sql).toContain('chk_notification_logs_status');
     expect(sql).toContain('chk_notification_logs_attempt_count');
+    expect(sql).toContain('varchar(128)');
   });
 
   it('notification skeleton seed exports seed(knex)', async () => {

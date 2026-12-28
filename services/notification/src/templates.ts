@@ -84,10 +84,15 @@ function sanitizeSafeUrl(value: unknown): string | null {
   }
 }
 
+const vndFormatter = new Intl.NumberFormat('vi-VN', {
+  style: 'currency',
+  currency: 'VND',
+});
+
 function formatVnd(amount: unknown): string {
   const numeric = asPositiveNumber(amount);
   if (numeric === null) return '';
-  return `${new Intl.NumberFormat('vi-VN').format(Math.round(numeric))} VND`;
+  return vndFormatter.format(Math.round(numeric));
 }
 
 /**
@@ -250,6 +255,7 @@ function wrapHtml(title: string, bodyHtml: string): string {
 export async function renderNotificationEmail(input: SendNotificationBody): Promise<RenderedEmail> {
   const safeName = escapeHtml(input.recipientName);
   const { payload } = input;
+  let rendered: RenderedEmail;
 
   switch (input.type) {
     case 'email_verification': {
@@ -281,7 +287,8 @@ export async function renderNotificationEmail(input: SendNotificationBody): Prom
          ${expiryNote ? `<p style="font-size:13px;color:#4b5563;">${escapeHtml(expiryNote)}</p>` : ''}`,
       );
 
-      return { subject, text: textLines.join('\n'), html };
+      rendered = { subject, text: textLines.join('\n'), html };
+      break;
     }
 
     case 'password_reset': {
@@ -315,7 +322,8 @@ export async function renderNotificationEmail(input: SendNotificationBody): Prom
          ${expiryNote ? `<p style="font-size:13px;color:#4b5563;">${escapeHtml(expiryNote)}</p>` : ''}`,
       );
 
-      return { subject, text: textLines.join('\n'), html };
+      rendered = { subject, text: textLines.join('\n'), html };
+      break;
     }
 
     case 'booking_ticket': {
@@ -425,9 +433,8 @@ export async function renderNotificationEmail(input: SendNotificationBody): Prom
       );
       const text = textLines.join('\n');
 
-      assertWithinEmailSizeLimits(text, html);
-
-      return { subject, text, html };
+      rendered = { subject, text, html };
+      break;
     }
 
     case 'booking_cancelled': {
@@ -484,7 +491,11 @@ export async function renderNotificationEmail(input: SendNotificationBody): Prom
          <ul style="padding-left:20px;line-height:1.6;">${detailItems.join('')}</ul>`,
       );
 
-      return { subject, text: textLines.join('\n'), html };
+      rendered = { subject, text: textLines.join('\n'), html };
+      break;
     }
   }
+
+  assertWithinEmailSizeLimits(rendered.text, rendered.html);
+  return rendered;
 }

@@ -15,6 +15,8 @@ export type LogLevel = (typeof LOG_LEVEL_VALUES)[number];
 export type TrustProxySetting = boolean | number;
 
 export const DEFAULT_PAYMENT_EXPIRATION_SWEEP_INTERVAL_MS = 30_000;
+export const DEFAULT_WEBHOOK_RETRY_SWEEP_INTERVAL_MS = 10_000;
+export const DEFAULT_WEBHOOK_MAX_ATTEMPTS = 5;
 
 export interface PaymentEnv {
   nodeEnv: 'development' | 'test' | 'production';
@@ -27,6 +29,8 @@ export interface PaymentEnv {
   webhookMaxAgeSeconds: number;
   apiServiceUrl: string;
   webhookTimeoutMs: number;
+  webhookRetrySweepIntervalMs: number;
+  webhookMaxAttempts: number;
   sessionTtlSeconds: number;
   expirationSweepIntervalMs: number;
   checkoutOrigins: string[];
@@ -108,6 +112,11 @@ const paymentEnvSchema = z
         .default('http://api:3000'),
     ),
     PAYMENT_WEBHOOK_TIMEOUT_MS: positiveInteger(3000, 30_000),
+    PAYMENT_WEBHOOK_RETRY_SWEEP_INTERVAL_MS: positiveInteger(
+      DEFAULT_WEBHOOK_RETRY_SWEEP_INTERVAL_MS,
+      3_600_000,
+    ),
+    PAYMENT_WEBHOOK_MAX_ATTEMPTS: positiveInteger(DEFAULT_WEBHOOK_MAX_ATTEMPTS, 20),
     PAYMENT_SESSION_TTL_SECONDS: positiveInteger(900, 86_400),
     PAYMENT_EXPIRATION_SWEEP_INTERVAL_MS: positiveInteger(
       DEFAULT_PAYMENT_EXPIRATION_SWEEP_INTERVAL_MS,
@@ -180,6 +189,8 @@ export function parsePaymentEnv(env: Record<string, string | undefined> = proces
     webhookMaxAgeSeconds: result.data.PAYMENT_WEBHOOK_MAX_AGE_SECONDS,
     apiServiceUrl: result.data.API_SERVICE_URL.replace(/\/$/, ''),
     webhookTimeoutMs: result.data.PAYMENT_WEBHOOK_TIMEOUT_MS,
+    webhookRetrySweepIntervalMs: result.data.PAYMENT_WEBHOOK_RETRY_SWEEP_INTERVAL_MS,
+    webhookMaxAttempts: result.data.PAYMENT_WEBHOOK_MAX_ATTEMPTS,
     sessionTtlSeconds: result.data.PAYMENT_SESSION_TTL_SECONDS,
     expirationSweepIntervalMs: result.data.PAYMENT_EXPIRATION_SWEEP_INTERVAL_MS,
     checkoutOrigins: result.data.PAYMENT_CHECKOUT_ORIGINS.split(',')

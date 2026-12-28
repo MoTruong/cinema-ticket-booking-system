@@ -7,7 +7,8 @@ import { createDbClient } from './db/client.js';
 import { createLogger } from './logger.js';
 import { startPaymentExpirationSweeper } from './payments/expiration-sweeper.js';
 import { PaymentRepository } from './payments/repository.js';
-import { WebhookDispatcher } from './webhooks/dispatcher.js';
+import { computeWebhookPendingGraceMs, WebhookDispatcher } from './webhooks/dispatcher.js';
+import { startWebhookRetrySweeper } from './webhooks/retry-sweeper.js';
 
 export interface StartedPaymentServer {
   server: Server;
@@ -23,12 +24,15 @@ export async function startServer(
 
   try {
     await database.raw('select 1');
-    const repository = new PaymentRepository(database, env.checkoutTokenSecret);
+    const repository = new PaymentRepository(database, env.checkoutTokenSecret, {
+      initialWebhookRetryGraceMs: computeWebhookPendingGraceMs(env.webhookTimeoutMs),
+    });
     const dispatcher = new WebhookDispatcher({
       database,
       logger,
       secret: env.webhookSecret,
       timeoutMs: env.webhookTimeoutMs,
+      maxAttempts: env.webhookMaxAttempts,
     });
     const app = createApp({
       env,
@@ -60,6 +64,11 @@ export async function startServer(
       logger,
       intervalMs: env.expirationSweepIntervalMs,
     });
+    const webhookRetrySweeper = startWebhookRetrySweeper({
+      dispatcher,
+      logger,
+      intervalMs: env.webhookRetrySweepIntervalMs,
+    });
 
     let closed = false;
     const close = async (): Promise<void> => {
@@ -68,7 +77,7 @@ export async function startServer(
       process.off('SIGINT', onSignal);
       process.off('SIGTERM', onSignal);
       try {
-        await expirationSweeper.stop();
+        await Promise.all([expirationSweeper.stop(), webhookRetrySweeper.stop()]);
         await new Promise<void>((resolve, reject) =>
           server.close((error) => (error ? reject(error) : resolve())),
         );

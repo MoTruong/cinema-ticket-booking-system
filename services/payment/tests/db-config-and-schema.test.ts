@@ -103,6 +103,8 @@ describe('@ctbs/payment database config, migrations & seeds', () => {
     expect(sql).toContain('chk_webhook_deliveries_attempt_count');
     expect(sql).toContain('checkout_token_hash');
     expect(sql).toContain('payment.cancelled');
+    expect(sql).toContain('refund_idempotency_key');
+    expect(sql).toContain('uq_payment_transactions_refund_idempotency_key');
   });
 
   it('payment skeleton seed exports seed(knex)', async () => {

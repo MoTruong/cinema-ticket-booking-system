@@ -11,6 +11,7 @@ const outcomeStatus: Record<CheckoutOutcome, 'succeeded' | 'failed' | 'cancelled
 };
 
 export const DEFAULT_EXPIRED_PAYMENT_SWEEP_BATCH_SIZE = 100;
+export const INITIAL_WEBHOOK_RETRY_GRACE_MS = 10_000;
 
 export const hashCheckoutToken = (token: string): string =>
   createHash('sha256').update(token, 'utf8').digest('hex');
@@ -18,28 +19,51 @@ export const hashCheckoutToken = (token: string): string =>
 const requestFingerprint = (input: CreatePaymentInput): string =>
   createHash('sha256')
     .update(
-      `${input.bookingId}\n${input.bookingCode}\n${input.amount}\n${input.currency}\n${input.provider ?? 'mock_gateway'}`,
+      `${input.bookingId}\n${input.bookingCode}\n${input.amount}\n${input.currency}\n${input.provider ?? 'mock_gateway'}${input.expiresAt !== undefined ? `\n${new Date(input.expiresAt).toISOString()}` : ''}`,
     )
+    .digest('hex');
+
+const refundRequestFingerprint = (paymentId: string, reason?: string): string =>
+  createHash('sha256')
+    .update(`${paymentId}\n${reason ?? ''}`, 'utf8')
     .digest('hex');
 
 export type CreatePaymentResult =
   | { kind: 'created'; payment: PaymentRow; checkoutToken: string }
   | { kind: 'existing'; payment: PaymentRow; checkoutToken: string }
-  | { kind: 'conflict' };
+  | { kind: 'conflict' }
+  | { kind: 'invalid_expires_at' };
 
 export type CheckoutResult =
   | { kind: 'updated'; payment: PaymentRow; deliveryId: string }
-  | { kind: 'existing'; payment: PaymentRow }
+  | { kind: 'existing'; payment: PaymentRow; pendingDeliveryId?: string }
   | { kind: 'conflict'; payment: PaymentRow }
   | { kind: 'expired'; payment: PaymentRow }
   | { kind: 'booking_already_paid'; payment: PaymentRow }
   | { kind: 'not_found' };
 
+export type RefundResult =
+  | { kind: 'refunded'; payment: PaymentRow; deliveryId: string }
+  | { kind: 'existing'; payment: PaymentRow; pendingDeliveryId?: string }
+  | { kind: 'invalid_state'; payment: PaymentRow }
+  | { kind: 'idempotency_conflict' }
+  | { kind: 'not_found' };
+
+export interface PaymentRepositoryOptions {
+  initialWebhookRetryGraceMs?: number;
+}
+
 export class PaymentRepository {
+  private readonly initialWebhookRetryGraceMs: number;
+
   constructor(
     private readonly db: Knex,
     private readonly checkoutSecret: string,
-  ) {}
+    options: PaymentRepositoryOptions = {},
+  ) {
+    this.initialWebhookRetryGraceMs =
+      options.initialWebhookRetryGraceMs ?? INITIAL_WEBHOOK_RETRY_GRACE_MS;
+  }
 
   private tokenFor(paymentId: string, idempotencyKey: string): string {
     return createHmac('sha256', this.checkoutSecret)
@@ -47,12 +71,34 @@ export class PaymentRepository {
       .digest('base64url');
   }
 
+  private async findPendingDeliveryId(
+    trx: Knex.Transaction,
+    transactionId: string,
+    eventType: PaymentWebhookPayload['eventType'],
+  ): Promise<string | undefined> {
+    const undelivered = await trx('webhook_deliveries')
+      .where({ transaction_id: transactionId, event_type: eventType })
+      .whereNot({ status: 'delivered' })
+      .orderBy('created_at', 'desc')
+      .first<{ id: string }>();
+    return undelivered?.id;
+  }
+
   async create(
     input: CreatePaymentInput,
     idempotencyKey: string,
     requestId: string,
     ttlSeconds: number,
+    now?: Date,
   ): Promise<CreatePaymentResult> {
+    let requestedExpiresAtMs: number | undefined;
+    if (input.expiresAt !== undefined) {
+      requestedExpiresAtMs = Date.parse(input.expiresAt);
+      if (!Number.isFinite(requestedExpiresAtMs)) {
+        return { kind: 'invalid_expires_at' };
+      }
+    }
+
     const fingerprint = requestFingerprint(input);
     return this.db.transaction(async (trx) => {
       const existing = await trx<PaymentRow>('payment_transactions')
@@ -68,9 +114,21 @@ export class PaymentRepository {
           : { kind: 'conflict' };
       }
 
+      const nowMs = (now ?? new Date()).getTime();
+      const maxExpiresAtMs = nowMs + ttlSeconds * 1000;
+      let effectiveExpiresAt: Date;
+      if (requestedExpiresAtMs !== undefined) {
+        if (requestedExpiresAtMs <= nowMs) {
+          return { kind: 'invalid_expires_at' };
+        }
+        effectiveExpiresAt = new Date(Math.min(maxExpiresAtMs, requestedExpiresAtMs));
+      } else {
+        effectiveExpiresAt = new Date(maxExpiresAtMs);
+      }
+
       const paymentId = randomUUID();
       const checkoutToken = this.tokenFor(paymentId, idempotencyKey);
-      const expiresAt = new Date(Date.now() + ttlSeconds * 1000);
+      const expiresAt = effectiveExpiresAt;
       const provider = input.provider ?? 'mock_gateway';
       const [payment] = await trx<PaymentRow>('payment_transactions')
         .insert({
@@ -179,9 +237,17 @@ export class PaymentRepository {
         }
         if (payment.status !== 'pending') {
           if (payment.status === 'expired') return { kind: 'expired', payment };
-          return payment.status === desired
-            ? { kind: 'existing', payment }
-            : { kind: 'conflict', payment };
+          if (payment.status === desired) {
+            const pendingDeliveryId = await this.findPendingDeliveryId(
+              trx,
+              payment.id,
+              `payment.${desired}`,
+            );
+            return pendingDeliveryId
+              ? { kind: 'existing', payment, pendingDeliveryId }
+              : { kind: 'existing', payment };
+          }
+          return { kind: 'conflict', payment };
         }
 
         const completedAt = new Date();
@@ -221,6 +287,7 @@ export class PaymentRepository {
             target_url: targetUrl,
             payload,
             status: 'pending',
+            next_retry_at: new Date(completedAt.getTime() + this.initialWebhookRetryGraceMs),
           })
           .returning(['id']);
         return { kind: 'updated', payment: updated, deliveryId: delivery!.id as string };
@@ -233,6 +300,110 @@ export class PaymentRepository {
       ) {
         const payment = await this.db<PaymentRow>('payment_transactions').where({ id }).first();
         if (payment) return { kind: 'booking_already_paid', payment };
+      }
+      throw error;
+    }
+  }
+
+  async refund(
+    id: string,
+    idempotencyKey: string,
+    requestId: string,
+    targetUrl: string,
+    reason?: string,
+  ): Promise<RefundResult> {
+    const fingerprint = refundRequestFingerprint(id, reason);
+    try {
+      return await this.db.transaction(async (trx) => {
+        const payment = await trx<PaymentRow>('payment_transactions')
+          .where({ id })
+          .forUpdate()
+          .first();
+        if (!payment) return { kind: 'not_found' };
+
+        if (payment.status === 'pending' && new Date(payment.expires_at).getTime() <= Date.now()) {
+          const now = new Date();
+          const [expired] = await trx<PaymentRow>('payment_transactions')
+            .where({ id, status: 'pending' })
+            .update({ status: 'expired', completed_at: now, updated_at: now })
+            .returning('*');
+          return {
+            kind: 'invalid_state',
+            payment: expired ?? { ...payment, status: 'expired', completed_at: now },
+          };
+        }
+
+        if (payment.status === 'refunded') {
+          if (payment.refund_idempotency_key === idempotencyKey) {
+            if (payment.refund_request_fingerprint === fingerprint) {
+              const pendingDeliveryId = await this.findPendingDeliveryId(
+                trx,
+                payment.id,
+                'payment.refunded',
+              );
+              return pendingDeliveryId
+                ? { kind: 'existing', payment, pendingDeliveryId }
+                : { kind: 'existing', payment };
+            }
+            return { kind: 'idempotency_conflict' };
+          }
+          return { kind: 'invalid_state', payment };
+        }
+
+        if (payment.status !== 'succeeded') {
+          return { kind: 'invalid_state', payment };
+        }
+
+        const refundedAt = new Date();
+        const [updated] = await trx<PaymentRow>('payment_transactions')
+          .where({ id, status: 'succeeded' })
+          .update({
+            status: 'refunded',
+            refunded_at: refundedAt,
+            refund_idempotency_key: idempotencyKey,
+            refund_request_fingerprint: fingerprint,
+            refund_reason: reason ?? null,
+            updated_at: refundedAt,
+            request_id: requestId,
+          })
+          .returning('*');
+        if (!updated) throw new Error('Atomic refund transition failed');
+
+        const eventId = randomUUID();
+        const payload = {
+          eventId,
+          eventType: 'payment.refunded',
+          transactionId: updated.id,
+          bookingId: updated.booking_id,
+          bookingCode: updated.booking_code,
+          amountVnd: updated.amount_vnd,
+          currency: 'VND',
+          provider: updated.provider,
+          status: 'refunded',
+          occurredAt: refundedAt.toISOString(),
+          failureReason: updated.refund_reason ?? null,
+        } satisfies PaymentWebhookPayload;
+
+        const [delivery] = await trx('webhook_deliveries')
+          .insert({
+            event_id: eventId,
+            transaction_id: updated.id,
+            event_type: 'payment.refunded',
+            target_url: targetUrl,
+            payload,
+            status: 'pending',
+            next_retry_at: new Date(refundedAt.getTime() + this.initialWebhookRetryGraceMs),
+          })
+          .returning(['id']);
+        return { kind: 'refunded', payment: updated, deliveryId: delivery!.id as string };
+      });
+    } catch (error) {
+      const pgError = error as { code?: string; constraint?: string };
+      if (
+        pgError.code === '23505' &&
+        pgError.constraint === 'uq_payment_transactions_refund_idempotency_key'
+      ) {
+        return { kind: 'idempotency_conflict' };
       }
       throw error;
     }

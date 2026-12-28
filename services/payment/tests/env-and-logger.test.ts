@@ -22,12 +22,22 @@ describe('payment environment configuration', () => {
       checkoutTokenSecret: validEnv.PAYMENT_CHECKOUT_TOKEN_SECRET,
       checkoutRateLimit: 20,
       expirationSweepIntervalMs: 30_000,
+      webhookRetrySweepIntervalMs: 10_000,
+      webhookMaxAttempts: 5,
       trustProxy: false,
     });
     expect(
-      parsePaymentEnv({ ...validEnv, PAYMENT_EXPIRATION_SWEEP_INTERVAL_MS: '12000' })
-        .expirationSweepIntervalMs,
-    ).toBe(12_000);
+      parsePaymentEnv({
+        ...validEnv,
+        PAYMENT_EXPIRATION_SWEEP_INTERVAL_MS: '12000',
+        PAYMENT_WEBHOOK_RETRY_SWEEP_INTERVAL_MS: '4500',
+        PAYMENT_WEBHOOK_MAX_ATTEMPTS: '8',
+      }),
+    ).toMatchObject({
+      expirationSweepIntervalMs: 12_000,
+      webhookRetrySweepIntervalMs: 4_500,
+      webhookMaxAttempts: 8,
+    });
   });
 
   it('falls back to PORT when PAYMENT_PORT is missing and prefers PAYMENT_PORT', () => {
@@ -80,6 +90,11 @@ describe('payment environment configuration', () => {
       { ...validEnv, PAYMENT_EXPIRATION_SWEEP_INTERVAL_MS: '0' },
       'PAYMENT_EXPIRATION_SWEEP_INTERVAL_MS',
     ],
+    [
+      { ...validEnv, PAYMENT_WEBHOOK_RETRY_SWEEP_INTERVAL_MS: '0' },
+      'PAYMENT_WEBHOOK_RETRY_SWEEP_INTERVAL_MS',
+    ],
+    [{ ...validEnv, PAYMENT_WEBHOOK_MAX_ATTEMPTS: '0' }, 'PAYMENT_WEBHOOK_MAX_ATTEMPTS'],
     [{ ...validEnv, PAYMENT_WEBHOOK_MAX_AGE_SECONDS: '0' }, 'PAYMENT_WEBHOOK_MAX_AGE_SECONDS'],
   ])('fails closed for invalid configuration', (env, field) => {
     expect(() => parsePaymentEnv(env)).toThrow(field);
