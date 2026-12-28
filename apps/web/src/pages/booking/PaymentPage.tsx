@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { TWO_COLUMN } from '@/components/booking/layout';
 import { useAuth } from '@/contexts/auth-context';
-import { useBooking } from '@/contexts/booking-context';
+import { clearPersistedBookingState, useBooking } from '@/contexts/booking-context';
 import { useMovieDetailQuery, useShowtimeDetailQuery } from '@/hooks/use-catalog';
 import { authApi } from '@/lib/auth-api';
 import { bookingApi } from '@/lib/booking-api';
@@ -288,7 +288,7 @@ export function Component() {
   const [params] = useSearchParams();
   const demo = params.get('demo'); // 'fail' | 'timeout' to review the error states
   const { user } = useAuth();
-  const { state, dispatch } = useBooking();
+  const { state } = useBooking();
   const [failed, setFailed] = useState(false);
   const [isPending, setIsPending] = useState(false);
   const locationState = location.state as {
@@ -353,12 +353,12 @@ export function Component() {
 
       setIsPending(false);
       const tokenQuery = guestManageToken ? `?token=${encodeURIComponent(guestManageToken)}` : '';
-      const guestEmail = state.guestContact?.email;
-      dispatch({ type: 'RESET_BOOKING' });
+      clearPersistedBookingState(showtimeId);
+      // leaving the booking route unmounts BookingProvider, which clears the cart; no RESET needed
       navigate(`/bookings/result/${bookingCode}${tokenQuery}`, {
         state: {
           booking: confirmedBooking,
-          email: guestEmail,
+          email: state.guestContact?.email,
           showtimeId,
           guestManageToken,
         },
@@ -383,7 +383,7 @@ export function Component() {
       onPay={() => void handlePay()}
       onRetry={() => setFailed(false)}
       onCancel={() => {
-        dispatch({ type: 'RESET_BOOKING' });
+        clearPersistedBookingState(showtimeId);
         navigate(`/movies/${showtime.movieId}`);
       }}
     />

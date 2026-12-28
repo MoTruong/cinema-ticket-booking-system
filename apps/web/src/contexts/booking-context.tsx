@@ -26,6 +26,15 @@ function getBookingStorageKey(showtimeId: string): string {
   return `${BOOKING_STORAGE_PREFIX}${showtimeId}`;
 }
 
+export function clearPersistedBookingState(showtimeId?: string): void {
+  if (!showtimeId || typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(getBookingStorageKey(showtimeId));
+  } catch {
+    // Ignore storage quota / private mode errors
+  }
+}
+
 function readPersistedBookingState(showtimeId?: string): BookingState {
   if (!showtimeId || typeof window === 'undefined') return initialBookingState;
   try {

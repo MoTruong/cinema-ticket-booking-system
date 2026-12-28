@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import { QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '@/contexts/auth-context';
 import type { BookingState } from '@/contexts/booking-reducer';
 import { apiClient } from '@/lib/api-client';
 import { resetAuthSessionForTests } from '@/lib/auth-session';
+import { bookingApi } from '@/lib/booking-api';
+import { catalogApi } from '@/lib/catalog-api';
 import { queryClient } from '@/lib/query-client';
 import { routes } from '@/routes/router';
 
@@ -88,6 +90,29 @@ describe('PaymentPage reload persistence (#66)', () => {
     expect(await screen.findByText('CNM-RELOAD1')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Thanh toán' })).toBeTruthy();
     expect(memoryRouter.state.location.pathname).toBe(`/booking/${SHOWTIME_ID}/payment`);
+
+    vi.spyOn(bookingApi, 'completePaymentCheckout').mockResolvedValueOnce({
+      status: 'SUCCESS',
+    } as never);
+    vi.spyOn(catalogApi, 'lookupGuestBooking').mockResolvedValueOnce({
+      id: 'bk-1',
+      bookingCode: 'CNM-RELOAD1',
+      status: 'confirmed',
+      totalAmount: 120000,
+      paymentMethod: 'qr',
+      paymentStatus: 'paid',
+      tickets: [],
+      concessions: [],
+      createdAt: new Date().toISOString(),
+      canManage: true,
+    } as never);
+
+    fireEvent.click(screen.getByRole('button', { name: /Tiếp tục với mã QR/i }));
+
+    await waitFor(() => {
+      expect(memoryRouter.state.location.pathname).toBe('/bookings/result/CNM-RELOAD1');
+    });
+    expect(window.sessionStorage.getItem(`ctbs.booking:${SHOWTIME_ID}`)).toBeNull();
   });
 
   it('redirects to seats step when opening /payment with no persisted booking state', async () => {
