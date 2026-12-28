@@ -34,11 +34,11 @@ verify_role "$NOTIFICATION_DB_USER" "$NOTIFICATION_DB_PASSWORD" "$NOTIFICATION_D
 
 for db in "$API_DB_NAME" "$API_TEST_DB_NAME"; do
   extensions="$(PGPASSWORD="$API_DB_PASSWORD" psql -X -w -h 127.0.0.1 -U "$API_DB_USER" -d "$db" \
-    -Atc "SELECT count(*) FROM pg_extension WHERE extname IN ('btree_gist', 'pg_trgm')")"
-  if [ "$extensions" != 2 ]; then
-    printf 'Missing required extensions on %s\n' "$db" >&2
+    -Atc "SELECT count(*) FROM pg_extension WHERE extname IN ('btree_gist', 'pg_trgm', 'unaccent')")"
+  if [ "$extensions" != 3 ]; then
+    printf 'Missing required extensions on %s (expected btree_gist, pg_trgm, unaccent)\n' "$db" >&2
     exit 1
   fi
 done
 
-printf 'Verified 6 allowed connections, 12 denied cross-service connections, and both API extensions.\n'
+printf 'Verified 6 allowed connections, 12 denied cross-service connections, and all 3 API extensions.\n'

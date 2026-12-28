@@ -234,13 +234,21 @@ khi muốn xóa container và network; không thêm `-v` nếu cần giữ dữ 
 Các container giao tiếp trên network `cinema-network` bằng tên service, không dùng
 `localhost`: `postgres:5432`, `mailpit:1025`, `api:3000`, `payment:3001` và
 `notification:3002`. Ba tài khoản database riêng được tạo khi volume PostgreSQL
-được khởi tạo lần đầu. Quyền `PUBLIC` bị thu hồi trên cả database runtime và database
-test, sau đó quyền kết nối chỉ được cấp cho role sở hữu của từng service. Hai extension
-`btree_gist` và `pg_trgm` được bật trên `cinema_api` và `cinema_api_test`.
+được khởi tạo lần đầu. Quyền `PUBLIC` bị thu hồi trên cả database runtime, database
+test và `template1`, sau đó quyền kết nối chỉ được cấp cho role sở hữu của từng service. Ba extension
+`btree_gist`, `pg_trgm` và `unaccent` được bật trên `cinema_api` và `cinema_api_test`.
 
-Compose chỉ mount `docker/postgres/init-databases.sh` để bootstrap. Repo cũng
-có `infra/postgres/init-databases.sql` từ PR #6, cần thống nhất hai file trong
-một thay đổi riêng trước khi chuyển sang dùng chung.
+Compose mount `docker/postgres/init-databases.sh` để bootstrap tự động bằng biến môi trường.
+Khi khởi tạo Managed PostgreSQL trên cloud bằng `infra/postgres/init-databases.sql`, truyền mật khẩu
+qua biến `psql -v` (không hardcode mật khẩu trong SQL):
+
+```bash
+psql "$ADMIN_DATABASE_URL" -v ON_ERROR_STOP=1 \
+  -v api_db_password="$API_DB_PASSWORD" \
+  -v payment_db_password="$PAYMENT_DB_PASSWORD" \
+  -v notification_db_password="$NOTIFICATION_DB_PASSWORD" \
+  -f infra/postgres/init-databases.sql
+```
 
 Kiểm tra kết nối chéo và extension sau khi PostgreSQL đã healthy:
 
