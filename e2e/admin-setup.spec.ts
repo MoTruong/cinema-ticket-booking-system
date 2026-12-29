@@ -359,7 +359,8 @@ test.describe('L1: Admin system setup via UI and customer verification', () => {
       await cinemaLink.click();
 
       await expect(guestPage).toHaveURL(new RegExp(`/showtimes\\?cinemaId=${cinemaId}$`));
-      await expect(guestPage.getByText(data.cinemaName)).toBeVisible();
+      // scoped to <main>: the site footer also lists every cinema by name
+      await expect(guestPage.getByRole('main').getByText(data.cinemaName)).toBeVisible();
 
       await guestPage
         .getByRole('group', { name: 'Ngày chiếu' })
