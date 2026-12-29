@@ -7,24 +7,14 @@ import {
 } from '@ctbs/shared';
 import { Router, type RequestHandler } from 'express';
 import type { AuthConfig } from '../auth/config.js';
-import { AppError } from '../lib/errors.js';
 import { parseWithSchema } from '../lib/validation.js';
-import { createAuthenticateMiddleware } from '../middlewares/authenticate.js';
+import { createRequireAuthMiddleware } from '../middlewares/authenticate.js';
 import { authorize } from '../middlewares/authorize.js';
 import { scopeToCinema } from '../middlewares/scope-to-cinema.js';
 import type { ReportsRepository } from '../repositories/reports.js';
 
 export interface ReportsRouterOptions {
   authConfig?: AuthConfig;
-}
-
-function createRequireAuthMiddleware(authConfig?: AuthConfig): RequestHandler {
-  if (authConfig) {
-    return createAuthenticateMiddleware(authConfig);
-  }
-  return (_req, _res, next) => {
-    next(new AppError(500, 'AUTH_NOT_CONFIGURED', 'Authentication configuration is missing'));
-  };
 }
 
 function createReportQueryValidator(schema: z.ZodType): RequestHandler {

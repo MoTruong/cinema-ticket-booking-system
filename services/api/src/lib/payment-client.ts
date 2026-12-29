@@ -21,6 +21,7 @@ export interface CreatePaymentSessionInput {
   amountVnd: number;
   idempotencyKey: string;
   paymentProvider?: PaymentProvider;
+  expiresAt?: string;
   requestId?: string;
 }
 
@@ -32,8 +33,23 @@ export interface CreatedPaymentSessionResult {
   paymentUrl: string;
 }
 
+export interface RefundPaymentSessionInput {
+  paymentId: string;
+  idempotencyKey: string;
+  reason?: string;
+  requestId?: string;
+}
+
+export interface RefundPaymentSessionResult {
+  paymentId: string;
+  status: 'REFUNDED';
+  refundedAt: string | null;
+  webhookDelivered?: boolean;
+}
+
 export interface PaymentClient {
   createSession(input: CreatePaymentSessionInput): Promise<CreatedPaymentSessionResult>;
+  refundSession?(input: RefundPaymentSessionInput): Promise<RefundPaymentSessionResult>;
 }
 
 const PaymentServiceSessionResponseSchema = z.object({
@@ -41,6 +57,13 @@ const PaymentServiceSessionResponseSchema = z.object({
   status: z.string().min(1),
   expiresAt: z.iso.datetime({ offset: true }),
   checkoutToken: z.string().min(16),
+});
+
+const PaymentServiceRefundResponseSchema = z.object({
+  paymentId: z.uuid(),
+  status: z.literal('REFUNDED'),
+  refundedAt: z.iso.datetime({ offset: true }).nullable().optional(),
+  webhookDelivered: z.boolean().optional(),
 });
 
 function parseHttpBaseUrl(rawUrl: string, envName: string): string {
@@ -126,6 +149,7 @@ export function createHttpPaymentClient(
             amount: input.amountVnd,
             currency: 'VND',
             ...(input.paymentProvider !== undefined ? { provider: input.paymentProvider } : {}),
+            ...(input.expiresAt !== undefined ? { expiresAt: input.expiresAt } : {}),
           }),
           redirect: 'error',
           signal: AbortSignal.timeout(config.timeoutMs),
@@ -176,6 +200,81 @@ export function createHttpPaymentClient(
         expiresAt: parsed.data.expiresAt,
         checkoutToken: parsed.data.checkoutToken,
         paymentUrl: `${config.publicBaseUrl}/payments/sessions/${parsed.data.paymentId}/checkout`,
+      };
+    },
+
+    async refundSession(input: RefundPaymentSessionInput): Promise<RefundPaymentSessionResult> {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-API-Key': config.internalApiKey,
+        'Idempotency-Key': input.idempotencyKey,
+      };
+      if (input.requestId) {
+        headers['X-Request-ID'] = input.requestId;
+      }
+
+      const trimmedReason = input.reason?.trim();
+      const refundUrl = `${config.baseUrl}/payments/sessions/${encodeURIComponent(input.paymentId)}/refund`;
+
+      let response: Response;
+      try {
+        response = await fetchImpl(refundUrl, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(trimmedReason ? { reason: trimmedReason.slice(0, 255) } : {}),
+          redirect: 'error',
+          signal: AbortSignal.timeout(config.timeoutMs),
+        });
+      } catch (err) {
+        if (err instanceof Error && err.name === 'TimeoutError') {
+          throw new AppError(
+            504,
+            'PAYMENT_SERVICE_TIMEOUT',
+            'Payment service timed out while processing refund',
+          );
+        }
+        throw new AppError(502, 'PAYMENT_SERVICE_UNAVAILABLE', 'Unable to process payment refund');
+      }
+
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined);
+        if (response.status === 409) {
+          throw new AppError(
+            409,
+            'PAYMENT_REFUND_REJECTED',
+            'Payment service rejected refund request',
+          );
+        }
+        throw new AppError(502, 'PAYMENT_REFUND_FAILED', 'Unable to process payment refund');
+      }
+
+      let parsedJson: unknown;
+      try {
+        parsedJson = await response.json();
+      } catch {
+        throw new AppError(
+          502,
+          'PAYMENT_REFUND_FAILED',
+          'Invalid refund response from payment service',
+        );
+      }
+
+      const parsed = PaymentServiceRefundResponseSchema.safeParse(parsedJson);
+      if (!parsed.success) {
+        throw new AppError(
+          502,
+          'PAYMENT_REFUND_FAILED',
+          'Invalid refund response from payment service',
+        );
+      }
+
+      return {
+        paymentId: parsed.data.paymentId,
+        status: parsed.data.status,
+        refundedAt: parsed.data.refundedAt ?? null,
+        ...(parsed.data.webhookDelivered !== undefined
+          ? { webhookDelivered: parsed.data.webhookDelivered }
+          : {}),
       };
     },
   };

@@ -144,7 +144,7 @@ test.describe('L3: Customer booking flow (authenticated)', () => {
     const authHeader = cancelRequest.headers()['authorization'];
     expect(authHeader).toBeTruthy();
 
-    await expect(page.getByText('Đã hủy').first()).toBeVisible();
+    await expect(page.getByText(/Đã hủy|Đã hoàn tiền/).first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Hủy vé' })).toHaveCount(0);
 
     // Không cho phép hủy lại lần thứ 2 (409 BOOKING_NOT_CANCELLABLE)

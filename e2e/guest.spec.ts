@@ -130,8 +130,8 @@ test.describe('L4: Guest booking, lookup, masking, and cancellation', () => {
       await expect(dialog).toBeVisible();
       await dialog.getByRole('button', { name: 'Xác nhận hủy vé' }).click();
 
-      // Xác minh chuyển sang trạng thái đã hủy & ẩn nút hủy vé
-      await expect(freshPage.getByText('Đã hủy').first()).toBeVisible();
+      // Xác minh chuyển sang trạng thái đã hủy / đã hoàn tiền & ẩn nút hủy vé
+      await expect(freshPage.getByText(/Đã hủy|Đã hoàn tiền/).first()).toBeVisible();
       await expect(freshPage.getByRole('button', { name: 'Hủy vé' })).toHaveCount(0);
 
       // C. Không cho phép hủy lại lần thứ 2

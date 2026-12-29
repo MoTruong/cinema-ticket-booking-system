@@ -46,6 +46,16 @@ export function toIsoDateTime(value: Date | string): string {
 }
 
 /**
+ * Format a nullable database timestamp value into a canonical UTC ISO-8601 string or null.
+ */
+export function toNullableIsoDateTime(value: Date | string | null | undefined): string | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  return toIsoDateTime(value);
+}
+
+/**
  * Format a PostgreSQL DATE value (string or node-pg local Date) into YYYY-MM-DD
  * without shifting the calendar day under non-UTC process timezones.
  */

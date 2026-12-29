@@ -293,10 +293,10 @@ describe('@ctbs/api database config, migrations & seeds', () => {
     );
   });
 
-  it('all 8 API migrations export up and down functions', async () => {
+  it('all 9 API migrations export up and down functions', async () => {
     const dir = path.join(serviceRoot, 'src/db/migrations');
     const files = (await fs.readdir(dir)).filter((f) => f.endsWith('.js')).sort();
-    expect(files).toHaveLength(8);
+    expect(files).toHaveLength(9);
 
     for (const file of files) {
       const mod = await import(pathToFileURL(path.join(dir, file)).href);
@@ -335,6 +335,8 @@ describe('@ctbs/api database config, migrations & seeds', () => {
       'fk_booking_seats_booking_showtime',
       "('pending_payment', 'confirmed', 'cancelled', 'expired', 'refunded')",
       'uq_booking_seats_active',
+      'booking_notification_outbox',
+      'idx_booking_notification_outbox_retry',
     ];
 
     for (const marker of markers) {

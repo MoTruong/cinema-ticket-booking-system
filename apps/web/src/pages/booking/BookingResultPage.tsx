@@ -48,7 +48,8 @@ export function BookingResultView({
   const [activeCode, setActiveCode] = useState(booking.seats[0]?.seatCode ?? '');
   const active = booking.seats.find((s) => s.seatCode === activeCode) ?? booking.seats[0];
   const isConfirmed = booking.status === 'confirmed';
-  const isCancelled = booking.status === 'cancelled';
+  const isRefunded = booking.status === 'refunded';
+  const isCancelled = booking.status === 'cancelled' || booking.status === 'expired';
   const ticketCode = isConfirmed ? (active?.ticketQrCode ?? null) : null;
   const seatTypes = Object.entries(
     booking.seats.reduce<Record<string, number>>((acc, s) => {
@@ -68,7 +69,7 @@ export function BookingResultView({
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-green-100">
               <Check className="h-6 w-6 text-green-600" strokeWidth={2.5} aria-hidden />
             </div>
-          ) : isCancelled ? (
+          ) : isCancelled || isRefunded ? (
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-red-100">
               <AlertCircle className="h-6 w-6 text-red-600" strokeWidth={2.5} aria-hidden />
             </div>
@@ -80,9 +81,11 @@ export function BookingResultView({
           <h1 className="text-2xl font-bold text-gray-900 md:text-4xl">
             {isConfirmed
               ? 'Thanh toán thành công'
-              : isCancelled
-                ? 'Đơn hàng đã hủy'
-                : 'Đang chờ thanh toán'}
+              : isRefunded
+                ? 'Đơn hàng đã hủy & hoàn tiền'
+                : isCancelled
+                  ? 'Đơn hàng đã hủy'
+                  : 'Đang chờ thanh toán'}
           </h1>
         </div>
         {isConfirmed && (

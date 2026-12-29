@@ -2,6 +2,7 @@ import type { RequestHandler, Response } from 'express';
 import type { AuthConfig } from '../auth/config.js';
 import { extractBearerToken, verifyAccessToken } from '../auth/jwt.js';
 import { AuthError } from '../auth/types.js';
+import { AppError } from '../lib/errors.js';
 
 export interface AuthenticateOptions {
   optional?: boolean;
@@ -52,5 +53,17 @@ export function createAuthenticateMiddleware(
       }
       next(err);
     }
+  };
+}
+
+/**
+ * Create a mandatory auth middleware that fails with 500 AUTH_NOT_CONFIGURED when authConfig is omitted.
+ */
+export function createRequireAuthMiddleware(authConfig?: AuthConfig): RequestHandler {
+  if (authConfig) {
+    return createAuthenticateMiddleware(authConfig);
+  }
+  return (_req, _res, next) => {
+    next(new AppError(500, 'AUTH_NOT_CONFIGURED', 'Authentication configuration is missing'));
   };
 }

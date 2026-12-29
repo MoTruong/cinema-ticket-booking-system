@@ -262,6 +262,7 @@ describe('payment-client S2S HTTP client', () => {
       amountVnd: 150000,
       idempotencyKey: `booking-${BOOKING_ID}`,
       paymentProvider: 'mock_card',
+      expiresAt: '2026-12-20T10:10:00.000Z',
     });
 
     const [, init] = fetchMock.mock.calls[0]!;
@@ -271,6 +272,110 @@ describe('payment-client S2S HTTP client', () => {
       amount: 150000,
       currency: 'VND',
       provider: 'mock_card',
+      expiresAt: '2026-12-20T10:10:00.000Z',
+    });
+  });
+
+  it('createHttpPaymentClient.refundSession sends X-API-Key, Idempotency-Key, X-Request-ID and maps errors', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => {
+      return new Response(
+        JSON.stringify({
+          paymentId: PAYMENT_ID,
+          status: 'REFUNDED',
+          refundedAt: '2026-12-20T10:05:00.000Z',
+          webhookDelivered: true,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+
+    const config = {
+      baseUrl: 'http://payment:3001',
+      publicBaseUrl: 'http://localhost:3001',
+      internalApiKey: 'internal-api-key-1234',
+      timeoutMs: 3000,
+    };
+    const client = createHttpPaymentClient(config, fetchMock);
+    const result = await client.refundSession!({
+      paymentId: PAYMENT_ID,
+      idempotencyKey: `refund-booking-${BOOKING_ID}`,
+      reason: 'Customer requested cancellation',
+      requestId: 'req-refund-1',
+    });
+    expect(result).toEqual({
+      paymentId: PAYMENT_ID,
+      status: 'REFUNDED',
+      refundedAt: '2026-12-20T10:05:00.000Z',
+      webhookDelivered: true,
+    });
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe(`http://payment:3001/payments/sessions/${PAYMENT_ID}/refund`);
+    expect(init?.method).toBe('POST');
+    expect(init?.headers).toMatchObject({
+      'X-API-Key': 'internal-api-key-1234',
+      'Idempotency-Key': `refund-booking-${BOOKING_ID}`,
+      'X-Request-ID': 'req-refund-1',
+    });
+    expect(JSON.parse(String(init?.body))).toEqual({
+      reason: 'Customer requested cancellation',
+    });
+
+    const timeoutClient = createHttpPaymentClient(
+      config,
+      vi.fn(async () => {
+        throw new DOMException('Timed out', 'TimeoutError');
+      }),
+    );
+    await expect(
+      timeoutClient.refundSession!({
+        paymentId: PAYMENT_ID,
+        idempotencyKey: `refund-booking-${BOOKING_ID}`,
+      }),
+    ).rejects.toMatchObject<Partial<AppError>>({
+      statusCode: 504,
+      code: 'PAYMENT_SERVICE_TIMEOUT',
+    });
+
+    const rejectedClient = createHttpPaymentClient(
+      config,
+      vi.fn(async () => new Response('Not refundable', { status: 409 })),
+    );
+    await expect(
+      rejectedClient.refundSession!({
+        paymentId: PAYMENT_ID,
+        idempotencyKey: `refund-booking-${BOOKING_ID}`,
+      }),
+    ).rejects.toMatchObject<Partial<AppError>>({
+      statusCode: 409,
+      code: 'PAYMENT_REFUND_REJECTED',
+    });
+
+    const failedClient = createHttpPaymentClient(
+      config,
+      vi.fn(async () => new Response('Internal error', { status: 500 })),
+    );
+    await expect(
+      failedClient.refundSession!({
+        paymentId: PAYMENT_ID,
+        idempotencyKey: `refund-booking-${BOOKING_ID}`,
+      }),
+    ).rejects.toMatchObject<Partial<AppError>>({
+      statusCode: 502,
+      code: 'PAYMENT_REFUND_FAILED',
+    });
+
+    const invalidJsonClient = createHttpPaymentClient(
+      config,
+      vi.fn(async () => new Response('{"bad":true}', { status: 200 })),
+    );
+    await expect(
+      invalidJsonClient.refundSession!({
+        paymentId: PAYMENT_ID,
+        idempotencyKey: `refund-booking-${BOOKING_ID}`,
+      }),
+    ).rejects.toMatchObject<Partial<AppError>>({
+      statusCode: 502,
+      code: 'PAYMENT_REFUND_FAILED',
     });
   });
 

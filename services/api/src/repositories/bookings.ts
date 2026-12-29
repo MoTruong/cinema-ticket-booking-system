@@ -37,11 +37,16 @@ import {
 } from '../lib/booking-helpers.js';
 import { AppError } from '../lib/errors.js';
 import { resolveShowtimeSeatPricesVnd } from '../lib/pricing-resolver.js';
-import { buildPaginationMeta, toIsoDateTime } from '../lib/sql.js';
+import { buildPaginationMeta, toIsoDateTime, toNullableIsoDateTime } from '../lib/sql.js';
 import { getVnDateParts } from '../lib/time-slot.js';
 import { expireOverduePendingBookings } from './booking-expiration.js';
 import { loadActivePricingContext } from './pricing-context.js';
 import { DEFAULT_SEAT_HOLD_POLICY } from './seat-holds-showtimes.js';
+
+export const DEFAULT_TICKET_NOTIFICATION_MAX_ATTEMPTS = 5;
+export const DEFAULT_TICKET_NOTIFICATION_RETRY_BASE_DELAY_MS = 30_000;
+export const DEFAULT_TICKET_NOTIFICATION_RETRY_MAX_DELAY_MS = 300_000;
+export const DEFAULT_TICKET_NOTIFICATION_RETRY_BATCH_SIZE = 10;
 
 export const DEFAULT_BOOKING_POLICY: BookingPolicyConfig = {
   cancelMinHoursBeforeShowtime: DEFAULT_CANCEL_MIN_HOURS_BEFORE_SHOWTIME,
@@ -128,7 +133,52 @@ export interface KnexBookingsRepositoryOptions {
 
 export interface CancelBookingResult {
   booking: Booking;
+  previousStatus: BookingStatus;
   notificationContext: BookingNotificationContext;
+}
+
+export interface LatePaymentReconciliationContext {
+  bookingId: string;
+  bookingCode: string;
+  bookingStatus: BookingStatus;
+  paymentTransactionId: string;
+  eventId: string;
+  amountVnd: number;
+}
+
+export interface EnqueueTicketNotificationRetryInput {
+  bookingId: string;
+  eventId: string;
+  bookingCode: string;
+  recipientEmail: string;
+  recipientName: string;
+  payload: Record<string, unknown>;
+  lastError: string;
+}
+
+export interface TicketNotificationRetrySummary {
+  claimed: number;
+  sent: number;
+  failed: number;
+}
+
+export interface RetryDueTicketNotificationsOptions {
+  sendNotification: (
+    payload: {
+      type: 'booking_ticket';
+      recipientEmail: string;
+      recipientName: string;
+      bookingCode: string;
+      payload: Record<string, unknown>;
+    },
+    options?: { requestId?: string },
+  ) => Promise<unknown>;
+  now?: Date;
+  batchSize?: number;
+  maxAttempts?: number;
+  baseDelayMs?: number;
+  maxDelayMs?: number;
+  shouldStop?: () => boolean;
 }
 
 export type ProcessPaymentWebhookResult =
@@ -142,6 +192,8 @@ export type ProcessPaymentWebhookResult =
       transition: 'confirmed' | 'failed' | 'cancelled' | 'refunded' | 'noop';
       booking: Booking;
       notificationContext?: BookingNotificationContext;
+      latePaymentReconciliation?: LatePaymentReconciliationContext;
+      checkedInRefundConflict?: LatePaymentReconciliationContext;
     };
 
 export interface BookingsRepository {
@@ -162,6 +214,7 @@ export interface BookingsRepository {
   getShowtimeCinemaId(showtimeId: string): Promise<string | null>;
   checkInTicket(input: CheckInTicketInput): Promise<CheckInTicketResponse>;
   processPaymentWebhook(payload: PaymentWebhookPayload): Promise<ProcessPaymentWebhookResult>;
+  enqueueTicketNotificationRetry?(input: EnqueueTicketNotificationRetryInput): Promise<void>;
 }
 
 interface BookingRow {
@@ -290,13 +343,6 @@ function getPgErrorInfo(err: unknown): { code?: string; constraint?: string } {
     ...(code !== undefined ? { code } : {}),
     ...(constraint !== undefined ? { constraint } : {}),
   };
-}
-
-function toNullableIsoDateTime(value: Date | string | null | undefined): string | null {
-  if (value === null || value === undefined) {
-    return null;
-  }
-  return toIsoDateTime(value);
 }
 
 function isPendingBookingOverdue(
@@ -537,8 +583,8 @@ export function createKnexBookingsRepository(
       const mergedConcessions = mergeRequestedConcessions(input.concessions);
 
       return db.transaction(async (trx) => {
-        const now = new Date();
-        const nowIso = now.toISOString();
+        const currentNow = now();
+        const nowIso = currentNow.toISOString();
 
         const showtime = await trx<ShowtimeForBookingRow>('showtimes')
           .select('id', 'cinema_id', 'format', 'starts_at', 'status')
@@ -552,12 +598,12 @@ export function createKnexBookingsRepository(
         if (showtime.status !== 'on_sale') {
           throw new AppError(409, 'SHOWTIME_NOT_ON_SALE', 'Showtime is not currently on sale');
         }
-        if (new Date(showtime.starts_at).getTime() <= now.getTime()) {
+        if (new Date(showtime.starts_at).getTime() <= currentNow.getTime()) {
           throw new AppError(409, 'SHOWTIME_ALREADY_STARTED', 'Showtime has already started');
         }
 
         await expireOverduePendingBookings(trx, {
-          now,
+          now: currentNow,
           showtimeId: input.showtimeId,
           skipLocked: false,
         });
@@ -575,7 +621,7 @@ export function createKnexBookingsRepository(
           .andWhere('sh.hold_token', input.holdToken)
           .andWhere('sh.expires_at', '>', nowIso)
           .orderBy('s.seat_code', 'asc')
-          .forUpdate();
+          .forUpdate('sh');
 
         if (heldSeats.length === 0) {
           throw new AppError(
@@ -846,7 +892,10 @@ export function createKnexBookingsRepository(
         .andWhere('status', 'pending_payment')
         .update({
           payment_transaction_id: paymentTransactionId,
-          payment_expires_at: paymentExpiresAt,
+          payment_expires_at: db.raw(
+            'CASE WHEN payment_expires_at IS NULL THEN ?::timestamptz ELSE LEAST(payment_expires_at, ?::timestamptz) END',
+            [paymentExpiresAt, paymentExpiresAt],
+          ),
           updated_at: db.fn.now(),
         })
         .returning('*');
@@ -966,10 +1015,10 @@ export function createKnexBookingsRepository(
         return null;
       }
 
-      const wallNow = new Date();
-      if (isPendingBookingOverdue(row, wallNow)) {
+      const currentNow = now();
+      if (isPendingBookingOverdue(row, currentNow)) {
         const expired = await expireOverduePendingBookings(db, {
-          now: wallNow,
+          now: currentNow,
           bookingId: row.id,
           skipLocked: true,
         });
@@ -991,6 +1040,7 @@ export function createKnexBookingsRepository(
         return null;
       }
 
+      const currentNow = now();
       let canManage = false;
       if (guestManageToken !== undefined) {
         if (
@@ -1001,7 +1051,7 @@ export function createKnexBookingsRepository(
             bookingCode: row.booking_code,
             storedHash: row.guest_manage_token_hash,
             ...(guestManageSigningKey !== undefined ? { signingKey: guestManageSigningKey } : {}),
-            now: now(),
+            now: currentNow,
           })
         ) {
           return null;
@@ -1009,10 +1059,9 @@ export function createKnexBookingsRepository(
         canManage = true;
       }
 
-      const wallNow = new Date();
-      if (isPendingBookingOverdue(row, wallNow)) {
+      if (isPendingBookingOverdue(row, currentNow)) {
         const expired = await expireOverduePendingBookings(db, {
-          now: wallNow,
+          now: currentNow,
           bookingId: row.id,
           skipLocked: true,
         });
@@ -1148,6 +1197,7 @@ export function createKnexBookingsRepository(
         const booking = await assembleSingleBooking(trx, updatedRow, showtimeMeta);
         return {
           booking,
+          previousStatus: bookingRow.status,
           notificationContext: buildNotificationContext(booking, showtimeMeta),
         };
       });
@@ -1329,11 +1379,26 @@ export function createKnexBookingsRepository(
         if (payload.eventType === 'payment.succeeded' && payload.status === 'succeeded') {
           if (bookingRow.status !== 'pending_payment') {
             const currentBooking = await assembleSingleBooking(trx, bookingRow);
+            const isSameConfirmedPayment =
+              bookingRow.status === 'confirmed' &&
+              bookingRow.payment_transaction_id === payload.transactionId;
             return {
               status: 'processed',
               eventId: payload.eventId,
               transition: 'noop',
               booking: currentBooking,
+              ...(isSameConfirmedPayment
+                ? {}
+                : {
+                    latePaymentReconciliation: {
+                      bookingId: bookingRow.id,
+                      bookingCode: bookingRow.booking_code,
+                      bookingStatus: bookingRow.status,
+                      paymentTransactionId: payload.transactionId,
+                      eventId: payload.eventId,
+                      amountVnd: payload.amountVnd,
+                    },
+                  }),
             };
           }
 
@@ -1509,6 +1574,29 @@ export function createKnexBookingsRepository(
             };
           }
 
+          const checkedInSeat = await trx<Pick<BookingSeatRow, 'id'>>('booking_seats')
+            .select('id')
+            .where('booking_id', bookingRow.id)
+            .whereNotNull('checked_in_at')
+            .first();
+          if (checkedInSeat) {
+            const currentBooking = await assembleSingleBooking(trx, bookingRow);
+            return {
+              status: 'processed',
+              eventId: payload.eventId,
+              transition: 'noop',
+              booking: currentBooking,
+              checkedInRefundConflict: {
+                bookingId: bookingRow.id,
+                bookingCode: bookingRow.booking_code,
+                bookingStatus: bookingRow.status,
+                paymentTransactionId: payload.transactionId,
+                eventId: payload.eventId,
+                amountVnd: payload.amountVnd,
+              },
+            };
+          }
+
           const [updatedBooking] = await trx<BookingRow>('bookings')
             .where('id', bookingRow.id)
             .update({
@@ -1543,5 +1631,161 @@ export function createKnexBookingsRepository(
         };
       });
     },
+
+    async enqueueTicketNotificationRetry(input) {
+      const currentNow = now();
+      const nextRetryAt = new Date(
+        currentNow.getTime() + DEFAULT_TICKET_NOTIFICATION_RETRY_BASE_DELAY_MS,
+      ).toISOString();
+
+      await db('booking_notification_outbox')
+        .insert({
+          booking_id: input.bookingId,
+          event_id: input.eventId,
+          booking_code: input.bookingCode,
+          recipient_email: input.recipientEmail,
+          recipient_name: input.recipientName,
+          payload: JSON.stringify(input.payload),
+          status: 'pending',
+          attempts: 1,
+          next_retry_at: nextRetryAt,
+          last_error: input.lastError.slice(0, 500),
+          sent_at: null,
+          updated_at: currentNow.toISOString(),
+        })
+        .onConflict('booking_id')
+        .merge({
+          event_id: input.eventId,
+          booking_code: input.bookingCode,
+          recipient_email: input.recipientEmail,
+          recipient_name: input.recipientName,
+          payload: JSON.stringify(input.payload),
+          status: 'pending',
+          attempts: 1,
+          next_retry_at: nextRetryAt,
+          last_error: input.lastError.slice(0, 500),
+          sent_at: null,
+          updated_at: currentNow.toISOString(),
+        });
+    },
   };
+}
+
+interface OutboxRetryRow {
+  id: string;
+  booking_id: string;
+  event_id: string;
+  booking_code: string;
+  recipient_email: string;
+  recipient_name: string;
+  payload: unknown;
+  attempts: number | string;
+}
+
+/**
+ * Claim due booking_notification_outbox rows with FOR UPDATE SKIP LOCKED and retry
+ * sending ticket QR emails outside any DB transaction using bounded exponential backoff.
+ */
+export async function retryDueTicketNotifications(
+  db: Knex,
+  options: RetryDueTicketNotificationsOptions,
+): Promise<TicketNotificationRetrySummary> {
+  const currentNow = options.now ?? new Date();
+  const batchSize = options.batchSize ?? DEFAULT_TICKET_NOTIFICATION_RETRY_BATCH_SIZE;
+  const maxAttempts = options.maxAttempts ?? DEFAULT_TICKET_NOTIFICATION_MAX_ATTEMPTS;
+  const baseDelayMs = options.baseDelayMs ?? DEFAULT_TICKET_NOTIFICATION_RETRY_BASE_DELAY_MS;
+  const maxDelayMs = options.maxDelayMs ?? DEFAULT_TICKET_NOTIFICATION_RETRY_MAX_DELAY_MS;
+
+  const nowIso = currentNow.toISOString();
+  const leaseMs = Math.max(batchSize * 10_000, 60_000);
+  const leaseUntilIso = new Date(currentNow.getTime() + leaseMs).toISOString();
+
+  const claimed = await db.raw<{ rows?: OutboxRetryRow[] }>(
+    `
+      WITH due_notifications AS (
+        SELECT id
+        FROM booking_notification_outbox
+        WHERE status = 'pending'
+          AND next_retry_at IS NOT NULL
+          AND next_retry_at <= ?
+          AND attempts < ?
+        ORDER BY next_retry_at ASC, id ASC
+        LIMIT ?
+        FOR UPDATE SKIP LOCKED
+      )
+      UPDATE booking_notification_outbox AS bno
+      SET next_retry_at = ?,
+          updated_at = NOW()
+      FROM due_notifications AS dn
+      WHERE bno.id = dn.id
+        AND bno.status = 'pending'
+      RETURNING
+        bno.id,
+        bno.booking_id,
+        bno.event_id,
+        bno.booking_code,
+        bno.recipient_email,
+        bno.recipient_name,
+        bno.payload,
+        bno.attempts
+    `,
+    [nowIso, maxAttempts, batchSize, leaseUntilIso],
+  );
+
+  const rows = claimed.rows ?? [];
+  let sent = 0;
+  let failed = 0;
+
+  for (const row of rows) {
+    if (options.shouldStop?.()) {
+      break;
+    }
+
+    const parsedPayload =
+      typeof row.payload === 'string'
+        ? (JSON.parse(row.payload) as Record<string, unknown>)
+        : ((row.payload ?? {}) as Record<string, unknown>);
+    const nextAttempts = Number(row.attempts ?? 0) + 1;
+
+    try {
+      await options.sendNotification(
+        {
+          type: 'booking_ticket',
+          recipientEmail: row.recipient_email,
+          recipientName: row.recipient_name,
+          bookingCode: row.booking_code,
+          payload: parsedPayload,
+        },
+        { requestId: `ticket-retry-${row.id}` },
+      );
+
+      await db('booking_notification_outbox').where('id', row.id).update({
+        status: 'sent',
+        attempts: nextAttempts,
+        sent_at: currentNow.toISOString(),
+        next_retry_at: null,
+        last_error: null,
+        updated_at: currentNow.toISOString(),
+      });
+      sent += 1;
+    } catch (err) {
+      const errorMessage = (err instanceof Error ? err.message : String(err)).slice(0, 500);
+      const exhausted = nextAttempts >= maxAttempts;
+      const delayMs = Math.min(baseDelayMs * 2 ** Math.max(0, nextAttempts - 1), maxDelayMs);
+      const nextRetryAt = exhausted ? null : new Date(currentNow.getTime() + delayMs).toISOString();
+
+      await db('booking_notification_outbox')
+        .where('id', row.id)
+        .update({
+          status: exhausted ? 'failed' : 'pending',
+          attempts: nextAttempts,
+          next_retry_at: nextRetryAt,
+          last_error: errorMessage,
+          updated_at: currentNow.toISOString(),
+        });
+      failed += 1;
+    }
+  }
+
+  return { claimed: rows.length, sent, failed };
 }

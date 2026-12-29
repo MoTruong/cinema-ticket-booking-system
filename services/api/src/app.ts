@@ -288,6 +288,7 @@ export function createApp(options: CreateAppOptions): Express {
           spaBaseUrl: env.corsOrigins[0] ?? 'http://localhost:5173',
           logger,
           ...(options.notificationClient ? { notificationClient: options.notificationClient } : {}),
+          ...(options.paymentClient ? { paymentClient: options.paymentClient } : {}),
         }),
       );
     }

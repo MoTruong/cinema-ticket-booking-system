@@ -4,6 +4,7 @@ import type { Logger } from 'pino';
 import { buildGuestManageUrl } from '../lib/booking-helpers.js';
 import { AppError, getRequestId } from '../lib/errors.js';
 import type { NotificationClient } from '../lib/notification-client.js';
+import type { PaymentClient } from '../lib/payment-client.js';
 import {
   verifyPaymentWebhookSignature,
   WEBHOOK_HEADERS,
@@ -15,6 +16,7 @@ import type { BookingsRepository } from '../repositories/bookings.js';
 export interface WebhooksRouterOptions {
   webhookConfig: PaymentWebhookConfig;
   notificationClient?: NotificationClient;
+  paymentClient?: PaymentClient;
   spaBaseUrl?: string;
   logger?: Logger;
 }
@@ -83,46 +85,109 @@ export function createWebhooksRouter(
 
     const result = await repo.processPaymentWebhook(payload);
 
+    if (result.status === 'processed' && result.latePaymentReconciliation) {
+      const recon = result.latePaymentReconciliation;
+      options.logger?.error(
+        {
+          requestId,
+          bookingId: recon.bookingId,
+          bookingCode: recon.bookingCode,
+          bookingStatus: recon.bookingStatus,
+          paymentId: recon.paymentTransactionId,
+          eventId: recon.eventId,
+          amountVnd: recon.amountVnd,
+          requiresReconciliation: true,
+        },
+        'Late payment.succeeded webhook received for non-pending booking; reconciliation required',
+      );
+
+      if (
+        options.paymentClient?.refundSession &&
+        (recon.bookingStatus === 'expired' || recon.bookingStatus === 'cancelled')
+      ) {
+        const idempotencyKey = `late-payment-refund-${recon.paymentTransactionId}`;
+        try {
+          await options.paymentClient.refundSession({
+            paymentId: recon.paymentTransactionId,
+            idempotencyKey,
+            reason: `Auto-refund: late payment after booking ${recon.bookingStatus}`,
+            ...(requestId !== undefined ? { requestId } : {}),
+          });
+        } catch (err) {
+          options.logger?.error(
+            {
+              err,
+              requestId,
+              bookingId: recon.bookingId,
+              bookingCode: recon.bookingCode,
+              paymentId: recon.paymentTransactionId,
+              idempotencyKey,
+              eventId: recon.eventId,
+              requiresReconciliation: true,
+            },
+            'Auto-refund failed for late payment.succeeded webhook; reconciliation required',
+          );
+        }
+      }
+    }
+
+    if (result.status === 'processed' && result.checkedInRefundConflict) {
+      const conflict = result.checkedInRefundConflict;
+      options.logger?.error(
+        {
+          requestId,
+          bookingId: conflict.bookingId,
+          bookingCode: conflict.bookingCode,
+          bookingStatus: conflict.bookingStatus,
+          paymentId: conflict.paymentTransactionId,
+          eventId: conflict.eventId,
+          amountVnd: conflict.amountVnd,
+          requiresReconciliation: true,
+        },
+        'Blocked payment.refunded webhook for booking with checked-in ticket(s); reconciliation required',
+      );
+    }
+
     if (
       result.status === 'processed' &&
       result.transition === 'confirmed' &&
       options.notificationClient &&
       result.notificationContext
     ) {
-      try {
-        const ctx = result.notificationContext;
-        const guestManageFields = ctx.guestManageToken
-          ? {
-              guestManageToken: ctx.guestManageToken,
-              guestManageUrl: buildGuestManageUrl(
-                options.spaBaseUrl ?? 'http://localhost:5173',
-                ctx.bookingCode,
-                ctx.guestManageToken,
-              ),
-              ...(ctx.guestManageExpiresAt
-                ? { guestManageExpiresAt: ctx.guestManageExpiresAt }
-                : {}),
-            }
-          : {};
+      const ctx = result.notificationContext;
+      const guestManageFields = ctx.guestManageToken
+        ? {
+            guestManageToken: ctx.guestManageToken,
+            guestManageUrl: buildGuestManageUrl(
+              options.spaBaseUrl ?? 'http://localhost:5173',
+              ctx.bookingCode,
+              ctx.guestManageToken,
+            ),
+            ...(ctx.guestManageExpiresAt ? { guestManageExpiresAt: ctx.guestManageExpiresAt } : {}),
+          }
+        : {};
 
+      const ticketPayload = {
+        movieTitle: ctx.movieTitle,
+        cinemaName: ctx.cinemaName,
+        screenName: ctx.screenName,
+        startsAt: ctx.startsAt,
+        totalAmountVnd: ctx.totalAmountVnd,
+        seats: ctx.seats,
+        ticketQrCodes: ctx.seats
+          .map((seat) => seat.ticketQrCode)
+          .filter((qr): qr is string => qr !== null),
+        ...guestManageFields,
+      };
+
+      try {
         await options.notificationClient.sendNotification(
           {
             type: 'booking_ticket',
             recipientEmail: ctx.customerEmail,
             recipientName: ctx.customerName,
             bookingCode: ctx.bookingCode,
-            payload: {
-              movieTitle: ctx.movieTitle,
-              cinemaName: ctx.cinemaName,
-              screenName: ctx.screenName,
-              startsAt: ctx.startsAt,
-              totalAmountVnd: ctx.totalAmountVnd,
-              seats: ctx.seats,
-              ticketQrCodes: ctx.seats
-                .map((seat) => seat.ticketQrCode)
-                .filter((qr): qr is string => qr !== null),
-              ...guestManageFields,
-            },
+            payload: ticketPayload,
           },
           ...(requestId !== undefined ? [{ requestId }] : []),
         );
@@ -136,6 +201,31 @@ export function createWebhooksRouter(
           },
           'Booking confirmed via webhook, but ticket notification failed',
         );
+
+        if (repo.enqueueTicketNotificationRetry) {
+          try {
+            await repo.enqueueTicketNotificationRetry({
+              bookingId: result.booking.id,
+              eventId: result.eventId,
+              bookingCode: ctx.bookingCode,
+              recipientEmail: ctx.customerEmail,
+              recipientName: ctx.customerName,
+              payload: ticketPayload,
+              lastError: err instanceof Error ? err.message : String(err),
+            });
+          } catch (enqueueErr) {
+            options.logger?.error(
+              {
+                err: enqueueErr,
+                bookingId: result.booking.id,
+                bookingCode: result.booking.bookingCode,
+                eventId: result.eventId,
+                requestId,
+              },
+              'Failed to enqueue ticket notification retry in outbox',
+            );
+          }
+        }
       }
     }
 

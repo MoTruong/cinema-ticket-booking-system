@@ -157,6 +157,7 @@ function makeStubRepo(overrides: Partial<BookingsRepository> = {}): BookingsRepo
         cancelledAt: '2026-12-20T10:02:00.000Z',
         cancellationReason: 'Schedule conflict',
       }),
+      previousStatus: 'confirmed' as const,
       notificationContext: {
         bookingCode: sampleBooking.bookingCode,
         customerName: sampleBooking.customerName,
@@ -311,6 +312,7 @@ describe('Bookings & Payment Webhook Routes (Supertest)', () => {
           bookingCode: 'CNM-8X4K2P9Q',
           amountVnd: 75000,
           idempotencyKey: `booking-${BOOKING_ID}`,
+          expiresAt: '2026-12-20T10:15:00.000Z',
           requestId: 'req-bk-1',
         }),
       );
@@ -795,6 +797,252 @@ describe('Bookings & Payment Webhook Routes (Supertest)', () => {
         .send(missing.rawBody.toString('utf8'));
       expect(missingRes.status).toBe(404);
     });
+
+    it('logs structured reconciliation error and triggers auto-refund for late payment.succeeded', async () => {
+      const chunks: string[] = [];
+      const logDestination = new Writable({
+        write(chunk, _encoding, cb) {
+          chunks.push(String(chunk));
+          cb();
+        },
+      });
+      const refundSession = vi.fn(async () => ({
+        paymentId: PAYMENT_ID,
+        status: 'REFUNDED' as const,
+        refundedAt: '2026-12-20T10:20:00.000Z',
+        webhookDelivered: true,
+      }));
+      const repo = makeStubRepo({
+        processPaymentWebhook: vi.fn(async () => ({
+          status: 'processed' as const,
+          eventId: EVENT_ID,
+          transition: 'noop' as const,
+          booking: makeSampleBooking({ status: 'expired' }),
+          latePaymentReconciliation: {
+            bookingId: BOOKING_ID,
+            bookingCode: 'CNM-8X4K2P9Q',
+            bookingStatus: 'expired' as const,
+            paymentTransactionId: PAYMENT_ID,
+            eventId: EVENT_ID,
+            amountVnd: 75000,
+          },
+        })),
+      });
+      const app = buildTestApp({
+        repo,
+        paymentClient: makeStubPaymentClient({ refundSession }),
+        logDestination,
+      });
+      const { timestamp, rawBody, signature } = buildSignedWebhookPayload();
+
+      const res = await request(app)
+        .post('/api/v1/internal/webhooks/payment')
+        .set('Content-Type', 'application/json')
+        .set('X-Request-Id', 'req-late-1')
+        .set('X-Webhook-Timestamp', String(timestamp))
+        .set('X-Webhook-Event-Id', EVENT_ID)
+        .set('X-Webhook-Signature', signature)
+        .send(rawBody.toString('utf8'));
+
+      expect(res.status).toBe(200);
+      expect(refundSession).toHaveBeenCalledWith({
+        paymentId: PAYMENT_ID,
+        idempotencyKey: `late-payment-refund-${PAYMENT_ID}`,
+        reason: 'Auto-refund: late payment after booking expired',
+        requestId: 'req-late-1',
+      });
+      const logEntries = chunks
+        .join('')
+        .trim()
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+      expect(
+        logEntries.some(
+          (e) =>
+            e.requiresReconciliation === true &&
+            e.bookingCode === 'CNM-8X4K2P9Q' &&
+            e.paymentId === PAYMENT_ID,
+        ),
+      ).toBe(true);
+    });
+
+    it('enqueues ticket notification retry in outbox when Notification Service fails after confirmation', async () => {
+      const enqueueTicketNotificationRetry = vi.fn(async () => undefined);
+      const repo = makeStubRepo({ enqueueTicketNotificationRetry });
+      const notificationClient = makeStubNotificationClient({
+        sendNotification: vi.fn(async () => {
+          throw new Error('Notification cold-start timeout');
+        }),
+      });
+      const app = buildTestApp({ repo, notificationClient });
+      const { timestamp, rawBody, signature } = buildSignedWebhookPayload();
+
+      const res = await request(app)
+        .post('/api/v1/internal/webhooks/payment')
+        .set('Content-Type', 'application/json')
+        .set('X-Webhook-Timestamp', String(timestamp))
+        .set('X-Webhook-Event-Id', EVENT_ID)
+        .set('X-Webhook-Signature', signature)
+        .send(rawBody.toString('utf8'));
+
+      expect(res.status).toBe(200);
+      expect(enqueueTicketNotificationRetry).toHaveBeenCalledWith(
+        expect.objectContaining({
+          bookingId: BOOKING_ID,
+          eventId: EVENT_ID,
+          bookingCode: 'CNM-8X4K2P9Q',
+          recipientEmail: 'customer@example.com',
+          lastError: 'Notification cold-start timeout',
+        }),
+      );
+    });
+
+    it('logs reconciliation error when payment.refunded conflicts with checked-in ticket', async () => {
+      const chunks: string[] = [];
+      const logDestination = new Writable({
+        write(chunk, _encoding, cb) {
+          chunks.push(String(chunk));
+          cb();
+        },
+      });
+      const repo = makeStubRepo({
+        processPaymentWebhook: vi.fn(async () => ({
+          status: 'processed' as const,
+          eventId: EVENT_ID,
+          transition: 'noop' as const,
+          booking: makeSampleBooking({ status: 'confirmed' }),
+          checkedInRefundConflict: {
+            bookingId: BOOKING_ID,
+            bookingCode: 'CNM-8X4K2P9Q',
+            bookingStatus: 'confirmed' as const,
+            paymentTransactionId: PAYMENT_ID,
+            eventId: EVENT_ID,
+            amountVnd: 75000,
+          },
+        })),
+      });
+      const app = buildTestApp({ repo, logDestination });
+      const { timestamp, rawBody, signature } = buildSignedWebhookPayload({
+        eventType: 'payment.refunded',
+        status: 'refunded',
+      });
+
+      const res = await request(app)
+        .post('/api/v1/internal/webhooks/payment')
+        .set('Content-Type', 'application/json')
+        .set('X-Webhook-Timestamp', String(timestamp))
+        .set('X-Webhook-Event-Id', EVENT_ID)
+        .set('X-Webhook-Signature', signature)
+        .send(rawBody.toString('utf8'));
+
+      expect(res.status).toBe(200);
+      expect(chunks.join('')).toContain('Blocked payment.refunded webhook');
+    });
+
+    it('calls refundSession on cancelling confirmed booking, handles failure cleanly, skips for pending_payment, and rate limits cancel', async () => {
+      const refundSession = vi.fn(async () => ({
+        paymentId: PAYMENT_ID,
+        status: 'REFUNDED' as const,
+        refundedAt: '2026-12-20T10:03:00.000Z',
+        webhookDelivered: true,
+      }));
+      const repo = makeStubRepo();
+      const authConfig = makeAuthConfig();
+      const { token } = await signAccessToken(
+        { userId: CUSTOMER_ID, role: 'customer', cinemaId: null },
+        authConfig,
+      );
+      const app = buildTestApp({
+        repo,
+        paymentClient: makeStubPaymentClient({ refundSession }),
+        lookupRateLimitMax: 2,
+      });
+
+      const confirmedCancel = await request(app)
+        .post('/api/v1/bookings/CNM-8X4K2P9Q/cancel')
+        .set('Authorization', `Bearer ${token}`)
+        .set('X-Request-Id', 'req-cancel-1')
+        .send({ reason: 'Schedule conflict' });
+      expect(confirmedCancel.status).toBe(200);
+      expect(confirmedCancel.body.status).toBe('cancelled');
+      expect(refundSession).toHaveBeenCalledWith({
+        paymentId: PAYMENT_ID,
+        idempotencyKey: `refund-booking-${BOOKING_ID}`,
+        reason: 'Schedule conflict',
+        requestId: 'req-cancel-1',
+      });
+
+      // Payment failure on refund must NOT mark booking refunded or break cancel response
+      refundSession.mockRejectedValueOnce(new AppError(502, 'PAYMENT_REFUND_FAILED', 'Boom'));
+      const chunks: string[] = [];
+      const failLog = new Writable({
+        write(chunk, _encoding, cb) {
+          chunks.push(String(chunk));
+          cb();
+        },
+      });
+      const failApp = buildTestApp({
+        repo,
+        paymentClient: makeStubPaymentClient({ refundSession }),
+        logDestination: failLog,
+      });
+      const failedRefundCancel = await request(failApp)
+        .post('/api/v1/bookings/CNM-8X4K2P9Q/cancel')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ reason: 'Schedule conflict' });
+      expect(failedRefundCancel.status).toBe(200);
+      expect(failedRefundCancel.body.status).toBe('cancelled');
+      expect(chunks.join('')).toContain('requiresRefundReconciliation');
+
+      // pending_payment cancellation must NOT call refundSession
+      refundSession.mockClear();
+      const pendingRepo = makeStubRepo({
+        cancelBooking: vi.fn(async () => ({
+          booking: makeSampleBooking({ status: 'cancelled' }),
+          previousStatus: 'pending_payment' as const,
+          notificationContext: {
+            bookingCode: 'CNM-8X4K2P9Q',
+            customerName: 'Nguyen Van A',
+            customerEmail: 'customer@example.com',
+            movieTitle: 'Galaxy Odyssey',
+            cinemaName: 'Aura Dong Khoi',
+            screenName: 'Phong 01',
+            startsAt: '2026-12-20T19:30:00.000Z',
+            totalAmountVnd: 75000,
+            seats: [
+              { seatCode: 'A1', seatType: 'standard', unitPriceVnd: 75000, ticketQrCode: null },
+            ],
+            cancellationReason: null,
+          },
+        })),
+      });
+      const pendingApp = buildTestApp({
+        repo: pendingRepo,
+        paymentClient: makeStubPaymentClient({ refundSession }),
+      });
+      await request(pendingApp)
+        .post('/api/v1/bookings/CNM-8X4K2P9Q/cancel')
+        .set('Authorization', `Bearer ${token}`)
+        .send({});
+      expect(refundSession).not.toHaveBeenCalled();
+
+      // 2nd and 3rd calls on rate-limited app -> 2nd ok (200), 3rd blocked (429)
+      expect(
+        (
+          await request(app)
+            .post('/api/v1/bookings/CNM-8X4K2P9Q/cancel')
+            .set('Authorization', `Bearer ${token}`)
+            .send({})
+        ).status,
+      ).toBe(200);
+      const limitedRes = await request(app)
+        .post('/api/v1/bookings/CNM-8X4K2P9Q/cancel')
+        .set('Authorization', `Bearer ${token}`)
+        .send({});
+      expect(limitedRes.status).toBe(429);
+      expect(limitedRes.body.error.code).toBe('RATE_LIMIT_EXCEEDED');
+    });
   });
 
   describe('createKnexBookingsRepository (mocked Knex pg client)', () => {
@@ -1116,6 +1364,11 @@ describe('Bookings & Payment Webhook Routes (Supertest)', () => {
           '2099-01-01T12:10:00.000Z',
         );
         expect(attached.paymentTransactionId).toBe(PAYMENT_ID);
+        const attachQuery = queries.find((q) => {
+          const lower = q.text.toLowerCase();
+          return lower.startsWith('update "bookings"') && lower.includes('least(');
+        });
+        expect(attachQuery).toBeDefined();
 
         await repo.markBookingPaymentInitFailed(BOOKING_ID, 'Timeout');
         expect(queries.some((q) => q.text.startsWith('update "booking_seats"'))).toBe(true);
@@ -1438,6 +1691,179 @@ describe('Bookings & Payment Webhook Routes (Supertest)', () => {
         const showtimeQueries = queries.filter((q) => q.text.includes('from "showtimes" as "st"'));
         expect(showtimeQueries).toHaveLength(1);
         expect(showtimeQueries[0]?.values).toEqual([SHOWTIME_ID, SHOWTIME_2_ID]);
+      } finally {
+        await db.destroy();
+      }
+    });
+
+    it('createPendingBooking locks only seat_holds (FOR UPDATE OF "sh") and uses injected now()', async () => {
+      const fixedNow = new Date('2027-06-14T12:00:00.000Z');
+      const { db, queries } = makeMockKnex((sql) => {
+        if (sql.includes('from "showtimes" as "st"')) {
+          return { rows: [SAMPLE_SHOWTIME_META_ROW] };
+        }
+        if (sql.includes('from "showtimes"')) {
+          return {
+            rows: [
+              {
+                id: SHOWTIME_ID,
+                cinema_id: CINEMA_HCM,
+                format: '2D',
+                starts_at: '2027-06-14T12:30:00.000Z',
+                status: 'on_sale',
+              },
+            ],
+          };
+        }
+        if (sql.includes('from "seat_holds"')) {
+          return {
+            rows: [
+              {
+                seat_id: SEAT_1,
+                seat_code: 'A1',
+                seat_type: 'standard',
+                user_id: null,
+                expires_at: '2027-06-14T12:10:00.000Z',
+              },
+            ],
+          };
+        }
+        if (sql.includes('from "pricing_rules"')) {
+          return {
+            rows: [
+              {
+                id: '11111111-1111-4111-8111-111111111199',
+                name: 'Standard',
+                cinema_id: null,
+                format: '2D',
+                seat_type: 'standard',
+                day_type: 'weekday',
+                time_slot: 'all_day',
+                price_vnd: 75000,
+                effective_from: '2026-01-01',
+                effective_to: null,
+                priority: 1,
+                is_active: true,
+                created_at: '2026-01-01T00:00:00.000Z',
+                updated_at: '2026-01-01T00:00:00.000Z',
+              },
+            ],
+          };
+        }
+        if (sql.startsWith('insert into "bookings"')) {
+          return { command: 'INSERT', rows: [sampleBookingRow] };
+        }
+        if (sql.startsWith('insert into "booking_seats"')) {
+          return { command: 'INSERT', rows: [sampleBookingSeatRow] };
+        }
+        return { rows: [] };
+      });
+
+      try {
+        const repo = createKnexBookingsRepository(db, undefined, () => fixedNow);
+        await repo.createPendingBooking({
+          showtimeId: SHOWTIME_ID,
+          holdToken: HOLD_TOKEN,
+          customerName: 'Clock Test',
+          customerEmail: 'clock@example.com',
+          customerPhone: '0901234567',
+          concessions: [],
+        });
+
+        const holdLockQuery = queries.find((q) => {
+          const lower = q.text.toLowerCase();
+          return lower.includes('from "seat_holds" as "sh"') && lower.includes('for update');
+        });
+        expect(holdLockQuery?.text.toLowerCase()).toContain('for update of "sh"');
+        expect(holdLockQuery?.values).toContain(fixedNow.toISOString());
+      } finally {
+        await db.destroy();
+      }
+    });
+
+    it('processPaymentWebhook blocks payment.refunded on checked-in booking and flags late payment.succeeded', async () => {
+      let currentStatus: 'confirmed' | 'expired' = 'confirmed';
+      let hasCheckedInSeat = true;
+      const { db, queries } = makeMockKnex((sql) => {
+        if (sql.toLowerCase().includes('insert into processed_webhook_events')) {
+          return { rows: [{ event_id: EVENT_ID }] };
+        }
+        if (sql.includes('from "bookings"')) {
+          return {
+            rows: [
+              {
+                ...sampleBookingRow,
+                status: currentStatus,
+                payment_transaction_id: PAYMENT_ID,
+              },
+            ],
+          };
+        }
+        if (sql.includes('from "booking_seats"') && sql.toLowerCase().includes('is not null')) {
+          return {
+            rows: hasCheckedInSeat ? [{ id: sampleBookingSeatRow.id }] : [],
+          };
+        }
+        if (sql.includes('from "booking_seats"')) {
+          return { rows: [sampleBookingSeatRow] };
+        }
+        if (sql.includes('from "booking_concessions"')) {
+          return { rows: [] };
+        }
+        if (sql.includes('from "showtimes" as "st"')) {
+          return { rows: [SAMPLE_SHOWTIME_META_ROW] };
+        }
+        return { rows: [] };
+      });
+
+      try {
+        const repo = createKnexBookingsRepository(db);
+        const blocked = await repo.processPaymentWebhook({
+          eventId: EVENT_ID,
+          eventType: 'payment.refunded',
+          transactionId: PAYMENT_ID,
+          bookingId: BOOKING_ID,
+          bookingCode: 'CNM-8X4K2P9Q',
+          amountVnd: 125000,
+          currency: 'VND',
+          provider: 'mock_gateway',
+          status: 'refunded',
+          occurredAt: '2026-12-20T10:05:00.000Z',
+          failureReason: null,
+        });
+        expect(blocked.status).toBe('processed');
+        if (blocked.status === 'processed') {
+          expect(blocked.transition).toBe('noop');
+          expect(blocked.checkedInRefundConflict?.bookingCode).toBe('CNM-8X4K2P9Q');
+        }
+        expect(queries.some((q) => q.text.toLowerCase().startsWith('update "bookings"'))).toBe(
+          false,
+        );
+
+        currentStatus = 'expired';
+        hasCheckedInSeat = false;
+        const late = await repo.processPaymentWebhook({
+          eventId: EVENT_ID,
+          eventType: 'payment.succeeded',
+          transactionId: PAYMENT_ID,
+          bookingId: BOOKING_ID,
+          bookingCode: 'CNM-8X4K2P9Q',
+          amountVnd: 125000,
+          currency: 'VND',
+          provider: 'mock_gateway',
+          status: 'succeeded',
+          occurredAt: '2026-12-20T10:20:00.000Z',
+          failureReason: null,
+        });
+        expect(late.status).toBe('processed');
+        if (late.status === 'processed') {
+          expect(late.transition).toBe('noop');
+          expect(late.latePaymentReconciliation).toMatchObject({
+            bookingId: BOOKING_ID,
+            bookingStatus: 'expired',
+            paymentTransactionId: PAYMENT_ID,
+          });
+        }
       } finally {
         await db.destroy();
       }

@@ -7,15 +7,18 @@ import {
   z,
 } from '@ctbs/shared';
 import { Router, type RequestHandler } from 'express';
-import { rateLimit } from 'express-rate-limit';
 import type { Logger } from 'pino';
 import { AuthError, type AuthConfig } from '../auth/index.js';
 import type { BookingPolicyConfig } from '../config/env.js';
 import { AppError, getRequestId } from '../lib/errors.js';
 import type { NotificationClient } from '../lib/notification-client.js';
 import type { PaymentClient } from '../lib/payment-client.js';
+import { createRouteRateLimiter } from '../lib/security.js';
 import { parseWithSchema } from '../lib/validation.js';
-import { createAuthenticateMiddleware } from '../middlewares/authenticate.js';
+import {
+  createAuthenticateMiddleware,
+  createRequireAuthMiddleware,
+} from '../middlewares/authenticate.js';
 import { authorize } from '../middlewares/authorize.js';
 import type { BookingsRepository } from '../repositories/bookings.js';
 
@@ -30,35 +33,6 @@ export interface BookingsRouterOptions {
 const BookingCodeParamsSchema = z.object({
   bookingCode: BookingCodeSchema,
 });
-
-function createRouteRateLimiter(windowMs: number, max: number, message: string): RequestHandler {
-  return rateLimit({
-    windowMs,
-    limit: max,
-    standardHeaders: 'draft-8',
-    legacyHeaders: false,
-    handler: (req, res) => {
-      res.setHeader('Cache-Control', 'no-store');
-      const requestId = getRequestId(req, res);
-      res.status(429).json({
-        error: {
-          code: 'RATE_LIMIT_EXCEEDED',
-          message,
-        },
-        ...(requestId !== undefined ? { requestId } : {}),
-      });
-    },
-  });
-}
-
-function createRequireAuthMiddleware(authConfig?: AuthConfig): RequestHandler {
-  if (authConfig) {
-    return createAuthenticateMiddleware(authConfig);
-  }
-  return (_req, _res, next) => {
-    next(new AppError(500, 'AUTH_NOT_CONFIGURED', 'Authentication configuration is missing'));
-  };
-}
 
 /**
  * Create the /api/v1/bookings router for customer/guest booking creation,
@@ -79,17 +53,23 @@ export function createBookingsRouter(
     ? createAuthenticateMiddleware(options.authConfig, { optional: true })
     : (_req, _res, next) => next();
 
-  const createBookingLimiter = createRouteRateLimiter(
-    options.bookingPolicy?.createRateLimitWindowMs ?? 60_000,
-    options.bookingPolicy?.createRateLimitMax ?? 15,
-    'Too many booking creation attempts, please try again shortly',
-  );
+  const createBookingLimiter = createRouteRateLimiter({
+    windowMs: options.bookingPolicy?.createRateLimitWindowMs ?? 60_000,
+    max: options.bookingPolicy?.createRateLimitMax ?? 15,
+    message: 'Too many booking creation attempts, please try again shortly',
+  });
 
-  const lookupBookingLimiter = createRouteRateLimiter(
-    options.bookingPolicy?.lookupRateLimitWindowMs ?? 60_000,
-    options.bookingPolicy?.lookupRateLimitMax ?? 20,
-    'Too many ticket lookup attempts, please try again shortly',
-  );
+  const lookupBookingLimiter = createRouteRateLimiter({
+    windowMs: options.bookingPolicy?.lookupRateLimitWindowMs ?? 60_000,
+    max: options.bookingPolicy?.lookupRateLimitMax ?? 20,
+    message: 'Too many ticket lookup attempts, please try again shortly',
+  });
+
+  const cancelBookingLimiter = createRouteRateLimiter({
+    windowMs: options.bookingPolicy?.lookupRateLimitWindowMs ?? 60_000,
+    max: options.bookingPolicy?.lookupRateLimitMax ?? 20,
+    message: 'Too many booking cancellation attempts, please try again shortly',
+  });
 
   router.post('/', createBookingLimiter, optionalAuth, async (req, res) => {
     const payload = parseWithSchema(
@@ -125,6 +105,9 @@ export function createBookingsRouter(
         amountVnd: pendingResult.booking.totalAmountVnd,
         idempotencyKey: `booking-${pendingResult.booking.id}`,
         paymentProvider: payload.paymentProvider,
+        ...(pendingResult.booking.paymentExpiresAt
+          ? { expiresAt: pendingResult.booking.paymentExpiresAt }
+          : {}),
         ...(requestId !== undefined ? { requestId } : {}),
       });
     } catch (err) {
@@ -239,7 +222,7 @@ export function createBookingsRouter(
     },
   );
 
-  router.post('/:bookingCode/cancel', optionalAuth, async (req, res) => {
+  router.post('/:bookingCode/cancel', cancelBookingLimiter, optionalAuth, async (req, res) => {
     const { bookingCode } = parseWithSchema(
       BookingCodeParamsSchema,
       req.params,
@@ -268,6 +251,45 @@ export function createBookingsRouter(
         : {}),
       ...(payload.reason !== undefined ? { reason: payload.reason } : {}),
     });
+
+    if (result.previousStatus === 'confirmed' && result.booking.paymentTransactionId) {
+      if (options.paymentClient?.refundSession) {
+        const idempotencyKey = `refund-booking-${result.booking.id}`;
+        try {
+          await options.paymentClient.refundSession({
+            paymentId: result.booking.paymentTransactionId,
+            idempotencyKey,
+            ...(result.booking.cancellationReason
+              ? { reason: result.booking.cancellationReason }
+              : {}),
+            ...(requestId !== undefined ? { requestId } : {}),
+          });
+        } catch (err) {
+          options.logger?.error(
+            {
+              err,
+              bookingId: result.booking.id,
+              bookingCode: result.booking.bookingCode,
+              paymentId: result.booking.paymentTransactionId,
+              idempotencyKey,
+              requestId,
+              requiresRefundReconciliation: true,
+            },
+            'Booking cancelled, but payment refund request failed; reconciliation required',
+          );
+        }
+      } else {
+        options.logger?.warn(
+          {
+            bookingId: result.booking.id,
+            bookingCode: result.booking.bookingCode,
+            paymentId: result.booking.paymentTransactionId,
+            requestId,
+          },
+          'Confirmed booking cancelled without payment refund client configured',
+        );
+      }
+    }
 
     if (options.notificationClient) {
       try {
