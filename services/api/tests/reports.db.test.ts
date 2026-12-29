@@ -851,7 +851,7 @@ describe.skipIf(!hasTestDatabase)('Reports API (PostgreSQL 17 integration)', () 
       });
 
       const day19Res = await request(app)
-        .get('/api/v1/reports/revenue?from=2026-12-19&to=2026-12-19')
+        .get(`/api/v1/reports/revenue?from=2026-12-19&to=2026-12-19&movieId=${movieId}`)
         .set('Authorization', `Bearer ${adminToken}`);
       expect(day19Res.status).toBe(200);
       expect(day19Res.body.buckets).toEqual([
@@ -867,7 +867,7 @@ describe.skipIf(!hasTestDatabase)('Reports API (PostgreSQL 17 integration)', () 
       ]);
 
       const day20Res = await request(app)
-        .get('/api/v1/reports/revenue?from=2026-12-20&to=2026-12-20')
+        .get(`/api/v1/reports/revenue?from=2026-12-20&to=2026-12-20&movieId=${movieId}`)
         .set('Authorization', `Bearer ${adminToken}`);
       expect(day20Res.status).toBe(200);
       expect(day20Res.body.buckets).toEqual([
@@ -883,7 +883,7 @@ describe.skipIf(!hasTestDatabase)('Reports API (PostgreSQL 17 integration)', () 
       ]);
 
       const combinedRes = await request(app)
-        .get('/api/v1/reports/revenue?from=2026-12-19&to=2026-12-20')
+        .get(`/api/v1/reports/revenue?from=2026-12-19&to=2026-12-20&movieId=${movieId}`)
         .set('Authorization', `Bearer ${adminToken}`);
       expect(combinedRes.status).toBe(200);
       expect(combinedRes.body.summary).toEqual({

@@ -245,6 +245,7 @@ describe.skipIf(!hasTestDatabase)(
         pricingCount,
         concessionRows,
         showtimeRows,
+        bookingCount,
       ] = await Promise.all([
         db('cinemas').whereIn('id', Object.values(SEED_IDS.cinemas)).select('id', 'phone'),
         db('screens')
@@ -257,50 +258,59 @@ describe.skipIf(!hasTestDatabase)(
         db('users').whereIn('id', Object.values(SEED_IDS.users)).select('role', 'cinema_id'),
         db('movies')
           .whereIn('id', Object.values(SEED_IDS.movies))
-          .select('id', 'director', 'cast_members', 'synopsis'),
+          .select('id', 'director', 'cast_members', 'synopsis', 'poster_url'),
         db('pricing_rules').where('is_active', true).count('* as count').first(),
         db('concession_items')
           .whereIn('id', Object.values(SEED_IDS.concessions))
           .select('id', 'image_url'),
-        db('showtimes')
-          .whereIn('id', Object.values(SEED_IDS.showtimes))
-          .select('id', 'cinema_id', 'format', 'status'),
+        db('showtimes').select('id', 'cinema_id', 'format', 'status'),
+        db('bookings').where('booking_code', 'like', 'CNM-DM%').count('* as count').first(),
       ]);
 
-      expect(cinemaRows).toHaveLength(5);
+      expect(cinemaRows).toHaveLength(8);
       expect(cinemaRows.every((c) => Boolean(c.phone))).toBe(true);
-      expect(screenRows).toHaveLength(10);
+      expect(screenRows).toHaveLength(20);
       const supportedFormats = new Set(screenRows.flatMap((s) => s.supported_formats as string[]));
       expect(supportedFormats).toEqual(new Set(['2D', '3D', 'IMAX']));
-      expect(Number(seatCount?.count)).toBe(960);
+      expect(Number(seatCount?.count)).toBe(1920);
 
       // 4 authenticated DB roles (+ unauthenticated guest role = 5 total RBAC roles)
-      expect(userRows).toHaveLength(13);
+      expect(userRows).toHaveLength(29);
       expect(new Set(userRows.map((u) => u.role))).toEqual(
         new Set(['admin', 'manager', 'staff', 'customer']),
       );
       expect(
         new Set(userRows.filter((u) => u.role === 'manager').map((u) => u.cinema_id)),
-      ).toHaveLength(5);
+      ).toHaveLength(8);
       expect(
         new Set(userRows.filter((u) => u.role === 'staff').map((u) => u.cinema_id)),
-      ).toHaveLength(5);
+      ).toHaveLength(8);
 
-      expect(movieRows).toHaveLength(7);
+      expect(movieRows).toHaveLength(21);
       expect(
         movieRows.every(
-          (m) => Boolean(m.director) && Boolean(m.cast_members) && Boolean(m.synopsis),
+          (m) =>
+            Boolean(m.director) &&
+            Boolean(m.cast_members) &&
+            Boolean(m.synopsis) &&
+            String(m.poster_url).startsWith('/posters/'),
         ),
       ).toBe(true);
 
-      expect(Number(pricingCount?.count)).toBeGreaterThanOrEqual(29);
-      expect(concessionRows).toHaveLength(10);
+      expect(Number(pricingCount?.count)).toBeGreaterThanOrEqual(33);
+      expect(concessionRows).toHaveLength(14);
       expect(concessionRows.every((c) => String(c.image_url).startsWith('/snacks/'))).toBe(true);
 
-      expect(showtimeRows).toHaveLength(32);
-      expect(showtimeRows.every((s) => s.status === 'on_sale')).toBe(true);
-      expect(new Set(showtimeRows.map((s) => s.cinema_id))).toHaveLength(5);
+      expect(showtimeRows.filter((s) => s.status === 'on_sale').length).toBeGreaterThanOrEqual(100);
+      expect(showtimeRows.filter((s) => s.status === 'completed').length).toBeGreaterThanOrEqual(
+        50,
+      );
+      expect(showtimeRows.filter((s) => s.status === 'draft').length).toBeGreaterThanOrEqual(5);
+      expect(showtimeRows.filter((s) => s.status === 'cancelled').length).toBeGreaterThanOrEqual(2);
+      expect(new Set(showtimeRows.map((s) => s.cinema_id)).size).toBeGreaterThanOrEqual(8);
       expect(new Set(showtimeRows.map((s) => s.format))).toEqual(new Set(['2D', '3D', 'IMAX']));
+
+      expect(Number(bookingCount?.count)).toBeGreaterThanOrEqual(80);
     });
 
     it('queries PostgreSQL for GET /share/movies/:idOrSlug by slug and UUID with VN times and VND prices', async () => {

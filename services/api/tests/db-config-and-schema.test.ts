@@ -23,6 +23,7 @@ import {
   DEMO_CONCESSIONS,
 } from '../src/db/seeds/04_pricing_holidays_concessions.js';
 import { buildDemoShowtimes, vnDateTime } from '../src/db/seeds/05_showtimes.js';
+import { buildDemoBookingSpecs } from '../src/db/seeds/06_demo_bookings.js';
 import { classifyVnTimeSlot } from '../src/lib/time-slot.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -155,54 +156,71 @@ describe('@ctbs/api database config, migrations & seeds', () => {
 
   it('SEED_IDS contains unique valid RFC-4122 v4 UUIDs for the AURA catalog', () => {
     const allIds = Object.values(SEED_IDS).flatMap((group) => Object.values(group));
-    expect(allIds.length).toBeGreaterThanOrEqual(22);
+    expect(allIds.length).toBeGreaterThanOrEqual(80);
     expect(new Set(allIds).size).toBe(allIds.length);
     for (const id of allIds) {
       expect(id).toMatch(UUID_V4_REGEX);
     }
-    expect(Object.keys(SEED_IDS.cinemas)).toHaveLength(5);
-    expect(Object.keys(SEED_IDS.screens)).toHaveLength(10);
-    expect(Object.keys(SEED_IDS.movies)).toHaveLength(7);
+    expect(Object.keys(SEED_IDS.cinemas)).toHaveLength(8);
+    expect(Object.keys(SEED_IDS.screens)).toHaveLength(20);
+    expect(Object.keys(SEED_IDS.users)).toHaveLength(29);
+    expect(Object.keys(SEED_IDS.genres)).toHaveLength(14);
+    expect(Object.keys(SEED_IDS.movies)).toHaveLength(21);
+    expect(Object.keys(SEED_IDS.concessions)).toHaveLength(14);
     expect(SEED_IDS.users.managerTanPhu).toBeDefined();
     expect(SEED_IDS.users.staffTanPhu).toBeDefined();
   });
 
-  it('seed catalog matches the five AURA cinemas and seven frontend movies', () => {
+  it('seed catalog matches the 8 AURA cinemas and 21 demo movies with local posters', async () => {
     expect(AURA_CINEMAS.map(({ slug }) => slug)).toEqual([
       'lang-dai-hoc',
       'tan-phu',
       'ben-thanh',
       'binh-chanh',
       'tan-binh',
+      'quan-7',
+      'go-vap',
+      'binh-thanh',
     ]);
     expect(AURA_CINEMAS.every(({ name }) => name.startsWith('AURA '))).toBe(true);
-    expect(AURA_SCREENS).toHaveLength(10);
+    expect(AURA_SCREENS).toHaveLength(20);
     expect(new Set(AURA_SCREENS.map(({ cinema_id }) => cinema_id))).toEqual(
       new Set(Object.values(SEED_IDS.cinemas)),
     );
-    expect(CATALOG_MOVIES).toHaveLength(7);
-    expect(CATALOG_MOVIES.map(({ title }) => title)).toEqual([
-      'Trại Giam Hạnh Phúc',
-      'Mẹ Mìn: Giao Kèo Với Quỷ',
-      'Con Mắt Thứ Ba',
-      'Bắt Cá Ba Tay',
-      'Hành Trình Ngân Hà',
-      'Mèo Mây Đi Lạc',
-      'Đêm Trăng Cuối',
-    ]);
-    expect(CATALOG_MOVIES.filter(({ status }) => status === 'now_showing')).toHaveLength(4);
-    expect(CATALOG_MOVIES.filter(({ status }) => status === 'coming_soon')).toHaveLength(3);
+    // Keep Làng Đại Học at 2 screens for public-catalog.db.test.ts compatibility
+    expect(AURA_SCREENS.filter((s) => s.cinema_id === SEED_IDS.cinemas.langDaiHoc)).toHaveLength(2);
+
+    expect(CATALOG_MOVIES).toHaveLength(21);
+    expect(CATALOG_MOVIES.filter(({ status }) => status === 'now_showing')).toHaveLength(10);
+    expect(CATALOG_MOVIES.filter(({ status }) => status === 'coming_soon')).toHaveLength(7);
+    expect(CATALOG_MOVIES.filter(({ status }) => status === 'ended')).toHaveLength(4);
     expect(
       CATALOG_MOVIES.every(
         (movie) =>
-          Boolean(movie.director) && Boolean(movie.cast_members) && Boolean(movie.synopsis),
+          Boolean(movie.director) &&
+          Boolean(movie.cast_members) &&
+          Boolean(movie.synopsis) &&
+          typeof movie.poster_url === 'string' &&
+          movie.poster_url.startsWith('/posters/'),
       ),
     ).toBe(true);
+
+    const publicDir = path.join(repoRoot, 'apps/web/public');
+    const relativeAssets = [
+      ...CATALOG_MOVIES.map((m) => m.poster_url as string),
+      ...DEMO_CONCESSIONS.map((c) => c.image_url),
+      ...AURA_CINEMAS.map((c) => `/theaters/${c.slug}.jpg`),
+    ];
+    for (const rel of relativeAssets) {
+      const fullPath = path.join(publicDir, rel.replace(/^\/+/, ''));
+      const stat = await fs.stat(fullPath);
+      expect(stat.size).toBeGreaterThan(1024);
+    }
   });
 
-  it('DEMO_USERS covers all 4 authenticated roles across all 5 AURA cinemas', () => {
-    expect(DEMO_USERS).toHaveLength(13);
-    expect(new Set(DEMO_USERS.map((u) => u.email)).size).toBe(13);
+  it('DEMO_USERS covers all 4 authenticated roles across all 8 AURA cinemas', () => {
+    expect(DEMO_USERS).toHaveLength(29);
+    expect(new Set(DEMO_USERS.map((u) => u.email)).size).toBe(29);
     expect(new Set(DEMO_USERS.map((u) => u.role))).toEqual(
       new Set(['admin', 'manager', 'staff', 'customer']),
     );
@@ -221,19 +239,28 @@ describe('@ctbs/api database config, migrations & seeds', () => {
         (u) => u.cinema_id === null,
       ),
     ).toBe(true);
+    expect(DEMO_USERS.some((u) => u.is_email_verified === false)).toBe(true);
+    expect(DEMO_USERS.some((u) => u.is_active === false)).toBe(true);
   });
 
-  it('pricing rules and concessions seeds cover 2D/3D/IMAX seat tiers and 10 AURA combos', () => {
+  it('pricing rules and concessions seeds cover 2D/3D/IMAX seat tiers and 14 AURA combos', () => {
     const rules = buildBaselinePricingRules();
-    expect(rules).toHaveLength(29);
-    expect(new Set(rules.map((r) => r.id)).size).toBe(29);
+    expect(rules).toHaveLength(33);
+    expect(new Set(rules.map((r) => r.id)).size).toBe(33);
     for (const rule of rules) {
       expect(rule.id).toMatch(UUID_V4_REGEX);
       expect(rule.price_vnd).toBeGreaterThan(0);
     }
+    // Never override pricing for langDaiHoc or benThanh (used by exact VND integration tests)
+    expect(
+      rules.some(
+        (r) =>
+          r.cinema_id === SEED_IDS.cinemas.langDaiHoc || r.cinema_id === SEED_IDS.cinemas.benThanh,
+      ),
+    ).toBe(false);
 
-    expect(DEMO_CONCESSIONS).toHaveLength(10);
-    expect(new Set(DEMO_CONCESSIONS.map((c) => c.id)).size).toBe(10);
+    expect(DEMO_CONCESSIONS).toHaveLength(14);
+    expect(new Set(DEMO_CONCESSIONS.map((c) => c.id)).size).toBe(14);
     for (const item of DEMO_CONCESSIONS) {
       expect(item.id).toMatch(UUID_V4_REGEX);
       expect(item.image_url).toMatch(/^\/snacks\/.*\.webp$/);
@@ -241,18 +268,17 @@ describe('@ctbs/api database config, migrations & seeds', () => {
     }
   });
 
-  it('buildDemoShowtimes produces 32 non-overlapping on_sale showtimes across all cinemas, formats, and screens', () => {
+  it('buildDemoShowtimes produces non-overlapping showtimes across all cinemas, screens, formats, and statuses', () => {
     const fixedNow = new Date('2026-12-15T04:00:00.000Z');
     const showtimes = buildDemoShowtimes(fixedNow);
-    expect(showtimes).toHaveLength(32);
-    expect(new Set(showtimes.map((s) => s.id)).size).toBe(32);
+    expect(showtimes.length).toBeGreaterThanOrEqual(180);
+    expect(new Set(showtimes.map((s) => s.id)).size).toBe(showtimes.length);
 
     const screenById = new Map(AURA_SCREENS.map((s) => [s.id, s]));
     const byScreen = new Map<string, Array<{ startMs: number; endMs: number }>>();
 
     for (const st of showtimes) {
       expect(st.id).toMatch(UUID_V4_REGEX);
-      expect(st.status).toBe('on_sale');
       const screen = screenById.get(st.screen_id);
       expect(screen).toBeDefined();
       expect(screen!.cinema_id).toBe(st.cinema_id);
@@ -261,9 +287,11 @@ describe('@ctbs/api database config, migrations & seeds', () => {
       const startMs = Date.parse(st.starts_at);
       const endMs = Date.parse(st.ends_at);
       expect(endMs).toBeGreaterThan(startMs);
-      const slots = byScreen.get(st.screen_id) ?? [];
-      slots.push({ startMs, endMs });
-      byScreen.set(st.screen_id, slots);
+      if (st.status !== 'cancelled') {
+        const slots = byScreen.get(st.screen_id) ?? [];
+        slots.push({ startMs, endMs });
+        byScreen.set(st.screen_id, slots);
+      }
     }
 
     for (const slots of byScreen.values()) {
@@ -283,14 +311,40 @@ describe('@ctbs/api database config, migrations & seeds', () => {
     expect(new Set(showtimes.map((s) => classifyVnTimeSlot(s.starts_at)))).toEqual(
       new Set(['morning', 'afternoon', 'evening', 'late_night']),
     );
-    expect(new Set(showtimes.map((s) => s.movie_id))).toEqual(
-      new Set([
-        SEED_IDS.movies.traiGiamHanhPhuc,
-        SEED_IDS.movies.meMin,
-        SEED_IDS.movies.conMatThuBa,
-        SEED_IDS.movies.batCaBaTay,
-      ]),
+    expect(new Set(showtimes.map((s) => s.status))).toEqual(
+      new Set(['on_sale', 'completed', 'draft', 'cancelled']),
     );
+    const onSaleMovieIds = new Set(
+      showtimes.filter((s) => s.status === 'on_sale').map((s) => s.movie_id),
+    );
+    const nowShowingIds = CATALOG_MOVIES.filter((m) => m.status === 'now_showing').map((m) => m.id);
+    expect(onSaleMovieIds).toEqual(new Set(nowShowingIds));
+  });
+
+  it('buildDemoBookingSpecs emits 100 valid idempotent bookings without pending_payment rows', () => {
+    const fixedNow = new Date('2026-12-15T04:00:00.000Z');
+    const showtimes = buildDemoShowtimes(fixedNow);
+    const showtimeStatusById = new Map(showtimes.map((s) => [s.id, s.status]));
+    const bookings = buildDemoBookingSpecs(fixedNow);
+
+    expect(bookings).toHaveLength(100);
+    expect(new Set(bookings.map((b) => b.id)).size).toBe(100);
+    expect(new Set(bookings.map((b) => b.bookingCode)).size).toBe(100);
+    expect(bookings.some((b) => b.status === 'pending_payment')).toBe(false);
+
+    for (const b of bookings) {
+      expect(b.id).toMatch(UUID_V4_REGEX);
+      expect(b.totalAmountVnd).toBe(b.seatsTotalVnd + b.concessionsTotalVnd);
+      expect(b.seats.reduce((sum, s) => sum + s.unitPriceVnd, 0)).toBe(b.seatsTotalVnd);
+      expect(b.concessions.reduce((sum, c) => sum + c.lineTotalVnd, 0)).toBe(b.concessionsTotalVnd);
+
+      const coupleSeats = b.seats.filter((s) => s.seatType === 'couple');
+      expect(coupleSeats.length % 2).toBe(0);
+
+      if (showtimeStatusById.get(b.showtimeId) === 'on_sale') {
+        expect(b.seats.every((s) => ['E5', 'E6', 'F5', 'F6'].includes(s.seatCode))).toBe(true);
+      }
+    }
   });
 
   it('all 9 API migrations export up and down functions', async () => {
@@ -344,10 +398,10 @@ describe('@ctbs/api database config, migrations & seeds', () => {
     }
   });
 
-  it('all 5 API seed files export seed(knex) and init-databases.sql isolates 3 DBs', async () => {
+  it('all 6 API seed files export seed(knex) and init-databases.sql isolates 3 DBs', async () => {
     const seedsDir = path.join(serviceRoot, 'src/db/seeds');
     const files = (await fs.readdir(seedsDir)).filter((f) => f.endsWith('.js')).sort();
-    expect(files).toHaveLength(5);
+    expect(files).toHaveLength(6);
 
     for (const file of files) {
       const mod = await import(pathToFileURL(path.join(seedsDir, file)).href);

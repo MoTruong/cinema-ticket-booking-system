@@ -25,6 +25,11 @@ export function TheatersView({ cinemas }: { cinemas: CatalogCinema[] }) {
               loading="lazy"
               width={640}
               height={320}
+              onError={(e) => {
+                if (!e.currentTarget.src.endsWith('/theaters/lang-dai-hoc.jpg')) {
+                  e.currentTarget.src = '/theaters/lang-dai-hoc.jpg';
+                }
+              }}
               className="aspect-[2/1] w-full object-cover"
               draggable={false}
             />

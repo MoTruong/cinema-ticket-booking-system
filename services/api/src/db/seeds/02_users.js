@@ -93,6 +93,54 @@ export const DEMO_USERS = [
     cinema_id: SEED_IDS.cinemas.tanBinh,
   },
   {
+    id: SEED_IDS.users.managerQuan7,
+    email: 'manager.quan7@cinema.local',
+    full_name: 'Đỗ Anh Quản Lý (Quận 7)',
+    phone: '0901000014',
+    role: 'manager',
+    cinema_id: SEED_IDS.cinemas.quan7,
+  },
+  {
+    id: SEED_IDS.users.staffQuan7,
+    email: 'staff.quan7@cinema.local',
+    full_name: 'Trịnh Mỹ Nhân Viên (Quận 7)',
+    phone: '0901000015',
+    role: 'staff',
+    cinema_id: SEED_IDS.cinemas.quan7,
+  },
+  {
+    id: SEED_IDS.users.managerGoVap,
+    email: 'manager.govap@cinema.local',
+    full_name: 'Vũ Đức Quản Lý (Gò Vấp)',
+    phone: '0901000016',
+    role: 'manager',
+    cinema_id: SEED_IDS.cinemas.goVap,
+  },
+  {
+    id: SEED_IDS.users.staffGoVap,
+    email: 'staff.govap@cinema.local',
+    full_name: 'Hồ Thanh Nhân Viên (Gò Vấp)',
+    phone: '0901000017',
+    role: 'staff',
+    cinema_id: SEED_IDS.cinemas.goVap,
+  },
+  {
+    id: SEED_IDS.users.managerBinhThanh,
+    email: 'manager.binhthanh@cinema.local',
+    full_name: 'Dương Quang Quản Lý (Bình Thạnh)',
+    phone: '0901000018',
+    role: 'manager',
+    cinema_id: SEED_IDS.cinemas.binhThanh,
+  },
+  {
+    id: SEED_IDS.users.staffBinhThanh,
+    email: 'staff.binhthanh@cinema.local',
+    full_name: 'Cao Hà Nhân Viên (Bình Thạnh)',
+    phone: '0901000019',
+    role: 'staff',
+    cinema_id: SEED_IDS.cinemas.binhThanh,
+  },
+  {
     id: SEED_IDS.users.customer,
     email: 'customer@cinema.local',
     full_name: 'Lê Minh Khách Hàng',
@@ -108,10 +156,96 @@ export const DEMO_USERS = [
     role: 'customer',
     cinema_id: null,
   },
+  {
+    id: SEED_IDS.users.customer3,
+    email: 'customer3@cinema.local',
+    full_name: 'Trần Gia Huy',
+    phone: '0901000020',
+    role: 'customer',
+    cinema_id: null,
+  },
+  {
+    id: SEED_IDS.users.customer4,
+    email: 'customer4@cinema.local',
+    full_name: 'Phạm Bảo Châu',
+    phone: '0901000021',
+    role: 'customer',
+    cinema_id: null,
+  },
+  {
+    id: SEED_IDS.users.customer5,
+    email: 'customer5@cinema.local',
+    full_name: 'Hoàng Nhật Nam',
+    phone: '0901000022',
+    role: 'customer',
+    cinema_id: null,
+  },
+  {
+    id: SEED_IDS.users.customer6,
+    email: 'customer6@cinema.local',
+    full_name: 'Võ Ngọc Linh',
+    phone: '0901000023',
+    role: 'customer',
+    cinema_id: null,
+  },
+  {
+    id: SEED_IDS.users.customer7,
+    email: 'customer7@cinema.local',
+    full_name: 'Đặng Tuấn Kiệt',
+    phone: '0901000024',
+    role: 'customer',
+    cinema_id: null,
+  },
+  {
+    id: SEED_IDS.users.customer8,
+    email: 'customer8@cinema.local',
+    full_name: 'Bùi Phương Uyên',
+    phone: '0901000025',
+    role: 'customer',
+    cinema_id: null,
+  },
+  {
+    id: SEED_IDS.users.customer9,
+    email: 'customer9@cinema.local',
+    full_name: 'Lý Đức Anh',
+    phone: '0901000026',
+    role: 'customer',
+    cinema_id: null,
+  },
+  {
+    id: SEED_IDS.users.customer10,
+    email: 'customer10@cinema.local',
+    full_name: 'Ngô Khánh Vy',
+    phone: '0901000027',
+    role: 'customer',
+    cinema_id: null,
+  },
+  {
+    id: SEED_IDS.users.customerUnverified,
+    email: 'customer.unverified@cinema.local',
+    full_name: 'Đinh Hữu Phúc',
+    phone: '0901000028',
+    role: 'customer',
+    cinema_id: null,
+    is_email_verified: false,
+    is_active: true,
+    locked_at: null,
+  },
+  {
+    id: SEED_IDS.users.customerLocked,
+    email: 'customer.locked@cinema.local',
+    full_name: 'Tạ Minh Quân',
+    phone: '0901000029',
+    role: 'customer',
+    cinema_id: null,
+    is_email_verified: true,
+    is_active: false,
+    locked_at: '2026-12-01T00:00:00.000Z',
+  },
 ];
 
 /**
- * Seed demo accounts covering all 4 authenticated RBAC roles across all 5 AURA cinemas (idempotent).
+ * Seed demo accounts covering all 4 authenticated RBAC roles across all 8 AURA cinemas (idempotent).
  * Together with unauthenticated `guest` checkout/lookup, this covers all 5 roles for demo.
  * Password is read strictly from SEED_DEMO_PASSWORD (never hardcoded) and hashed individually per user.
  * @param {import('knex').Knex} knex
@@ -128,8 +262,9 @@ export async function seed(knex) {
     DEMO_USERS.map(async (user) => ({
       ...user,
       password_hash: await bcrypt.hash(demoPassword, BCRYPT_ROUNDS),
-      is_email_verified: true,
-      is_active: true,
+      is_email_verified: user.is_email_verified ?? true,
+      is_active: user.is_active ?? true,
+      locked_at: user.locked_at ?? null,
     })),
   );
 
@@ -145,5 +280,6 @@ export async function seed(knex) {
       'cinema_id',
       'is_email_verified',
       'is_active',
+      'locked_at',
     ]);
 }
